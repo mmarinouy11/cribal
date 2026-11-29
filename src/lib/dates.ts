@@ -47,3 +47,13 @@ export function closingInstantMs(closing: Date): number {
 export function isClosingInPast(closing: Date, now: Date = new Date()): boolean {
   return closingInstantMs(closing) < now.getTime()
 }
+
+/**
+ * The lower bound to use in a Prisma filter `closingDate >= cutoff` to keep only
+ * not-yet-closed opportunities, consistent with isClosingInPast (which the DB
+ * cannot call). Since a stored closing is the Montevideo wall time and its true
+ * instant is +3h, `closingDate >= now - 3h` ⇔ the real closing instant is >= now.
+ */
+export function closingCutoffForNow(now: Date = new Date()): Date {
+  return new Date(now.getTime() - MONTEVIDEO_UTC_OFFSET_HOURS * 60 * 60 * 1000)
+}
