@@ -17,6 +17,7 @@ import { MarketPanel, type MarketAnalysisView } from '@/components/opportunity/m
 import { PliegoChat } from '@/components/opportunity/pliego-chat'
 import { scoreColorClass } from '@/components/ui/score-badge'
 import { getBusinessDaysUntilClosing, getUrgencyLevel } from '@/lib/urgency-utils'
+import { isClosingInPast } from '@/lib/dates'
 import { formatDateDMY, formatDateTime } from '@/lib/format'
 import { opportunityObjeto, opportunitySubtitle } from '@/lib/opportunity-labels'
 import { parseConditions } from '@/lib/conditions'
@@ -157,7 +158,7 @@ export default async function OpportunityDetailPage({
 
   const scoreWidth = `${Math.max(0, Math.min(10, opportunity.score)) * 10}%`
   const closingHasPassed =
-    opportunity.closingDate !== null && opportunity.closingDate.getTime() < Date.now()
+    opportunity.closingDate !== null && isClosingInPast(opportunity.closingDate)
   // The visual timeline is only shown while the opportunity is being worked.
   const showTimeline = (['REVISANDO', 'RELEVANTE', 'OFERTADA'] as OpportunityStatus[]).includes(
     opportunity.status

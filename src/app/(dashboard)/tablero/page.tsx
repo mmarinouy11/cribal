@@ -19,7 +19,7 @@ import { ClosingTimeline } from '@/components/dashboard/closing-timeline'
 import { getUrgentOpportunities, getBusinessDaysUntilClosing } from '@/lib/pipeline/urgency'
 import { computeNicheScore } from '@/lib/niche-score'
 import { daysUntilNextRun } from '@/lib/cadence'
-import { startOfToday, addDays } from '@/lib/dates'
+import { startOfToday, addDays, closingCutoffForNow } from '@/lib/dates'
 import { cn } from '@/lib/cn'
 import { formatDateDMY, formatSpanishDate, formatRelativeTime, formatDateTime, truncate } from '@/lib/format'
 
@@ -95,8 +95,10 @@ export default async function DashboardPage() {
   // Onboarding calibration items are never counted or shown as real opportunities.
   const realOpportunity: Prisma.OpportunityWhereInput = { companyId, source: { not: 'onboarding' } }
   // "Active" also excludes opportunities whose closing date has already passed.
+  // The cutoff uses the Montevideo wall-clock convention (stored closing + 3h is
+  // the real instant), so a tender closing in the next few hours still counts.
   const notExpired: Prisma.OpportunityWhereInput = {
-    OR: [{ closingDate: null }, { closingDate: { gte: now } }],
+    OR: [{ closingDate: null }, { closingDate: { gte: closingCutoffForNow(now) } }],
   }
 
   const [

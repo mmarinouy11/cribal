@@ -4,6 +4,7 @@ import assert from 'node:assert/strict'
 import test from 'node:test'
 import { isGenericText, parseClosingFromText } from '../generic-text'
 import { parseTenderDetail } from '../../scraper/arce-parser'
+import { isClosingInPast } from '../../dates'
 
 // --- "generic text" detection ---------------------------------------------
 
@@ -68,6 +69,21 @@ test('parseClosingFromText reads "Recepción de ofertas hasta"', () => {
   assert.ok(closed !== null)
   assert.equal(closed?.getFullYear(), 2020)
   assert.equal(parseClosingFromText('Sin fecha de cierre en el texto'), null)
+})
+
+test('1787/2026 is dropped as closed on 27/11 (before the AI), by its RSS text', () => {
+  // Real RSS text of 1787/2026: closes 26/11 10:00, evaluated on the 27/11 run.
+  const rss =
+    'ADQUISICIÓN ARTÍCULOS DE ALMACENES - PAPELERIA. Recepción de ofertas hasta: 26/11/2026 10:00hs | Publicado: 24/11/2026 14:05hs | Última Modificación: 26/11/2026 10:01hs'
+  const closing = parseClosingFromText(rss)
+  assert.ok(closing !== null)
+  // The pipeline's closed-filter drops it: closing is in the past at run time.
+  const runNow = new Date(Date.UTC(2026, 10, 27, 15, 0, 0)) // 27/11 12:00 Montevideo
+  assert.equal(isClosingInPast(closing as Date, runNow), true)
+})
+
+test('an RSS text without a closing date is not dropped (unknown = pass through)', () => {
+  assert.equal(parseClosingFromText('Compra de insumos varios, ver pliego adjunto'), null)
 })
 
 // --- detail items of the 1787 fixture (ETIQUETA, codes 100160/122651) ------

@@ -1,4 +1,5 @@
 import { getBusinessDaysUntilClosing } from '@/lib/urgency-utils'
+import { isClosingInPast } from '@/lib/dates'
 import { formatDateDMY, formatDateTime } from '@/lib/format'
 import { cn } from '@/lib/cn'
 
@@ -29,7 +30,8 @@ const URGENT_BUSINESS_DAYS = 5
  * opening act), which are still to come once the decision point has passed.
  */
 export function LicitacionTimeline(props: LicitacionTimelineProps) {
-  const now = Date.now()
+  const nowDate = new Date()
+  const now = nowDate.getTime()
 
   const closingTime = props.closingDate?.getTime() ?? null
   const raw: RawMilestone[] = [
@@ -48,7 +50,9 @@ export function LicitacionTimeline(props: LicitacionTimelineProps) {
   return (
     <ol>
       {milestones.map((m, index) => {
-        const isPast = m.date.getTime() < now
+        // For the closing milestone use the Montevideo wall-clock convention (its
+        // true instant is +3h), so a tender closing later today is not shown past.
+        const isPast = m.isClosing ? isClosingInPast(m.date, nowDate) : m.date.getTime() < now
         const businessDays = m.isClosing ? getBusinessDaysUntilClosing(m.date) : null
         const isUrgentClosing =
           m.isClosing && !isPast && businessDays !== null && businessDays <= URGENT_BUSINESS_DAYS
