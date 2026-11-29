@@ -5,7 +5,7 @@ import { prisma } from '../db/prisma'
 import { getUrgentOpportunities, getBusinessDaysUntilClosing } from '../pipeline/urgency'
 import { NICHE_CATEGORY_LABELS } from '../niches/labels'
 import { categoryLabel } from '../categories'
-import { startOfToday, addDays } from '../dates'
+import { startOfToday, addDays, isClosingInPast } from '../dates'
 import { formatDateTime, formatRelativeTime } from '../format'
 import {
   APP_URL,
@@ -37,7 +37,7 @@ export function isOpportunityStillOpen(
   now: Date
 ): boolean {
   if (HIDDEN_STATUSES.includes(opp.status)) return false
-  return opp.closingDate === null || opp.closingDate.getTime() >= now.getTime()
+  return opp.closingDate === null || !isClosingInPast(opp.closingDate, now)
 }
 
 /** The opportunity fields the digest needs to decide visibility. */
@@ -104,7 +104,7 @@ async function getDueClosingReminders(companyId: string): Promise<DueReminder[]>
     if (!opp.closingDate) continue
     // Never remind about an opportunity that already closed (closingDate earlier
     // today is still >= startOfToday but is in the past at send time).
-    if (opp.closingDate.getTime() < now.getTime()) continue
+    if (isClosingInPast(opp.closingDate, now)) continue
     const businessDays = getBusinessDaysUntilClosing(opp.closingDate)
     if (businessDays <= 1 && !opp.closeReminder1dSentAt) due.push({ opp, stage: '1d' })
     else if (businessDays <= 3 && !opp.closeReminder3dSentAt) due.push({ opp, stage: '3d' })
@@ -430,7 +430,7 @@ export async function sendDigest(
   const urgentOpportunities = (await getUrgentOpportunities(company.id)).filter(
     (opp) =>
       opp.closingDate !== null &&
-      opp.closingDate.getTime() >= now.getTime() &&
+      !isClosingInPast(opp.closingDate, now) &&
       getBusinessDaysUntilClosing(opp.closingDate) <= 3
   )
 
