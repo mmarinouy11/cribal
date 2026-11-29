@@ -2,6 +2,8 @@ import type { Prisma } from '@prisma/client'
 import { prisma } from '@/lib/db/prisma'
 import { getBusinessDaysUntilClosing } from '@/lib/pipeline/urgency'
 import { sendUrgencyAlert } from '@/lib/email/urgency-alert'
+import { isClosingInPast } from '@/lib/dates'
+import { parseClosingFromText } from '@/lib/pipeline/generic-text'
 import { delay } from './fetch-arce'
 import { getOrFetchDetailHtml } from '@/lib/pipeline/global-ingestion'
 import {
@@ -52,6 +54,20 @@ function detailUrl(externalId: string): string {
   return `${ARCE_DETAIL_BASE}/${externalId}`
 }
 
+/**
+ * Resolve the closing date to store at enrichment, newest-source first: the detail
+ * page, then the RSS text (title + description), then the previously stored value.
+ * Never returns null when any source has a date, so a reduced post-close detail
+ * page (dates dropped) does not wipe a known closing date.
+ */
+export function resolveClosingDate(
+  detailClosing: Date | null,
+  rssText: string,
+  storedClosing: Date | null
+): Date | null {
+  return detailClosing ?? parseClosingFromText(rssText) ?? storedClosing
+}
+
 export interface TenderClosingInfo {
   closingDate: Date | null
   isClosed: boolean // adjudicated, or the closing date is already in the past
@@ -70,7 +86,7 @@ export async function fetchTenderClosing(tenderId: string): Promise<TenderClosin
   if (!html) return { closingDate: null, isClosed: false, isAdjudicated: false }
   if (isAdjudication(html)) return { closingDate: null, isClosed: true, isAdjudicated: true }
   const { closingDate } = parseTenderDetail(html)
-  const isClosed = closingDate !== null && closingDate.getTime() < Date.now()
+  const isClosed = closingDate !== null && isClosingInPast(closingDate)
   return { closingDate, isClosed, isAdjudicated: false }
 }
 
@@ -83,7 +99,15 @@ export async function fetchTenderClosing(tenderId: string): Promise<TenderClosin
 export async function enrichOpportunity(opportunityId: string): Promise<void> {
   const opportunity = await prisma.opportunity.findUnique({
     where: { id: opportunityId },
-    select: { id: true, externalId: true, url: true, title: true, tenderType: true },
+    select: {
+      id: true,
+      externalId: true,
+      url: true,
+      title: true,
+      tenderType: true,
+      description: true,
+      closingDate: true,
+    },
   })
   if (!opportunity) {
     console.warn(`[CRIBAL][ENRICH] Oportunidad ${opportunityId} no encontrada`)
@@ -128,7 +152,19 @@ export async function enrichOpportunity(opportunityId: string): Promise<void> {
       }
     } else {
       const detail = parseTenderDetail(html)
-      data.closingDate = detail.closingDate
+      // After a tender closes, ARCE's detail page drops the dates, so the detail
+      // closing date can be null even though the tender had one. Fall back to the
+      // closing date carried in the RSS text (title + description), and never
+      // overwrite a previously stored closing date with null — otherwise an
+      // already-closed tender would be saved with no closing date and treated as
+      // open. For an already-closed tender this keeps the past closing date, so it
+      // becomes expired/DESCARTADA through the existing path.
+      const resolvedClosing = resolveClosingDate(
+        detail.closingDate,
+        `${opportunity.title} ${opportunity.description ?? ''}`,
+        opportunity.closingDate
+      )
+      if (resolvedClosing) data.closingDate = resolvedClosing
       data.openingDate = detail.openingDate
       data.prorrogasDate = detail.prorrogasDate
       data.clarificationsDate = detail.clarificationsDate
@@ -144,7 +180,9 @@ export async function enrichOpportunity(opportunityId: string): Promise<void> {
       }
       if (detail.publicationDate) data.publicationDate = detail.publicationDate
 
-      const closing = detail.closingDate ? detail.closingDate.toISOString() : 'sin fecha'
+      const closing = resolvedClosing
+        ? `${resolvedClosing.toISOString()}${detail.closingDate ? '' : ' (del RSS)'}`
+        : 'sin fecha'
       console.log(
         `[CRIBAL][ENRICH] Oportunidad enriquecida: ${opportunity.title} — cierre: ${closing}`
       )
