@@ -12,6 +12,7 @@ import { filterByDate } from './pipeline/dateFilter'
 import { filterByKeywords } from './pipeline/keywordFilter'
 import { filterExclusions } from './pipeline/exclusionFilter'
 import { applyStageGate, type StageGateResult } from './pipeline/stageGate'
+import { parseClosingFromText } from './pipeline/generic-text'
 import { filterDuplicates } from './pipeline/deduplicator'
 import { classifyTenders, type ClassificationOutcome } from './pipeline/classifier'
 import { getOnboardingExamples } from './actions/onboarding-opportunities'
@@ -21,6 +22,7 @@ import { sendAdminFeedsDownAlert, sendAdminAiBillingAlert } from './email/admin-
 import { enrichOpportunity, fetchTenderClosing } from './scraper/enricher'
 import { delay } from './scraper/fetch-arce'
 import { isDueToRun, daysUntilNextRun, effectiveLookbackDays } from './cadence'
+import { isClosingInPast } from './dates'
 import { AiServiceError, aiErrorReason } from './ai/errors'
 
 // The first full run for a company (no earlier COMPLETED pipeline run) looks back
@@ -341,9 +343,44 @@ export async function runPipeline(
       `[CRIBAL][STAGE-GATE] ${exclusionResult.passed.length} → ${stageGatePassed.length} llamados abiertos`
     )
 
+    // Count of tenders dropped because their closing date is already past
+    // (RSS-detected here, plus the first-run network check below). Reported as
+    // vencidas_adjudicadas in the funnel log.
+    let itemsExpired = 0
+
+    // 7c-bis. Drop tenders whose RSS closing date is already in the past. ARCE
+    // re-surfaces a tender in the feed when it is modified (e.g. at close time), so
+    // a just-closed tender re-enters the window and passes the phrase-based stage
+    // gate; its detail page no longer shows the dates, so enrichment cannot catch
+    // it. The RSS text still carries "Recepción de ofertas hasta: ...", so we read
+    // it here (no network) and drop the closed ones, counting them as expired (not
+    // as "ya_existentes"). Unknown closing date → kept (pass-through).
+    const now = new Date()
+    const openTenders: NormalizedTender[] = []
+    for (const tender of stageGatePassed) {
+      const closing = parseClosingFromText(`${tender.title} ${tender.description}`)
+      if (closing && isClosingInPast(closing, now)) {
+        itemsExpired++
+        await saveRawPublication(
+          run.id,
+          tender,
+          rawByOpportunityId.get(tender.opportunityId),
+          'vencida',
+          'Cierre de ofertas ya pasado (según el texto del RSS); no se envía a la IA'
+        )
+        continue
+      }
+      openTenders.push(tender)
+    }
+    if (itemsExpired > 0) {
+      console.log(
+        `[CRIBAL][STAGE-GATE] ${itemsExpired} llamado(s) ya cerrados descartados por fecha de cierre del RSS`
+      )
+    }
+
     // 7d. DB duplicate check (scoped to this company).
     const { newTenders, duplicates, onboardingMatches } = await filterDuplicates(
-      stageGatePassed,
+      openTenders,
       company.id
     )
     for (const tender of duplicates) {
@@ -433,12 +470,11 @@ export async function runPipeline(
     // classify every new tender, as before.
     let tendersToClassify = newTenders
     const firstRunOverflow: NormalizedTender[] = []
-    let itemsExpired = 0
     if (firstRun && newTenders.length > 0) {
       const { selected, overflow, expired, adjudicated } =
         await selectFirstRunActiveTenders(newTenders)
       tendersToClassify = selected
-      itemsExpired = expired.length + adjudicated.length
+      itemsExpired += expired.length + adjudicated.length
       // Closed / awarded tenders are dropped (not sent to AI, never a new
       // opportunity). They are audited but do NOT make the run PARTIAL.
       for (const tender of expired) {
