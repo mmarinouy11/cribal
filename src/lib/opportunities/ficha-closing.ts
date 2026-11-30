@@ -1,0 +1,46 @@
+import { isOpportunityClosed } from './active'
+
+// Pure helpers for how the opportunity detail ("ficha") shows the open/closed state
+// and the key dates, so the badge and urgency are derived from the closing date
+// (Montevideo convention) rather than only the stage-gate reason stored at
+// detection time — which stays "open signal" even after the tender closes.
+
+export type FichaOpenState = 'adjudicacion' | 'cerrado' | 'abierto'
+
+/**
+ * The badge to show in the ficha:
+ * - "adjudicacion": the stage gate already flagged an award/close at detection.
+ * - "cerrado": the closing instant is in the past (neutral "Llamado cerrado").
+ * - "abierto": closing in the future or unknown (today's green "Llamado abierto").
+ * Only the "abierto"/"adjudicacion" states show the stored stage-gate reason; a
+ * closed tender must not display the stale "open signal" text as if it were current.
+ */
+export function fichaOpenState(
+  stageGatePassed: boolean | null,
+  closingDate: Date | null,
+  now: Date = new Date()
+): FichaOpenState {
+  if (stageGatePassed === false) return 'adjudicacion'
+  if (isOpportunityClosed(closingDate, now)) return 'cerrado'
+  return 'abierto'
+}
+
+/** Whether the ficha shows an urgency badge (never once the closing has passed). */
+export function showUrgency(closingDate: Date | null, now: Date = new Date()): boolean {
+  return closingDate !== null && !isOpportunityClosed(closingDate, now)
+}
+
+/**
+ * Suffix for the "Recepción de ofertas" row: "Cerrado" once the closing passed,
+ * otherwise the business-days countdown (empty when unknown). The date itself is
+ * rendered separately and always kept.
+ */
+export function receptionSuffix(
+  closingDate: Date | null,
+  businessDays: number | null,
+  now: Date = new Date()
+): string {
+  if (closingDate === null) return ''
+  if (isOpportunityClosed(closingDate, now)) return 'Cerrado'
+  return businessDays !== null ? `${businessDays} día(s) hábil(es)` : ''
+}

@@ -18,6 +18,7 @@ import { PliegoChat } from '@/components/opportunity/pliego-chat'
 import { scoreColorClass } from '@/components/ui/score-badge'
 import { getBusinessDaysUntilClosing, getUrgencyLevel } from '@/lib/urgency-utils'
 import { isClosingInPast } from '@/lib/dates'
+import { fichaOpenState, showUrgency, receptionSuffix } from '@/lib/opportunities/ficha-closing'
 import { formatDateDMY, formatDateTime } from '@/lib/format'
 import { opportunityObjeto, opportunitySubtitle } from '@/lib/opportunity-labels'
 import { parseConditions } from '@/lib/conditions'
@@ -168,8 +169,14 @@ export default async function OpportunityDetailPage({
   const businessDays = opportunity.closingDate
     ? getBusinessDaysUntilClosing(opportunity.closingDate)
     : null
+  // Open/closed badge and urgency derive from the closing date (not the stored
+  // stage-gate reason, which stays "open signal" after the tender closes).
+  const openState = fichaOpenState(opportunity.stageGatePassed, opportunity.closingDate)
   const urgencyBadge =
-    businessDays !== null ? URGENCY_BADGE[getUrgencyLevel(businessDays)] : null
+    businessDays !== null && showUrgency(opportunity.closingDate)
+      ? URGENCY_BADGE[getUrgencyLevel(businessDays)]
+      : null
+  const receptionDaysSuffix = receptionSuffix(opportunity.closingDate, businessDays)
   const hasContact =
     opportunity.contactEmail || opportunity.contactPhone || opportunity.contactName || opportunity.pliegoUrl
 
@@ -222,12 +229,16 @@ export default async function OpportunityDetailPage({
                 </div>
 
                 <div className="border-t border-[#e0f2fe] pt-4">
-                  {opportunity.stageGatePassed === false ? (
+                  {openState === 'adjudicacion' ? (
                     <Badge className="bg-red-100 text-red-700">❌ Adjudicación/cierre</Badge>
+                  ) : openState === 'cerrado' ? (
+                    <Badge className="bg-[#f1f5f9] text-[#64748b]">Llamado cerrado</Badge>
                   ) : (
                     <Badge className="bg-[#d1fae5] text-[#065f46]">✅ Llamado abierto</Badge>
                   )}
-                  {opportunity.stageGateReason && (
+                  {/* The stored stage-gate reason is an "open signal" from detection
+                      time, so it is hidden once the tender is closed. */}
+                  {openState !== 'cerrado' && opportunity.stageGateReason && (
                     <p className="mt-2 text-sm text-[#6b7280]">{opportunity.stageGateReason}</p>
                   )}
                 </div>
@@ -273,7 +284,7 @@ export default async function OpportunityDetailPage({
                       value={
                         opportunity.closingDate
                           ? `${formatDateTime(opportunity.closingDate)}${
-                              businessDays !== null ? ` · ${businessDays} día(s) hábil(es)` : ''
+                              receptionDaysSuffix ? ` · ${receptionDaysSuffix}` : ''
                             }`
                           : '—'
                       }
