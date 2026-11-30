@@ -6,6 +6,7 @@ import { getUrgentOpportunities, getBusinessDaysUntilClosing } from '../pipeline
 import { NICHE_CATEGORY_LABELS } from '../niches/labels'
 import { categoryLabel } from '../categories'
 import { startOfToday, addDays, isClosingInPast } from '../dates'
+import { isOpportunityActive } from '../opportunities/active'
 import { formatDateTime, formatRelativeTime } from '../format'
 import {
   APP_URL,
@@ -18,26 +19,16 @@ import {
   shortDate,
 } from './branding'
 
-// Statuses that hide an opportunity from the email (discarded / archived / not a
-// fit), so it is neither shown nor counted as relevant.
-const HIDDEN_STATUSES: OpportunityStatus[] = [
-  OpportunityStatus.DESCARTADA,
-  OpportunityStatus.ARCHIVADA,
-  OpportunityStatus.NO_FIT,
-]
-
 /**
- * Still worth showing in the digest: not discarded/archived/not-a-fit, and not
- * already closed at `now`. Exported so the pipeline counts relevance with the
- * exact same criterion as the email. Takes only the fields it needs, so a partial
- * DB selection (status + closingDate) can be passed directly.
+ * Still worth showing in the digest: active (not discarded/archived/not-a-fit and
+ * not already closed at `now`). Thin alias over the shared isOpportunityActive so
+ * the email, the pipeline and the dashboard all count with the exact same rule.
  */
 export function isOpportunityStillOpen(
   opp: Pick<Opportunity, 'status' | 'closingDate'>,
   now: Date
 ): boolean {
-  if (HIDDEN_STATUSES.includes(opp.status)) return false
-  return opp.closingDate === null || !isClosingInPast(opp.closingDate, now)
+  return isOpportunityActive(opp, now)
 }
 
 /** The opportunity fields the digest needs to decide visibility. */
