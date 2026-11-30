@@ -13,17 +13,9 @@ import { StatusSelect } from '@/components/status-select'
 import { getEffectiveCompanyId } from '@/lib/tenant'
 import { formatDateDMY } from '@/lib/format'
 import { opportunityObjeto, opportunitySubtitle } from '@/lib/opportunity-labels'
-import { startOfToday, addDays } from '@/lib/dates'
+import { activeOpportunityWhere, closingThisWeekWhere } from '@/lib/opportunities/active'
 
 const PAGE_SIZE = 20
-
-// Statuses considered "not active" (closed/discarded), used by the dashboard
-// card shortcuts (?estado=activas / ?cierranEstaSemana=true).
-const INACTIVE_STATUSES: OpportunityStatus[] = [
-  OpportunityStatus.DESCARTADA,
-  OpportunityStatus.ARCHIVADA,
-  OpportunityStatus.NO_FIT,
-]
 
 type SearchParams = { [key: string]: string | string[] | undefined }
 
@@ -55,40 +47,54 @@ export default async function OpportunitiesPage({
   const categoryParam = firstValue(searchParams.category)
   const qParam = firstValue(searchParams.q)
   const pageParam = firstValue(searchParams.page)
-  // Dashboard card shortcuts.
+  // Dashboard card shortcuts. Each uses the SAME helper/rule as its tablero card
+  // counter, so the list and the card number return the same set 1:1.
   const estadoParam = firstValue(searchParams.estado)
   const cierranEstaSemana = firstValue(searchParams.cierranEstaSemana) === 'true'
+  const nuevasEstaSemana = firstValue(searchParams.nuevasEstaSemana) === 'true'
 
   const statuses = parseStatuses(statusParam)
   const minScore = minScoreParam ? Number(minScoreParam) : undefined
   const page = Math.max(1, Number(pageParam) || 1)
+  const now = new Date()
+  const sevenDaysAgo = new Date(now)
+  sevenDaysAgo.setDate(sevenDaysAgo.getDate() - 7)
 
   // Exclude onboarding calibration items — they are never real opportunities.
   const where: Prisma.OpportunityWhereInput = { companyId, source: { not: 'onboarding' } }
+  // AND-composed sub-conditions (OR groups) so they don't collide with each other
+  // or with the text search's own OR.
+  const and: Prisma.OpportunityWhereInput[] = []
 
-  // Status: the filter chips (?status=…) win; otherwise the dashboard's
-  // ?estado shortcut applies ("activas" = not closed, or a specific status).
+  // Status: the filter chips (?status=…) win; otherwise a dashboard shortcut.
   if (statuses.length > 0) {
     where.status = { in: statuses }
-  } else if (estadoParam === 'activas' || cierranEstaSemana) {
-    where.status = { notIn: INACTIVE_STATUSES }
+  } else if (estadoParam === 'activas') {
+    // Same as the "Oportunidades activas" card: worked statuses stay, NUEVA with a
+    // past closing drops, inactive excluded.
+    and.push(activeOpportunityWhere(now))
+  } else if (cierranEstaSemana) {
+    // Same as the "Cierran esta semana" card.
+    and.push(closingThisWeekWhere(now))
+  } else if (nuevasEstaSemana) {
+    // Same as the "Nuevas esta semana" card: NUEVA created in the last 7 days.
+    where.status = OpportunityStatus.NUEVA
+    where.createdAt = { gte: sevenDaysAgo }
   } else if (estadoParam && Object.values(OpportunityStatus).includes(estadoParam as OpportunityStatus)) {
     where.status = estadoParam as OpportunityStatus
-  }
-
-  // "Cierran esta semana": open opportunities closing within the next 7 days.
-  if (cierranEstaSemana) {
-    where.closingDate = { gte: startOfToday(), lte: addDays(new Date(), 7) }
   }
 
   if (minScore !== undefined && !Number.isNaN(minScore)) where.score = { gte: minScore }
   if (categoryParam) where.category = categoryParam
   if (qParam) {
-    where.OR = [
-      { title: { contains: qParam, mode: 'insensitive' } },
-      { organismo: { contains: qParam, mode: 'insensitive' } },
-    ]
+    and.push({
+      OR: [
+        { title: { contains: qParam, mode: 'insensitive' } },
+        { organismo: { contains: qParam, mode: 'insensitive' } },
+      ],
+    })
   }
+  if (and.length > 0) where.AND = and
 
   const [total, opportunities] = await Promise.all([
     prisma.opportunity.count({ where }),
@@ -110,6 +116,7 @@ export default async function OpportunitiesPage({
     companyId: companyIdParam,
     estado: estadoParam,
     cierranEstaSemana: cierranEstaSemana ? 'true' : undefined,
+    nuevasEstaSemana: nuevasEstaSemana ? 'true' : undefined,
   }
 
   return (

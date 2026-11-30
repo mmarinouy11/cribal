@@ -1,11 +1,12 @@
 import { Resend } from 'resend'
-import { OpportunityStatus, type CompanyConfig, type NicheCategory, type Opportunity } from '@prisma/client'
+import { type CompanyConfig, type NicheCategory, type Opportunity } from '@prisma/client'
 import type { NormalizedTender } from '../pipeline/normalizer'
 import { prisma } from '../db/prisma'
 import { getUrgentOpportunities, getBusinessDaysUntilClosing } from '../pipeline/urgency'
 import { NICHE_CATEGORY_LABELS } from '../niches/labels'
 import { categoryLabel } from '../categories'
 import { startOfToday, addDays, isClosingInPast } from '../dates'
+import { isOpportunityActive, WORKING_STATUSES } from '../opportunities/active'
 import { formatDateTime, formatRelativeTime } from '../format'
 import {
   APP_URL,
@@ -18,26 +19,16 @@ import {
   shortDate,
 } from './branding'
 
-// Statuses that hide an opportunity from the email (discarded / archived / not a
-// fit), so it is neither shown nor counted as relevant.
-const HIDDEN_STATUSES: OpportunityStatus[] = [
-  OpportunityStatus.DESCARTADA,
-  OpportunityStatus.ARCHIVADA,
-  OpportunityStatus.NO_FIT,
-]
-
 /**
- * Still worth showing in the digest: not discarded/archived/not-a-fit, and not
- * already closed at `now`. Exported so the pipeline counts relevance with the
- * exact same criterion as the email. Takes only the fields it needs, so a partial
- * DB selection (status + closingDate) can be passed directly.
+ * Still worth showing in the digest: active (not discarded/archived/not-a-fit and
+ * not already closed at `now`). Thin alias over the shared isOpportunityActive so
+ * the email, the pipeline and the dashboard all count with the exact same rule.
  */
 export function isOpportunityStillOpen(
   opp: Pick<Opportunity, 'status' | 'closingDate'>,
   now: Date
 ): boolean {
-  if (HIDDEN_STATUSES.includes(opp.status)) return false
-  return opp.closingDate === null || !isClosingInPast(opp.closingDate, now)
+  return isOpportunityActive(opp, now)
 }
 
 /** The opportunity fields the digest needs to decide visibility. */
@@ -69,16 +60,6 @@ export function selectOtherTenders(
   })
   return { others, dropped }
 }
-
-// Statuses that mean the user is working/preparing an opportunity (interest or
-// preparation) — the ones a closing reminder is relevant for. NUEVA and the
-// discarded/archived states are excluded on purpose.
-const WORKING_STATUSES: OpportunityStatus[] = [
-  OpportunityStatus.REVISANDO,
-  OpportunityStatus.RELEVANTE,
-  OpportunityStatus.CONTACTADA,
-  OpportunityStatus.OFERTADA,
-]
 
 interface DueReminder {
   opp: Opportunity

@@ -17,23 +17,17 @@ import { RunPipelineButton } from '@/components/run-pipeline-button'
 import { OnboardingBanner } from '@/components/onboarding-banner'
 import { ClosingTimeline } from '@/components/dashboard/closing-timeline'
 import { getUrgentOpportunities, getBusinessDaysUntilClosing } from '@/lib/pipeline/urgency'
+import {
+  INACTIVE_STATUSES,
+  activeOpportunityWhere,
+  closingThisWeekWhere,
+} from '@/lib/opportunities/active'
+import { onboardingBannerState } from '@/lib/onboarding'
 import { computeNicheScore } from '@/lib/niche-score'
 import { daysUntilNextRun } from '@/lib/cadence'
-import { startOfToday, addDays, closingCutoffForNow } from '@/lib/dates'
+import { startOfToday, addDays, isClosingInPast } from '@/lib/dates'
 import { cn } from '@/lib/cn'
 import { formatDateDMY, formatSpanishDate, formatRelativeTime, formatDateTime, truncate } from '@/lib/format'
-
-const INACTIVE_STATUSES: OpportunityStatus[] = [
-  OpportunityStatus.DESCARTADA,
-  OpportunityStatus.ARCHIVADA,
-  OpportunityStatus.NO_FIT,
-]
-
-const OPEN_STATUSES: OpportunityStatus[] = [
-  OpportunityStatus.NUEVA,
-  OpportunityStatus.REVISANDO,
-  OpportunityStatus.RELEVANTE,
-]
 
 function MetricCard({
   icon,
@@ -94,17 +88,15 @@ export default async function DashboardPage() {
 
   // Onboarding calibration items are never counted or shown as real opportunities.
   const realOpportunity: Prisma.OpportunityWhereInput = { companyId, source: { not: 'onboarding' } }
-  // "Active" also excludes opportunities whose closing date has already passed.
-  // The cutoff uses the Montevideo wall-clock convention (stored closing + 3h is
-  // the real instant), so a tender closing in the next few hours still counts.
-  const notExpired: Prisma.OpportunityWhereInput = {
-    OR: [{ closingDate: null }, { closingDate: { gte: closingCutoffForNow(now) } }],
-  }
+  // Single definition of "active" (status not inactive + closing not past), shared
+  // with the email and lists via activeOpportunityWhere / isOpportunityActive.
+  const activeWhere = activeOpportunityWhere(now)
 
   const [
     activeCount,
     newThisWeek,
     highlyRelevant,
+    closingThisWeekCount,
     lastRun,
     company,
     recentOpportunities,
@@ -114,7 +106,7 @@ export default async function DashboardPage() {
     activeNiches,
   ] = await Promise.all([
     prisma.opportunity.count({
-      where: { ...realOpportunity, status: { notIn: INACTIVE_STATUSES }, ...notExpired },
+      where: { ...realOpportunity, ...activeWhere },
     }),
     prisma.opportunity.count({
       where: {
@@ -123,7 +115,12 @@ export default async function DashboardPage() {
         createdAt: { gte: sevenDaysAgo },
       },
     }),
-    prisma.opportunity.count({ where: { ...realOpportunity, score: { gte: 8 } } }),
+    // "Muy relevantes": only ACTIVE opportunities scoring >= 8 (same rule as
+    // "activas"), not the whole history including expired/discarded ones.
+    prisma.opportunity.count({ where: { ...realOpportunity, ...activeWhere, score: { gte: 8 } } }),
+    // "Cierran esta semana": same query rule as the ?cierranEstaSemana list, so the
+    // card number and that list return the same set.
+    prisma.opportunity.count({ where: { ...realOpportunity, ...closingThisWeekWhere(now) } }),
     // Only real pipeline runs drive "Última ejecución" — never the synthetic
     // onboarding calibration run.
     prisma.run.findFirst({
@@ -132,10 +129,18 @@ export default async function DashboardPage() {
     }),
     prisma.companyConfig.findUnique({
       where: { id: companyId },
-      select: { lastSuccessfulRunAt: true, lookbackDays: true },
+      select: {
+        lastSuccessfulRunAt: true,
+        lookbackDays: true,
+        registrationStatus: true,
+        capabilities: true,
+        relevantKeywords: true,
+      },
     }),
+    // "Oportunidades recientes": exclude discarded/archived (never show a
+    // DESCARTADA like 1194/2026), newest first.
     prisma.opportunity.findMany({
-      where: realOpportunity,
+      where: { ...realOpportunity, status: { notIn: INACTIVE_STATUSES } },
       orderBy: { createdAt: 'desc' },
       take: 10,
     }),
@@ -185,21 +190,27 @@ export default async function DashboardPage() {
     .sort((a, b) => b.score - a.score)
     .slice(0, 3)
 
-  // Timeline items are guaranteed to have a closing date by the query filter.
+  // Timeline items are guaranteed to have a closing date by the query filter. The
+  // query over-fetches from startOfToday(), which keeps tenders that already
+  // closed earlier today; drop those by instant so the "Hoy" column only shows
+  // still-open closings.
   const timelineItems = timelineOpportunities
     .filter((o): o is typeof o & { closingDate: Date } => o.closingDate !== null)
+    .filter((o) => !isClosingInPast(o.closingDate, now))
     .map((o) => ({ ...o, closingDate: o.closingDate }))
 
-  // Urgent = closing within 3 business days; "closing this week" = within 5.
+  // "Atención requerida" = closing within 3 business days. Over-fetches from
+  // startOfToday(), so exclude anything already closed by instant. This is a pure
+  // deadline check (not isOpportunityActive): it is about an UPCOMING closing, so a
+  // worked opportunity whose closing already passed must not resurface here even
+  // though it stays active elsewhere. ("Cierran esta semana" is counted above with
+  // the shared closingThisWeekWhere so it matches its list.)
   const urgentOpportunities = urgentAll.filter(
-    (o) => o.closingDate !== null && getBusinessDaysUntilClosing(o.closingDate) <= 3
-  )
-  const closingThisWeekCount = urgentAll.filter(
     (o) =>
       o.closingDate !== null &&
-      OPEN_STATUSES.includes(o.status) &&
-      getBusinessDaysUntilClosing(o.closingDate) <= 5
-  ).length
+      !isClosingInPast(o.closingDate, now) &&
+      getBusinessDaysUntilClosing(o.closingDate) <= 3
+  )
 
   // Next scheduled automatic run, derived from the company's cadence.
   const lastSuccessfulRunAt = company?.lastSuccessfulRunAt ?? null
@@ -238,9 +249,19 @@ export default async function DashboardPage() {
   // No real pipeline run yet → clear empty state after registration.
   const noRealRun = !lastRun
 
+  // Welcome/onboarding banner only while genuinely onboarding (not yet ACTIVE, or
+  // an incomplete profile) — never for an established ACTIVE company.
+  const bannerState = company
+    ? onboardingBannerState({
+        registrationStatus: company.registrationStatus,
+        capabilities: company.capabilities,
+        relevantKeywords: company.relevantKeywords,
+      })
+    : null
+
   return (
     <div className="space-y-6">
-      <OnboardingBanner />
+      {bannerState && <OnboardingBanner state={bannerState} />}
 
       {noRealRun && (
         <div className="flex items-start gap-3 rounded-xl border border-[#bae6fd] bg-[#f0f9ff] p-4">
@@ -306,7 +327,7 @@ export default async function DashboardPage() {
           iconBg="bg-[#ede9fe]"
           value={newThisWeek}
           label="Nuevas esta semana"
-          href="/oportunidades?estado=NUEVA"
+          href="/oportunidades?nuevasEstaSemana=true"
         />
         <MetricCard
           icon="ti-star"
@@ -314,7 +335,7 @@ export default async function DashboardPage() {
           iconBg="bg-[#fef3c7]"
           value={highlyRelevant}
           label="Muy relevantes"
-          href="/oportunidades?minScore=8"
+          href="/oportunidades?estado=activas&minScore=8"
         />
         <MetricCard
           icon="ti-clock"
