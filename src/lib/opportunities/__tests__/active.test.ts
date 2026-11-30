@@ -54,6 +54,21 @@ test('"Muy relevantes" counts only active opportunities with score >= 8', () => 
   assert.equal(count, 2)
 })
 
+test('the "activas" card count and the ?estado=activas list return the same set', () => {
+  // Both the tablero card (activeOpportunityWhere) and the list (?estado=activas,
+  // same helper) select active opportunities with the identical rule, so for this
+  // fixture they return exactly NUEVA-open + the worked OFERTADA (NUEVA-expired and
+  // DESCARTADA are excluded).
+  const rows = [
+    { id: 'nueva-expired', ...opp(OpportunityStatus.NUEVA, closingToday10) },
+    { id: 'nueva-open', ...opp(OpportunityStatus.NUEVA, closingToday20) },
+    { id: 'ofertada-expired', ...opp(OpportunityStatus.OFERTADA, closingToday10) },
+    { id: 'descartada', ...opp(OpportunityStatus.DESCARTADA, null) },
+  ]
+  const active = rows.filter((r) => isOpportunityActive(r, now)).map((r) => r.id)
+  assert.deepEqual(active.sort(), ['nueva-open', 'ofertada-expired'])
+})
+
 test('"Oportunidades recientes" excludes discarded/archived', () => {
   const rows = [
     opp(OpportunityStatus.NUEVA, null),

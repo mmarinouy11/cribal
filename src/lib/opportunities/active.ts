@@ -1,5 +1,5 @@
 import { OpportunityStatus, type Opportunity, type Prisma } from '@prisma/client'
-import { isClosingInPast, closingCutoffForNow } from '@/lib/dates'
+import { isClosingInPast, closingCutoffForNow, addDays } from '@/lib/dates'
 
 // Single source of truth for what "active" means across the dashboard, lists and
 // counters. An opportunity is active when it is not discarded/archived/not-a-fit
@@ -54,5 +54,28 @@ export function activeOpportunityWhere(now: Date = new Date()): Prisma.Opportuni
         OR: [{ closingDate: null }, { closingDate: { gte: closingCutoffForNow(now) } }],
       },
     ],
+  }
+}
+
+// Statuses still open for the user to act on — used for "Cierran esta semana".
+// (CONTACTADA/OFERTADA are already being worked, not "pending a decision".)
+export const OPEN_STATUSES: OpportunityStatus[] = [
+  OpportunityStatus.NUEVA,
+  OpportunityStatus.REVISANDO,
+  OpportunityStatus.RELEVANTE,
+]
+
+const CLOSING_THIS_WEEK_DAYS = 7
+
+/**
+ * Prisma `where` fragment for "closing this week": open opportunities whose closing
+ * is between now (not already past, Montevideo convention) and 7 days ahead. This
+ * is query-expressible, so the dashboard card count and the ?cierranEstaSemana list
+ * share the exact same rule and return the same set.
+ */
+export function closingThisWeekWhere(now: Date = new Date()): Prisma.OpportunityWhereInput {
+  return {
+    status: { in: OPEN_STATUSES },
+    closingDate: { gte: closingCutoffForNow(now), lte: addDays(now, CLOSING_THIS_WEEK_DAYS) },
   }
 }

@@ -17,7 +17,11 @@ import { RunPipelineButton } from '@/components/run-pipeline-button'
 import { OnboardingBanner } from '@/components/onboarding-banner'
 import { ClosingTimeline } from '@/components/dashboard/closing-timeline'
 import { getUrgentOpportunities, getBusinessDaysUntilClosing } from '@/lib/pipeline/urgency'
-import { INACTIVE_STATUSES, activeOpportunityWhere } from '@/lib/opportunities/active'
+import {
+  INACTIVE_STATUSES,
+  activeOpportunityWhere,
+  closingThisWeekWhere,
+} from '@/lib/opportunities/active'
 import { onboardingBannerState } from '@/lib/onboarding'
 import { computeNicheScore } from '@/lib/niche-score'
 import { daysUntilNextRun } from '@/lib/cadence'
@@ -92,6 +96,7 @@ export default async function DashboardPage() {
     activeCount,
     newThisWeek,
     highlyRelevant,
+    closingThisWeekCount,
     lastRun,
     company,
     recentOpportunities,
@@ -113,6 +118,9 @@ export default async function DashboardPage() {
     // "Muy relevantes": only ACTIVE opportunities scoring >= 8 (same rule as
     // "activas"), not the whole history including expired/discarded ones.
     prisma.opportunity.count({ where: { ...realOpportunity, ...activeWhere, score: { gte: 8 } } }),
+    // "Cierran esta semana": same query rule as the ?cierranEstaSemana list, so the
+    // card number and that list return the same set.
+    prisma.opportunity.count({ where: { ...realOpportunity, ...closingThisWeekWhere(now) } }),
     // Only real pipeline runs drive "Última ejecución" — never the synthetic
     // onboarding calibration run.
     prisma.run.findFirst({
@@ -191,23 +199,18 @@ export default async function DashboardPage() {
     .filter((o) => !isClosingInPast(o.closingDate, now))
     .map((o) => ({ ...o, closingDate: o.closingDate }))
 
-  // Urgent = closing within 3 business days; "closing this week" = within 5. Both
-  // over-fetch from startOfToday(), so exclude anything already closed by instant.
-  // This is a pure deadline check (not isOpportunityActive): these sections are
-  // about UPCOMING closings, so a worked opportunity whose closing already passed
-  // must not resurface here even though it stays active elsewhere.
+  // "Atención requerida" = closing within 3 business days. Over-fetches from
+  // startOfToday(), so exclude anything already closed by instant. This is a pure
+  // deadline check (not isOpportunityActive): it is about an UPCOMING closing, so a
+  // worked opportunity whose closing already passed must not resurface here even
+  // though it stays active elsewhere. ("Cierran esta semana" is counted above with
+  // the shared closingThisWeekWhere so it matches its list.)
   const urgentOpportunities = urgentAll.filter(
     (o) =>
       o.closingDate !== null &&
       !isClosingInPast(o.closingDate, now) &&
       getBusinessDaysUntilClosing(o.closingDate) <= 3
   )
-  const closingThisWeekCount = urgentAll.filter(
-    (o) =>
-      o.closingDate !== null &&
-      !isClosingInPast(o.closingDate, now) &&
-      getBusinessDaysUntilClosing(o.closingDate) <= 5
-  ).length
 
   // Next scheduled automatic run, derived from the company's cadence.
   const lastSuccessfulRunAt = company?.lastSuccessfulRunAt ?? null
@@ -324,7 +327,7 @@ export default async function DashboardPage() {
           iconBg="bg-[#ede9fe]"
           value={newThisWeek}
           label="Nuevas esta semana"
-          href="/oportunidades?estado=NUEVA"
+          href="/oportunidades?nuevasEstaSemana=true"
         />
         <MetricCard
           icon="ti-star"
@@ -332,7 +335,7 @@ export default async function DashboardPage() {
           iconBg="bg-[#fef3c7]"
           value={highlyRelevant}
           label="Muy relevantes"
-          href="/oportunidades?minScore=8"
+          href="/oportunidades?estado=activas&minScore=8"
         />
         <MetricCard
           icon="ti-clock"
