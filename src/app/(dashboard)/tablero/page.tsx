@@ -17,11 +17,7 @@ import { RunPipelineButton } from '@/components/run-pipeline-button'
 import { OnboardingBanner } from '@/components/onboarding-banner'
 import { ClosingTimeline } from '@/components/dashboard/closing-timeline'
 import { getUrgentOpportunities, getBusinessDaysUntilClosing } from '@/lib/pipeline/urgency'
-import {
-  INACTIVE_STATUSES,
-  isOpportunityActive,
-  activeOpportunityWhere,
-} from '@/lib/opportunities/active'
+import { INACTIVE_STATUSES, activeOpportunityWhere } from '@/lib/opportunities/active'
 import { onboardingBannerState } from '@/lib/onboarding'
 import { computeNicheScore } from '@/lib/niche-score'
 import { daysUntilNextRun } from '@/lib/cadence'
@@ -196,19 +192,20 @@ export default async function DashboardPage() {
     .map((o) => ({ ...o, closingDate: o.closingDate }))
 
   // Urgent = closing within 3 business days; "closing this week" = within 5. Both
-  // over-fetch from startOfToday(), so exclude anything already closed by instant
-  // (isOpportunityActive) — a tender that closed today 10:00 is not "urgent" at
-  // 18:00.
+  // over-fetch from startOfToday(), so exclude anything already closed by instant.
+  // This is a pure deadline check (not isOpportunityActive): these sections are
+  // about UPCOMING closings, so a worked opportunity whose closing already passed
+  // must not resurface here even though it stays active elsewhere.
   const urgentOpportunities = urgentAll.filter(
     (o) =>
       o.closingDate !== null &&
-      isOpportunityActive(o, now) &&
+      !isClosingInPast(o.closingDate, now) &&
       getBusinessDaysUntilClosing(o.closingDate) <= 3
   )
   const closingThisWeekCount = urgentAll.filter(
     (o) =>
       o.closingDate !== null &&
-      isOpportunityActive(o, now) &&
+      !isClosingInPast(o.closingDate, now) &&
       getBusinessDaysUntilClosing(o.closingDate) <= 5
   ).length
 

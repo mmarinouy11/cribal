@@ -1,12 +1,12 @@
 import { Resend } from 'resend'
-import { OpportunityStatus, type CompanyConfig, type NicheCategory, type Opportunity } from '@prisma/client'
+import { type CompanyConfig, type NicheCategory, type Opportunity } from '@prisma/client'
 import type { NormalizedTender } from '../pipeline/normalizer'
 import { prisma } from '../db/prisma'
 import { getUrgentOpportunities, getBusinessDaysUntilClosing } from '../pipeline/urgency'
 import { NICHE_CATEGORY_LABELS } from '../niches/labels'
 import { categoryLabel } from '../categories'
 import { startOfToday, addDays, isClosingInPast } from '../dates'
-import { isOpportunityActive } from '../opportunities/active'
+import { isOpportunityActive, WORKING_STATUSES } from '../opportunities/active'
 import { formatDateTime, formatRelativeTime } from '../format'
 import {
   APP_URL,
@@ -60,16 +60,6 @@ export function selectOtherTenders(
   })
   return { others, dropped }
 }
-
-// Statuses that mean the user is working/preparing an opportunity (interest or
-// preparation) — the ones a closing reminder is relevant for. NUEVA and the
-// discarded/archived states are excluded on purpose.
-const WORKING_STATUSES: OpportunityStatus[] = [
-  OpportunityStatus.REVISANDO,
-  OpportunityStatus.RELEVANTE,
-  OpportunityStatus.CONTACTADA,
-  OpportunityStatus.OFERTADA,
-]
 
 interface DueReminder {
   opp: Opportunity

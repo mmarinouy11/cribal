@@ -15,8 +15,19 @@ const now = new Date(Date.UTC(2026, 10, 30, 21, 0, 0))
 const closingToday10 = new Date(Date.UTC(2026, 10, 30, 10, 0, 0)) // 10:00 Montevideo → real 13:00Z (past)
 const closingToday20 = new Date(Date.UTC(2026, 10, 30, 20, 0, 0)) // 20:00 Montevideo → real 23:00Z (future)
 
-test('a tender closing today 10:00, evaluated at 18:00, is NOT active', () => {
+test('a NUEVA tender closing today 10:00, evaluated at 18:00, is NOT active', () => {
   assert.equal(isOpportunityActive(opp(OpportunityStatus.NUEVA, closingToday10), now), false)
+})
+
+test('a worked opportunity (OFERTADA) stays active after its closing passed', () => {
+  // The user is preparing/offering it — it must stay visible until they archive it
+  // or set a result, not vanish the moment the closing passes.
+  assert.equal(isOpportunityActive(opp(OpportunityStatus.OFERTADA, closingToday10), now), true)
+})
+
+test('REVISANDO and CONTACTADA also stay active after closing', () => {
+  assert.equal(isOpportunityActive(opp(OpportunityStatus.REVISANDO, closingToday10), now), true)
+  assert.equal(isOpportunityActive(opp(OpportunityStatus.CONTACTADA, closingToday10), now), true)
 })
 
 test('a tender closing today 20:00, evaluated at 18:00, IS active', () => {
