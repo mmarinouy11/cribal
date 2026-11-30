@@ -16,6 +16,7 @@ import { buttonClass } from '@/components/ui/button-styles'
 import { RunPipelineButton } from '@/components/run-pipeline-button'
 import { OnboardingBanner } from '@/components/onboarding-banner'
 import { ClosingTimeline } from '@/components/dashboard/closing-timeline'
+import { ClosedBadge } from '@/components/opportunity/closed-badge'
 import { getUrgentOpportunities, getBusinessDaysUntilClosing } from '@/lib/pipeline/urgency'
 import {
   INACTIVE_STATUSES,
@@ -498,7 +499,10 @@ export default async function DashboardPage() {
                     <ScoreBadge score={opp.score} />
                   </Td>
                   <Td>
-                    <StatusBadge status={opp.status} />
+                    <div className="flex items-center gap-1.5">
+                      <StatusBadge status={opp.status} />
+                      <ClosedBadge closingDate={opp.closingDate} />
+                    </div>
                   </Td>
                 </ClickableRow>
               ))}

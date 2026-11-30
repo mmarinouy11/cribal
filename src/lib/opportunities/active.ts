@@ -26,6 +26,15 @@ export const WORKING_STATUSES: OpportunityStatus[] = [
   OpportunityStatus.OFERTADA,
 ]
 
+/**
+ * Whether an opportunity's closing is known and already past — the condition for
+ * the muted "Cerrada" badge in listings. False when the closing date is null
+ * (unknown). Independent of status, so it also marks worked statuses that closed.
+ */
+export function isOpportunityClosed(closingDate: Date | null, now: Date = new Date()): boolean {
+  return closingDate !== null && isClosingInPast(closingDate, now)
+}
+
 /** In-memory check: is this opportunity active at `now`? */
 export function isOpportunityActive(
   opp: Pick<Opportunity, 'status' | 'closingDate'>,

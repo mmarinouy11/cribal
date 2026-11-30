@@ -7,6 +7,7 @@ import { Card, CardBody } from '@/components/ui/card'
 import { Table, THead, TBody, Tr, Th, Td } from '@/components/ui/table'
 import { ScoreBadge } from '@/components/ui/score-badge'
 import { StatusBadge } from '@/components/ui/status-badge'
+import { ClosedBadge } from '@/components/opportunity/closed-badge'
 import { RunStatusBadge } from '@/components/ui/run-status-badge'
 import { Pagination } from '@/components/ui/pagination'
 import { cn } from '@/lib/cn'
@@ -244,7 +245,10 @@ export default async function RunDetailPage({
                     <ScoreBadge score={opp.score} />
                   </Td>
                   <Td>
-                    <StatusBadge status={opp.status} />
+                    <div className="flex items-center gap-1.5">
+                      <StatusBadge status={opp.status} />
+                      <ClosedBadge closingDate={opp.closingDate} />
+                    </div>
                   </Td>
                 </Tr>
               ))}
