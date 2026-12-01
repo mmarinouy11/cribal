@@ -167,9 +167,9 @@ export default async function OpportunityDetailPage({
   const closingHasPassed =
     opportunity.closingDate !== null && isClosingInPast(opportunity.closingDate)
   // The visual timeline is only shown while the opportunity is being worked.
-  const showTimeline = (['REVISANDO', 'RELEVANTE', 'OFERTADA'] as OpportunityStatus[]).includes(
-    opportunity.status
-  )
+  const showTimeline = (
+    ['PROCESANDO', 'PENDIENTE_RESPUESTA', 'OFERTADA'] as OpportunityStatus[]
+  ).includes(opportunity.status)
 
   const items = tenderItemsFromJson(opportunity.tenderItems)
   const businessDays = opportunity.closingDate
@@ -204,6 +204,7 @@ export default async function OpportunityDetailPage({
           <OpportunityActions
             id={opportunity.id}
             status={opportunity.status}
+            outcome={opportunity.outcome}
             closingHasPassed={closingHasPassed}
             demotePrimaryCta={demotePrimaryCta}
           />

@@ -2,81 +2,129 @@
 
 import assert from 'node:assert/strict'
 import test from 'node:test'
-import { OpportunityStatus, type Opportunity } from '@prisma/client'
-import { isOpportunityActive, INACTIVE_STATUSES } from '../active'
+import { OpportunityStatus, type Opportunity, type Prisma } from '@prisma/client'
+import {
+  effectiveStatus,
+  isOpportunityActive,
+  activeOpportunityWhere,
+  closedOpportunityWhere,
+  dismissedOpportunityWhere,
+} from '../active'
 
-function opp(status: OpportunityStatus, closingDate: Date | null): Pick<Opportunity, 'status' | 'closingDate'> {
+type Row = Pick<Opportunity, 'status' | 'closingDate'>
+
+function opp(status: OpportunityStatus, closingDate: Date | null): Row {
   return { status, closingDate }
 }
 
 // "Now" = today 18:00 Montevideo (21:00Z). Closings are stored as the Montevideo
-// wall time with UTC fields = the wall numbers.
+// wall time (UTC fields = the wall numbers).
 const now = new Date(Date.UTC(2026, 10, 30, 21, 0, 0))
-const closingToday10 = new Date(Date.UTC(2026, 10, 30, 10, 0, 0)) // 10:00 Montevideo → real 13:00Z (past)
-const closingToday20 = new Date(Date.UTC(2026, 10, 30, 20, 0, 0)) // 20:00 Montevideo → real 23:00Z (future)
+const pastClosing = new Date(Date.UTC(2026, 10, 30, 10, 0, 0)) // 10:00 → 13:00Z (past)
+const futureClosing = new Date(Date.UTC(2026, 10, 30, 20, 0, 0)) // 20:00 → 23:00Z (future)
 
-test('a NUEVA tender closing today 10:00, evaluated at 18:00, is NOT active', () => {
-  assert.equal(isOpportunityActive(opp(OpportunityStatus.NUEVA, closingToday10), now), false)
+// --- effectiveStatus ------------------------------------------------------
+
+test('an auto-closing status with a past closing is effectively CERRADA', () => {
+  assert.equal(effectiveStatus(opp(OpportunityStatus.NUEVA, pastClosing), now), 'CERRADA')
+  assert.equal(effectiveStatus(opp(OpportunityStatus.PROCESANDO, pastClosing), now), 'CERRADA')
+  assert.equal(
+    effectiveStatus(opp(OpportunityStatus.PENDIENTE_RESPUESTA, pastClosing), now),
+    'CERRADA'
+  )
 })
 
-test('a worked opportunity (OFERTADA) stays active after its closing passed', () => {
-  // The user is preparing/offering it — it must stay visible until they archive it
-  // or set a result, not vanish the moment the closing passes.
-  assert.equal(isOpportunityActive(opp(OpportunityStatus.OFERTADA, closingToday10), now), true)
+test('OFERTADA never auto-closes (waiting for the result)', () => {
+  assert.equal(effectiveStatus(opp(OpportunityStatus.OFERTADA, pastClosing), now), 'OFERTADA')
 })
 
-test('REVISANDO and CONTACTADA also stay active after closing', () => {
-  assert.equal(isOpportunityActive(opp(OpportunityStatus.REVISANDO, closingToday10), now), true)
-  assert.equal(isOpportunityActive(opp(OpportunityStatus.CONTACTADA, closingToday10), now), true)
+test('a future or null closing keeps the stored status', () => {
+  assert.equal(effectiveStatus(opp(OpportunityStatus.PROCESANDO, futureClosing), now), 'PROCESANDO')
+  assert.equal(effectiveStatus(opp(OpportunityStatus.NUEVA, null), now), 'NUEVA')
 })
 
-test('a tender closing today 20:00, evaluated at 18:00, IS active', () => {
-  assert.equal(isOpportunityActive(opp(OpportunityStatus.NUEVA, closingToday20), now), true)
+// --- isOpportunityActive --------------------------------------------------
+
+test('reversal of 4b69e13: PROCESANDO past closing is NOT active anymore', () => {
+  assert.equal(isOpportunityActive(opp(OpportunityStatus.PROCESANDO, pastClosing), now), false)
 })
 
-test('a discarded opportunity is never active, even with a future closing', () => {
-  assert.equal(isOpportunityActive(opp(OpportunityStatus.DESCARTADA, closingToday20), now), false)
+test('OFERTADA past closing stays active', () => {
+  assert.equal(isOpportunityActive(opp(OpportunityStatus.OFERTADA, pastClosing), now), true)
 })
 
-test('an opportunity with no closing date stays active', () => {
+test('NUEVA future/null active; DESESTIMADA/CERRADA never active', () => {
+  assert.equal(isOpportunityActive(opp(OpportunityStatus.NUEVA, futureClosing), now), true)
   assert.equal(isOpportunityActive(opp(OpportunityStatus.NUEVA, null), now), true)
+  assert.equal(isOpportunityActive(opp(OpportunityStatus.DESESTIMADA, null), now), false)
+  assert.equal(isOpportunityActive(opp(OpportunityStatus.CERRADA, null), now), false)
 })
 
-test('"Muy relevantes" counts only active opportunities with score >= 8', () => {
-  const rows = [
-    { ...opp(OpportunityStatus.NUEVA, null), score: 9 }, // active, >=8 ✓
-    { ...opp(OpportunityStatus.NUEVA, closingToday10), score: 10 }, // expired ✗
-    { ...opp(OpportunityStatus.DESCARTADA, null), score: 9 }, // discarded ✗
-    { ...opp(OpportunityStatus.RELEVANTE, closingToday20), score: 7 }, // active but <8 ✗
-    { ...opp(OpportunityStatus.RELEVANTE, closingToday20), score: 8 }, // active, >=8 ✓
-  ]
-  const count = rows.filter((o) => isOpportunityActive(o, now) && o.score >= 8).length
-  assert.equal(count, 2)
+// --- where ↔ predicate consistency + partition ----------------------------
+
+// Minimal in-memory evaluator for the where shapes the builders produce.
+function isInFilter(value: unknown): value is { in: OpportunityStatus[] } {
+  return typeof value === 'object' && value !== null && Array.isArray((value as { in?: unknown }).in)
+}
+function isDateFilter(value: unknown): value is { gte?: Date; lt?: Date } {
+  return typeof value === 'object' && value !== null && !(value instanceof Date)
+}
+function matchesWhere(where: Prisma.OpportunityWhereInput, row: Row): boolean {
+  const w = where as Record<string, unknown>
+  const or = w.OR
+  if (Array.isArray(or) && !or.some((sub) => matchesWhere(sub as Prisma.OpportunityWhereInput, row))) {
+    return false
+  }
+  if ('status' in w) {
+    const s = w.status
+    if (typeof s === 'string') {
+      if (row.status !== s) return false
+    } else if (isInFilter(s) && !s.in.includes(row.status)) {
+      return false
+    }
+  }
+  if ('closingDate' in w) {
+    const c = w.closingDate
+    if (c === null) {
+      if (row.closingDate !== null) return false
+    } else if (isDateFilter(c)) {
+      if (row.closingDate === null) return false
+      const ms = row.closingDate.getTime()
+      if (c.gte !== undefined && ms < c.gte.getTime()) return false
+      if (c.lt !== undefined && !(ms < c.lt.getTime())) return false
+    }
+  }
+  return true
+}
+
+const fixture: { id: string; row: Row }[] = [
+  { id: 'nueva-past', row: opp(OpportunityStatus.NUEVA, pastClosing) },
+  { id: 'nueva-future', row: opp(OpportunityStatus.NUEVA, futureClosing) },
+  { id: 'nueva-null', row: opp(OpportunityStatus.NUEVA, null) },
+  { id: 'procesando-past', row: opp(OpportunityStatus.PROCESANDO, pastClosing) },
+  { id: 'pendiente-future', row: opp(OpportunityStatus.PENDIENTE_RESPUESTA, futureClosing) },
+  { id: 'ofertada-past', row: opp(OpportunityStatus.OFERTADA, pastClosing) },
+  { id: 'cerrada-stored', row: opp(OpportunityStatus.CERRADA, null) },
+  { id: 'desestimada', row: opp(OpportunityStatus.DESESTIMADA, null) },
+]
+
+test('each where-builder matches its in-memory predicate', () => {
+  const activeWhere = activeOpportunityWhere(now)
+  const closedWhere = closedOpportunityWhere(now)
+  const dismissedWhere = dismissedOpportunityWhere()
+  for (const { row } of fixture) {
+    assert.equal(matchesWhere(activeWhere, row), isOpportunityActive(row, now))
+    assert.equal(matchesWhere(closedWhere, row), effectiveStatus(row, now) === 'CERRADA')
+    assert.equal(matchesWhere(dismissedWhere, row), row.status === OpportunityStatus.DESESTIMADA)
+  }
 })
 
-test('the "activas" card count and the ?estado=activas list return the same set', () => {
-  // Both the tablero card (activeOpportunityWhere) and the list (?estado=activas,
-  // same helper) select active opportunities with the identical rule, so for this
-  // fixture they return exactly NUEVA-open + the worked OFERTADA (NUEVA-expired and
-  // DESCARTADA are excluded).
-  const rows = [
-    { id: 'nueva-expired', ...opp(OpportunityStatus.NUEVA, closingToday10) },
-    { id: 'nueva-open', ...opp(OpportunityStatus.NUEVA, closingToday20) },
-    { id: 'ofertada-expired', ...opp(OpportunityStatus.OFERTADA, closingToday10) },
-    { id: 'descartada', ...opp(OpportunityStatus.DESCARTADA, null) },
-  ]
-  const active = rows.filter((r) => isOpportunityActive(r, now)).map((r) => r.id)
-  assert.deepEqual(active.sort(), ['nueva-open', 'ofertada-expired'])
-})
-
-test('"Oportunidades recientes" excludes discarded/archived', () => {
-  const rows = [
-    opp(OpportunityStatus.NUEVA, null),
-    opp(OpportunityStatus.DESCARTADA, null), // 1194/2026-style adjudicada
-    opp(OpportunityStatus.ARCHIVADA, null),
-    opp(OpportunityStatus.OFERTADA, null),
-  ]
-  const recientes = rows.filter((o) => !INACTIVE_STATUSES.includes(o.status))
-  assert.equal(recientes.length, 2)
-  assert.ok(recientes.every((o) => o.status !== OpportunityStatus.DESCARTADA))
+test('activas + cerradas + desestimadas partition "todas" with no overlap', () => {
+  const activeWhere = activeOpportunityWhere(now)
+  const closedWhere = closedOpportunityWhere(now)
+  const dismissedWhere = dismissedOpportunityWhere()
+  for (const { id, row } of fixture) {
+    const inTabs = [activeWhere, closedWhere, dismissedWhere].filter((w) => matchesWhere(w, row))
+    assert.equal(inTabs.length, 1, `row ${id} must be in exactly one tab`)
+  }
 })

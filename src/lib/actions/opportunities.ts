@@ -2,9 +2,10 @@
 
 import { revalidatePath } from 'next/cache'
 import Anthropic from '@anthropic-ai/sdk'
-import { OpportunityStatus, Prisma } from '@prisma/client'
+import { OpportunityStatus, OpportunityOutcome, Prisma } from '@prisma/client'
 import { auth } from '@/lib/auth'
 import { prisma } from '@/lib/db/prisma'
+import { canTransition } from '@/lib/opportunities/opportunity-status'
 import { logAiError } from '@/lib/ai/errors'
 import { extractPliegoText } from '@/lib/pliego/extractor'
 import type { TenderItem } from '@/lib/scraper/arce-parser'
@@ -65,20 +66,41 @@ export async function updateOpportunityStatus(id: string, status: string): Promi
   revalidatePath('/tablero')
 }
 
-// Contextual state transitions from the detail page action buttons.
-const ADVANCE_TARGETS = ['REVISANDO', 'RELEVANTE', 'OFERTADA', 'ARCHIVADA', 'NUEVA'] as const
+function revalidateOpportunity(id: string): void {
+  revalidatePath('/oportunidades')
+  revalidatePath(`/oportunidades/${id}`)
+  revalidatePath('/tablero')
+}
+
+/** Current stored status of an owned opportunity. */
+async function currentStatus(id: string): Promise<OpportunityStatus> {
+  const opp = await prisma.opportunity.findUnique({ where: { id }, select: { status: true } })
+  if (!opp) throw new Error('Oportunidad no encontrada')
+  return opp.status
+}
+
+// Contextual state transitions from the detail page / list action buttons.
+const ADVANCE_TARGETS = ['PROCESANDO', 'PENDIENTE_RESPUESTA', 'OFERTADA', 'NUEVA'] as const
 type AdvanceTarget = (typeof ADVANCE_TARGETS)[number]
 
 /**
- * Move an opportunity to a new status via a contextual action (seguir, tomar,
- * marcar ofertada, archivar, reabrir). Reopening (NUEVA) clears the dismissal
- * metadata. Company-scoped.
+ * Move an opportunity to a new status via a contextual action (procesar, esperar
+ * respuesta, marcar ofertada, volver a procesando, reabrir). Validated against the
+ * allowed-transition table. Reopening to NUEVA clears the dismissal metadata; any
+ * move out of CERRADA clears the outcome. Company-scoped.
  */
 export async function advanceOpportunity(id: string, target: AdvanceTarget): Promise<void> {
   await assertOwnership(id)
   if (!ADVANCE_TARGETS.includes(target)) throw new Error('Transición inválida')
 
-  const data: Prisma.OpportunityUpdateInput = { status: target }
+  const from = await currentStatus(id)
+  if (!canTransition(from, target)) {
+    throw new Error('No se puede hacer ese cambio de estado')
+  }
+
+  // Advance never targets CERRADA (that is registerOutcome), so the outcome — only
+  // meaningful for CERRADA — is always cleared here.
+  const data: Prisma.OpportunityUpdateInput = { status: target, outcome: null }
   if (target === 'NUEVA') {
     data.dismissReason = null
     data.dismissComment = null
@@ -86,9 +108,21 @@ export async function advanceOpportunity(id: string, target: AdvanceTarget): Pro
   }
 
   await prisma.opportunity.update({ where: { id }, data })
-  revalidatePath('/oportunidades')
-  revalidatePath(`/oportunidades/${id}`)
-  revalidatePath('/tablero')
+  revalidateOpportunity(id)
+}
+
+/** Register the result of a bid: CERRADA + outcome (only from OFERTADA). */
+export async function registerOutcome(id: string, outcome: OpportunityOutcome): Promise<void> {
+  await assertOwnership(id)
+  const from = await currentStatus(id)
+  if (!canTransition(from, OpportunityStatus.CERRADA)) {
+    throw new Error('Solo podés registrar el resultado de una oportunidad ofertada')
+  }
+  await prisma.opportunity.update({
+    where: { id },
+    data: { status: OpportunityStatus.CERRADA, outcome },
+  })
+  revalidateOpportunity(id)
 }
 
 /** Dismiss (Desestimar) an opportunity with a reason and optional comment. */
@@ -98,19 +132,22 @@ export async function dismissOpportunity(
   comment: string
 ): Promise<void> {
   await assertOwnership(id)
+  const from = await currentStatus(id)
+  if (!canTransition(from, OpportunityStatus.DESESTIMADA)) {
+    throw new Error('No se puede desestimar en este estado')
+  }
 
   await prisma.opportunity.update({
     where: { id },
     data: {
-      status: 'DESCARTADA',
+      status: OpportunityStatus.DESESTIMADA,
+      outcome: null,
       dismissReason: reason || null,
       dismissComment: comment.trim() || null,
       dismissedAt: new Date(),
     },
   })
-  revalidatePath('/oportunidades')
-  revalidatePath(`/oportunidades/${id}`)
-  revalidatePath('/tablero')
+  revalidateOpportunity(id)
 }
 
 export interface OpportunityReviewInput {

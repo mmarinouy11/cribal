@@ -66,7 +66,9 @@ export async function saveOnboardingOpportunities(
           organismo: item.organismo || null,
           score: item.aiRelevant ? ONBOARDING_SCORE : 0,
           summary: item.aiReason || null,
-          status: item.aiRelevant ? 'NUEVA' : 'NO_FIT',
+          // Calibration only: relevant = NUEVA, not-relevant = DESESTIMADA.
+          // getOnboardingExamples reads the STORED status (NUEVA = relevant).
+          status: item.aiRelevant ? 'NUEVA' : 'DESESTIMADA',
           // Remember whether the final mark was an explicit user override, so a
           // later non-promotion can say if the user or the AI marked it.
           aiRawOutput: { userMarked: item.userMarked === true },

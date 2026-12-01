@@ -1,47 +1,46 @@
-import { OpportunityStatus } from '@prisma/client'
+import { OpportunityStatus, OpportunityOutcome } from '@prisma/client'
 import { cn } from '@/lib/cn'
+import {
+  STATUS_META,
+  OUTCOME_META,
+  statusLabel,
+  closedLabel,
+} from '@/lib/opportunities/opportunity-status'
 
-interface StatusMeta {
-  label: string
-  className: string
-}
+// Status label/colour live in the single source of truth (opportunity-status.ts).
+export const STATUS_OPTIONS: { value: OpportunityStatus; label: string }[] = (
+  Object.keys(STATUS_META) as OpportunityStatus[]
+).map((value) => ({ value, label: STATUS_META[value].label }))
 
-// Spanish label + color per opportunity status (Navy + Cyan brand).
-// NUEVA uses an outline style; the rest are filled pills.
-export const STATUS_META: Record<OpportunityStatus, StatusMeta> = {
-  NUEVA: { label: 'Nueva', className: 'bg-transparent text-[#0e7490] border border-[#06b6d4]' },
-  REVISANDO: { label: 'Revisando', className: 'bg-[#fef9c3] text-[#854d0e]' },
-  RELEVANTE: { label: 'Relevante', className: 'bg-[#d1fae5] text-[#065f46]' },
-  OFERTADA: { label: 'Ofertada', className: 'bg-[#dbeafe] text-[#1e40af]' },
-  DESCARTADA: { label: 'Descartada', className: 'bg-[#f1f5f9] text-[#94a3b8]' },
-  CONTACTADA: { label: 'Contactada', className: 'bg-[#ede9fe] text-[#5b21b6]' },
-  NO_FIT: { label: 'No aplica', className: 'bg-[#fee2e2] text-[#991b1b]' },
-  ARCHIVADA: { label: 'Archivada', className: 'bg-[#f1f5f9] text-[#94a3b8]' },
-}
-
-export const STATUS_OPTIONS: { value: OpportunityStatus; label: string }[] =
-  Object.entries(STATUS_META).map(([value, meta]) => ({
-    value: value as OpportunityStatus,
-    label: meta.label,
-  }))
-
+/**
+ * Opportunity status badge. When `status` is CERRADA and an `outcome` is set, it
+ * shows "Cerrada · Ganada/Perdida/Desierta" with the outcome colour. `muted`
+ * drops the colour (for closed rows in lists).
+ */
 export function StatusBadge({
   status,
+  outcome = null,
   muted = false,
 }: {
   status: OpportunityStatus
+  outcome?: OpportunityOutcome | null
   muted?: boolean
 }) {
-  const meta = STATUS_META[status]
+  const withOutcome = status === OpportunityStatus.CERRADA && outcome !== null
+  const label = withOutcome ? closedLabel(outcome) : statusLabel(status)
+  const colour = muted
+    ? 'bg-[#f1f5f9] text-[#64748b]'
+    : withOutcome
+      ? OUTCOME_META[outcome].badgeClass
+      : STATUS_META[status].badgeClass
   return (
     <span
       className={cn(
         'inline-flex items-center rounded-full px-2.5 py-0.5 text-[11px] font-medium',
-        // Closed rows keep the status text but drop the colored emphasis.
-        muted ? 'bg-[#f1f5f9] text-[#64748b]' : meta.className
+        colour
       )}
     >
-      {meta.label}
+      {label}
     </span>
   )
 }

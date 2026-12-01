@@ -19,7 +19,7 @@ import { ClosingTimeline } from '@/components/dashboard/closing-timeline'
 import { ClosedBadge } from '@/components/opportunity/closed-badge'
 import { getUrgentOpportunities, getBusinessDaysUntilClosing } from '@/lib/pipeline/urgency'
 import {
-  INACTIVE_STATUSES,
+  HIDDEN_STORED_STATUSES,
   activeOpportunityWhere,
   closingThisWeekWhere,
   isOpportunityClosed,
@@ -146,14 +146,14 @@ export default async function DashboardPage() {
     // "Oportunidades recientes": exclude discarded/archived (never show a
     // DESCARTADA like 1194/2026), newest first.
     prisma.opportunity.findMany({
-      where: { ...realOpportunity, status: { notIn: INACTIVE_STATUSES } },
+      where: { ...realOpportunity, status: { notIn: HIDDEN_STORED_STATUSES } },
       orderBy: { createdAt: 'desc' },
       take: 10,
     }),
     prisma.opportunity.findMany({
       where: {
         ...realOpportunity,
-        status: { notIn: INACTIVE_STATUSES },
+        status: { notIn: HIDDEN_STORED_STATUSES },
         closingDate: { gte: startOfToday(), lte: addDays(new Date(), 14) },
       },
       select: {

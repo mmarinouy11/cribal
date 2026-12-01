@@ -1,86 +1,122 @@
 import { OpportunityStatus, type Opportunity, type Prisma } from '@prisma/client'
 import { isClosingInPast, closingCutoffForNow, addDays } from '@/lib/dates'
 
-// Single source of truth for what "active" means across the dashboard, lists and
-// counters. An opportunity is active when it is not discarded/archived/not-a-fit
-// and either the user is working it or its closing instant has not passed. The
-// closing comparison uses the Montevideo wall-clock convention (see dates.ts), so
-// a tender closing later today is still active.
+// Single source of truth for the opportunity status lifecycle at READ time. The
+// "closed" state is computed (effectiveStatus), never written by a cron: a tender
+// whose closing instant has passed shows as CERRADA, and extending the closing date
+// (prórroga) reopens it automatically. OFERTADA never auto-closes (waiting for the
+// result). The closing comparison uses the Montevideo wall-clock convention
+// (dates.ts), so a tender closing later today is still open.
 
-/** Statuses that make an opportunity inactive (hidden from active views/counts). */
-export const INACTIVE_STATUSES: OpportunityStatus[] = [
-  OpportunityStatus.DESCARTADA,
-  OpportunityStatus.ARCHIVADA,
-  OpportunityStatus.NO_FIT,
+/** Stored statuses that auto-close once their closing instant passes. */
+export const AUTO_CLOSING_STATUSES: OpportunityStatus[] = [
+  OpportunityStatus.NUEVA,
+  OpportunityStatus.PROCESANDO,
+  OpportunityStatus.PENDIENTE_RESPUESTA,
 ]
 
-// Statuses where the user is actively working the opportunity ("en seguimiento").
-// These stay active past the closing date — until the user archives them or sets a
-// result — so a tender being prepared/offered does not vanish from the board the
-// moment it closes. Only an unreviewed NUEVA drops out of "active" once its closing
-// passes.
-export const WORKING_STATUSES: OpportunityStatus[] = [
-  OpportunityStatus.REVISANDO,
-  OpportunityStatus.RELEVANTE,
-  OpportunityStatus.CONTACTADA,
+/** Effective (active, non-closed) statuses. */
+export const ACTIVE_STATUSES: OpportunityStatus[] = [
+  OpportunityStatus.NUEVA,
+  OpportunityStatus.PROCESANDO,
+  OpportunityStatus.PENDIENTE_RESPUESTA,
   OpportunityStatus.OFERTADA,
 ]
 
+// Stored statuses hidden from "recent"/timeline lists: dismissed, or explicitly
+// closed (stored CERRADA, e.g. a registered result or the old ARCHIVADA). An
+// auto-closing status with a past closing is NOT hidden here — it still shows with
+// the "Cerrada" badge.
+export const HIDDEN_STORED_STATUSES: OpportunityStatus[] = [
+  OpportunityStatus.DESESTIMADA,
+  OpportunityStatus.CERRADA,
+]
+
+// Statuses still "open for a decision", used for "Cierran esta semana" / urgency.
+// Now includes PENDIENTE_RESPUESTA (CONTACTADA was wrongly excluded before).
+export const OPEN_STATUSES: OpportunityStatus[] = [
+  OpportunityStatus.NUEVA,
+  OpportunityStatus.PROCESANDO,
+  OpportunityStatus.PENDIENTE_RESPUESTA,
+]
+
+/**
+ * The status to show/act on, computed at read time: an auto-closing status whose
+ * closing instant has passed becomes CERRADA (outcome stays null). Everything else
+ * returns the stored status.
+ */
+export function effectiveStatus(
+  opp: Pick<Opportunity, 'status' | 'closingDate'>,
+  now: Date = new Date()
+): OpportunityStatus {
+  if (
+    AUTO_CLOSING_STATUSES.includes(opp.status) &&
+    opp.closingDate !== null &&
+    isClosingInPast(opp.closingDate, now)
+  ) {
+    return OpportunityStatus.CERRADA
+  }
+  return opp.status
+}
+
 /**
  * Whether an opportunity's closing is known and already past — the condition for
- * the muted "Cerrada" badge in listings. False when the closing date is null
- * (unknown). Independent of status, so it also marks worked statuses that closed.
+ * the muted "Cerrada" badge and the "Cierra" cell. Date-only (independent of
+ * status); use effectiveStatus === CERRADA for "closed as a state".
  */
 export function isOpportunityClosed(closingDate: Date | null, now: Date = new Date()): boolean {
   return closingDate !== null && isClosingInPast(closingDate, now)
 }
 
-/** In-memory check: is this opportunity active at `now`? */
+/** In-memory check: is this opportunity active at `now` (effective status active)? */
 export function isOpportunityActive(
   opp: Pick<Opportunity, 'status' | 'closingDate'>,
   now: Date = new Date()
 ): boolean {
-  if (INACTIVE_STATUSES.includes(opp.status)) return false
-  // Opportunities being worked stay active regardless of the closing date.
-  if (WORKING_STATUSES.includes(opp.status)) return true
-  // Remaining case (NUEVA): active only until its closing passes.
-  return opp.closingDate === null || !isClosingInPast(opp.closingDate, now)
+  return ACTIVE_STATUSES.includes(effectiveStatus(opp, now))
 }
 
 /**
- * Prisma `where` fragment for active opportunities, mirroring isOpportunityActive:
- * a worked ("en seguimiento") opportunity regardless of closing, OR an unreviewed
- * NUEVA whose closing is null or not yet past (closingCutoffForNow is the DB-level
- * equivalent of !isClosingInPast). Spread alongside other conditions, e.g. the
- * company/source filter.
+ * Prisma `where` for active opportunities, mirroring isOpportunityActive: OFERTADA
+ * always, or an auto-closing status whose closing is null or not yet past
+ * (closingCutoffForNow is the DB-level equivalent of !isClosingInPast).
  */
 export function activeOpportunityWhere(now: Date = new Date()): Prisma.OpportunityWhereInput {
   return {
     OR: [
-      { status: { in: WORKING_STATUSES } },
+      { status: OpportunityStatus.OFERTADA },
       {
-        status: OpportunityStatus.NUEVA,
+        status: { in: AUTO_CLOSING_STATUSES },
         OR: [{ closingDate: null }, { closingDate: { gte: closingCutoffForNow(now) } }],
       },
     ],
   }
 }
 
-// Statuses still open for the user to act on — used for "Cierran esta semana".
-// (CONTACTADA/OFERTADA are already being worked, not "pending a decision".)
-export const OPEN_STATUSES: OpportunityStatus[] = [
-  OpportunityStatus.NUEVA,
-  OpportunityStatus.REVISANDO,
-  OpportunityStatus.RELEVANTE,
-]
+/**
+ * Prisma `where` for closed opportunities: stored CERRADA, or an auto-closing
+ * status whose closing instant has passed (closingDate < cutoff, which also
+ * excludes null).
+ */
+export function closedOpportunityWhere(now: Date = new Date()): Prisma.OpportunityWhereInput {
+  return {
+    OR: [
+      { status: OpportunityStatus.CERRADA },
+      { status: { in: AUTO_CLOSING_STATUSES }, closingDate: { lt: closingCutoffForNow(now) } },
+    ],
+  }
+}
+
+/** Prisma `where` for dismissed opportunities. */
+export function dismissedOpportunityWhere(): Prisma.OpportunityWhereInput {
+  return { status: OpportunityStatus.DESESTIMADA }
+}
 
 const CLOSING_THIS_WEEK_DAYS = 7
 
 /**
- * Prisma `where` fragment for "closing this week": open opportunities whose closing
- * is between now (not already past, Montevideo convention) and 7 days ahead. This
- * is query-expressible, so the dashboard card count and the ?cierranEstaSemana list
- * share the exact same rule and return the same set.
+ * Prisma `where` for "closing this week": open opportunities whose closing is
+ * between now (not already past, Montevideo convention) and 7 days ahead.
  */
 export function closingThisWeekWhere(now: Date = new Date()): Prisma.OpportunityWhereInput {
   return {

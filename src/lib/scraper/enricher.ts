@@ -107,6 +107,7 @@ export async function enrichOpportunity(opportunityId: string): Promise<void> {
       tenderType: true,
       description: true,
       closingDate: true,
+      status: true,
     },
   })
   if (!opportunity) {
@@ -138,12 +139,12 @@ export async function enrichOpportunity(opportunityId: string): Promise<void> {
       const adj = parseAdjudicationDetail(html)
       data.similarAdjudications = adj as unknown as Prisma.InputJsonValue
 
-      // An adjudicated Compra Directa is closed: discard it so it drops out of
-      // the active views.
-      if (opportunity.tenderType === 'Compra Directa') {
-        data.status = 'DESCARTADA'
+      // An adjudicated Compra Directa is closed — this is market information, not a
+      // user decision, so mark it CERRADA (only when still untriaged: NUEVA).
+      if (opportunity.tenderType === 'Compra Directa' && opportunity.status === 'NUEVA') {
+        data.status = 'CERRADA'
         console.log(
-          `[CRIBAL][ENRICH] Compra Directa adjudicada detectada en enriquecimiento: ${opportunity.title} — marcada como descartada`
+          `[CRIBAL][ENRICH] Compra Directa adjudicada detectada en enriquecimiento: ${opportunity.title} — marcada como cerrada`
         )
       } else {
         console.log(
@@ -204,16 +205,20 @@ export async function enrichOpportunity(opportunityId: string): Promise<void> {
 }
 
 /**
- * If the (now enriched) opportunity is RELEVANTE and closes within 3 business
- * days, send an immediate urgency alert. Best-effort — never throws.
+ * If the (now enriched) opportunity is being worked (PROCESANDO / PENDIENTE
+ * RESPUESTA) and closes within 3 business days, send an immediate urgency alert —
+ * at most once per opportunity. Enrichment runs daily on worked opportunities, so
+ * the urgencyAlertSentAt marker keeps this from re-sending on every enrichment.
+ * Best-effort — never throws.
  */
 async function maybeSendUrgencyAlert(opportunityId: string): Promise<void> {
   try {
     const opportunity = await prisma.opportunity.findUnique({ where: { id: opportunityId } })
     if (
       !opportunity ||
-      opportunity.status !== 'RELEVANTE' ||
+      (opportunity.status !== 'PROCESANDO' && opportunity.status !== 'PENDIENTE_RESPUESTA') ||
       !opportunity.closingDate ||
+      opportunity.urgencyAlertSentAt !== null ||
       getBusinessDaysUntilClosing(opportunity.closingDate) > 3
     ) {
       return
@@ -222,7 +227,13 @@ async function maybeSendUrgencyAlert(opportunityId: string): Promise<void> {
     const company = await prisma.companyConfig.findUnique({
       where: { id: opportunity.companyId },
     })
-    if (company) await sendUrgencyAlert(opportunity, company)
+    if (company) {
+      await sendUrgencyAlert(opportunity, company)
+      await prisma.opportunity.update({
+        where: { id: opportunity.id },
+        data: { urgencyAlertSentAt: new Date() },
+      })
+    }
   } catch (error) {
     const message = error instanceof Error ? error.message : String(error)
     console.warn(`[CRIBAL][ENRICH] Error evaluando urgencia de ${opportunityId}: ${message}`)

@@ -49,7 +49,7 @@ test('selectOtherTenders drops a discarded opportunity from "otros nuevos"', () 
   const allNewTenders = [relevant, discarded]
 
   const statusMap = new Map<string, DigestOpportunityStatus>([
-    ['arce|2', { status: OpportunityStatus.DESCARTADA, closingDate: null }],
+    ['arce|2', { status: OpportunityStatus.DESESTIMADA, closingDate: null }],
   ])
 
   const { others, dropped } = selectOtherTenders(

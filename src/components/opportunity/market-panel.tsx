@@ -48,7 +48,7 @@ export function MarketPanel({ opportunityId, status, analysis }: MarketPanelProp
   const [isAnalyzing, setIsAnalyzing] = useState(false)
   const [toast, setToast] = useState<{ message: string; type: ToastType } | null>(null)
 
-  const unlocked = status === 'RELEVANTE' || status === 'REVISANDO'
+  const unlocked = status === 'PROCESANDO' || status === 'PENDIENTE_RESPUESTA'
 
   async function runAnalysis(isUpdate: boolean) {
     if (isUpdate && !window.confirm('¿Actualizar análisis? Esta función consume créditos de API.')) {
@@ -74,7 +74,7 @@ export function MarketPanel({ opportunityId, status, analysis }: MarketPanelProp
     return (
       <Card>
         <p className="text-sm text-[#6b7280]">
-          🔒 Análisis de mercado disponible para oportunidades en estado Relevante o Revisando.
+          🔒 Análisis de mercado disponible para oportunidades en estado Procesando o Pendiente respuesta.
           Cambiá el estado para habilitar esta función.
         </p>
       </Card>
