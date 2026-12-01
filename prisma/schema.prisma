@@ -210,7 +210,8 @@ model Opportunity {
   stageGateReason String?
   aiRawOutput     Json?
 
-  status           OpportunityStatus @default(NUEVA)
+  status           OpportunityStatus  @default(NUEVA)
+  outcome          OpportunityOutcome? // set when a bid's result is registered (status CERRADA)
   owner            String?
   nextAction       String?
   nextFollowUpDate DateTime?
@@ -309,14 +310,20 @@ model Proposal {
 }
 
 enum OpportunityStatus {
-  NUEVA
-  REVISANDO
-  RELEVANTE
-  DESCARTADA
-  CONTACTADA
-  NO_FIT
-  ARCHIVADA
-  OFERTADA
+  NUEVA // detected, not yet triaged
+  PROCESANDO // the user is working on it
+  PENDIENTE_RESPUESTA // waiting for the organismo's answer before bidding
+  OFERTADA // bid submitted, waiting for the result
+  DESESTIMADA // user decision: not pursuing
+  CERRADA // the call closed
+}
+
+// Only meaningful when status = CERRADA (stored). CERRADA with outcome null means
+// "closed, no bid / no result registered".
+enum OpportunityOutcome {
+  GANADA
+  PERDIDA
+  DESIERTA
 }
 
 // Conversational chat scoped to one opportunity (and company): "Consultar pliego".

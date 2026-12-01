@@ -8,6 +8,8 @@ import { CategoryBadge } from '@/components/ui/category-badge'
 import { Badge } from '@/components/ui/badge'
 import { buttonClass } from '@/components/ui/button-styles'
 import { OpportunityActions } from '@/components/opportunity/opportunity-actions'
+import { OpportunityStepper } from '@/components/opportunity/opportunity-stepper'
+import { effectiveStatus } from '@/lib/opportunities/active'
 import { LicitacionTimeline } from '@/components/opportunity/licitacion-timeline'
 import { ConditionsPanel } from '@/components/opportunity/conditions-panel'
 import { ProposalGenerator } from '@/components/proposal/proposal-generator'
@@ -26,7 +28,7 @@ import {
   shouldDemotePrimaryCta,
 } from '@/lib/opportunities/ficha-closing'
 import { formatDateDMY, formatDateTime } from '@/lib/format'
-import { opportunityObjeto, opportunitySubtitle } from '@/lib/opportunity-labels'
+import { opportunityObjeto, opportunitySubtitle } from '@/lib/opportunities/opportunity-labels'
 import { parseConditions } from '@/lib/conditions'
 import type { ProposalBranding } from '@/lib/export/proposal-docx'
 import { formatItemQuantity, type TenderItem } from '@/lib/scraper/arce-parser'
@@ -166,10 +168,11 @@ export default async function OpportunityDetailPage({
   const scoreWidth = `${Math.max(0, Math.min(10, opportunity.score)) * 10}%`
   const closingHasPassed =
     opportunity.closingDate !== null && isClosingInPast(opportunity.closingDate)
+  const effective = effectiveStatus(opportunity)
   // The visual timeline is only shown while the opportunity is being worked.
-  const showTimeline = (['REVISANDO', 'RELEVANTE', 'OFERTADA'] as OpportunityStatus[]).includes(
-    opportunity.status
-  )
+  const showTimeline = (
+    ['PROCESANDO', 'PENDIENTE_RESPUESTA', 'OFERTADA'] as OpportunityStatus[]
+  ).includes(opportunity.status)
 
   const items = tenderItemsFromJson(opportunity.tenderItems)
   const businessDays = opportunity.closingDate
@@ -201,9 +204,15 @@ export default async function OpportunityDetailPage({
 
       {tab === 'detalle' && (
         <div className="space-y-6">
+          <OpportunityStepper
+            effectiveStatus={effective}
+            outcome={opportunity.outcome}
+            dismissReason={opportunity.dismissReason}
+          />
           <OpportunityActions
             id={opportunity.id}
             status={opportunity.status}
+            outcome={opportunity.outcome}
             closingHasPassed={closingHasPassed}
             demotePrimaryCta={demotePrimaryCta}
           />

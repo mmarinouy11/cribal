@@ -1,12 +1,20 @@
 import { Resend } from 'resend'
-import { type CompanyConfig, type NicheCategory, type Opportunity } from '@prisma/client'
+import { OpportunityStatus, type CompanyConfig, type NicheCategory, type Opportunity } from '@prisma/client'
 import type { NormalizedTender } from '../pipeline/normalizer'
 import { prisma } from '../db/prisma'
 import { getUrgentOpportunities, getBusinessDaysUntilClosing } from '../pipeline/urgency'
 import { NICHE_CATEGORY_LABELS } from '../niches/labels'
 import { categoryLabel } from '../categories'
 import { startOfToday, addDays, isClosingInPast } from '../dates'
-import { isOpportunityActive, WORKING_STATUSES } from '../opportunities/active'
+import { isOpportunityActive } from '../opportunities/active'
+
+// Statuses whose closing deserves a reminder: the user is actively working the
+// opportunity but has not bid yet. OFERTADA is excluded (already bid) and NUEVA is
+// excluded (not being worked).
+const REMINDER_STATUSES: OpportunityStatus[] = [
+  OpportunityStatus.PROCESANDO,
+  OpportunityStatus.PENDIENTE_RESPUESTA,
+]
 import { formatDateTime, formatRelativeTime } from '../format'
 import {
   APP_URL,
@@ -75,7 +83,7 @@ async function getDueClosingReminders(companyId: string): Promise<DueReminder[]>
     where: {
       companyId,
       source: { not: 'onboarding' },
-      status: { in: WORKING_STATUSES },
+      status: { in: REMINDER_STATUSES },
       closingDate: { gte: startOfToday(), lte: addDays(new Date(), 6) },
     },
   })

@@ -1,4 +1,4 @@
-import type { Prisma, Opportunity } from '@prisma/client'
+import { OpportunityStatus, type Prisma, type Opportunity } from '@prisma/client'
 import { prisma } from './db/prisma'
 import { type RssItem } from './pipeline/fetcher'
 import {
@@ -705,12 +705,15 @@ export async function runPipeline(
       console.error(`[CRIBAL][NICHOS] Error ingiriendo fallos: ${message}`)
     }
 
-    // 11c. Re-enrich opportunities under active review (REVISANDO) so their dates
-    // and pliego data stay fresh while being worked. Best-effort. (`url` is always
-    // present, so no null check is needed.)
+    // 11c. Re-enrich opportunities the user is working (PROCESANDO /
+    // PENDIENTE_RESPUESTA) so their dates and pliego data stay fresh. Best-effort.
+    // (`url` is always present, so no null check is needed.)
     try {
       const watchedOpportunities = await prisma.opportunity.findMany({
-        where: { companyId: company.id, status: 'REVISANDO' },
+        where: {
+          companyId: company.id,
+          status: { in: [OpportunityStatus.PROCESANDO, OpportunityStatus.PENDIENTE_RESPUESTA] },
+        },
         select: { id: true },
       })
 

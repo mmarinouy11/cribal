@@ -4,7 +4,7 @@ import type { ReactNode } from 'react'
 import { auth } from '@/lib/auth'
 import { prisma } from '@/lib/db/prisma'
 import { Card, CardBody, CardHeader } from '@/components/ui/card'
-import { NicheStatusSelect } from '@/components/niche/niche-status-select'
+import { NicheStatusActions } from '@/components/niche/niche-status-actions'
 import { NicheAnalyzeButton } from '@/components/niche/niche-analyze-button'
 import { NicheNotes } from '@/components/niche/niche-notes'
 import {
@@ -74,7 +74,7 @@ export default async function NicheDetailPage({ params }: { params: { id: string
         </div>
         <div className="flex items-center gap-2 text-xs text-[#6b7280]">
           Estado
-          <NicheStatusSelect id={niche.id} status={niche.status} />
+          <NicheStatusActions id={niche.id} status={niche.status} />
         </div>
       </header>
 

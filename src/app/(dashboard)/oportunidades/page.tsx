@@ -1,4 +1,5 @@
 import { redirect } from 'next/navigation'
+import Link from 'next/link'
 import { OpportunityStatus, Prisma } from '@prisma/client'
 import { auth } from '@/lib/auth'
 import { prisma } from '@/lib/db/prisma'
@@ -7,17 +8,23 @@ import { Table, THead, TBody, Tr, Th, Td } from '@/components/ui/table'
 import { ClickableRow } from '@/components/ui/clickable-row'
 import { ScoreBadge } from '@/components/ui/score-badge'
 import { CategoryBadge } from '@/components/ui/category-badge'
+import { StatusBadge } from '@/components/ui/status-badge'
 import { Pagination } from '@/components/ui/pagination'
 import { OpportunitiesFilters } from '@/components/opportunities-filters'
-import { StatusSelect } from '@/components/status-select'
+import { OpportunityTabs, type OpportunityTab } from '@/components/opportunity/opportunity-tabs'
+import { OpportunityRowActions } from '@/components/opportunity/opportunity-row-actions'
 import { ClosedBadge } from '@/components/opportunity/closed-badge'
 import { getEffectiveCompanyId } from '@/lib/tenant'
-import { formatDateDMY } from '@/lib/format'
-import { opportunityObjeto, opportunitySubtitle } from '@/lib/opportunity-labels'
+import { formatDateDMY, truncate } from '@/lib/format'
+import { opportunityPedido, opportunityCallLabel } from '@/lib/opportunities/opportunity-labels'
+import { loadPedidoItemNames } from '@/lib/opportunities/pedido-items'
+import { closingCellLabel, CLOSING_TONE_CLASS } from '@/lib/opportunities/closing-cell'
 import {
+  effectiveStatus,
   activeOpportunityWhere,
+  closedOpportunityWhere,
+  dismissedOpportunityWhere,
   closingThisWeekWhere,
-  isOpportunityClosed,
 } from '@/lib/opportunities/active'
 import { closedRowStyle, CLOSED_TEXT } from '@/lib/opportunities/row-style'
 import { cn } from '@/lib/cn'
@@ -30,13 +37,27 @@ function firstValue(value: string | string[] | undefined): string | undefined {
   return Array.isArray(value) ? value[0] : value
 }
 
-function parseStatuses(value: string | undefined): OpportunityStatus[] {
-  if (!value) return []
-  const valid = new Set(Object.values(OpportunityStatus))
-  return value
-    .split(',')
-    .filter((s): s is OpportunityStatus => valid.has(s as OpportunityStatus))
+/** Build a /oportunidades URL keeping the given (defined) params. */
+function buildListHref(params: Record<string, string | undefined>): string {
+  const sp = new URLSearchParams()
+  for (const [key, value] of Object.entries(params)) {
+    if (value) sp.set(key, value)
+  }
+  const qs = sp.toString()
+  return qs ? `/oportunidades?${qs}` : '/oportunidades'
 }
+
+function parseTab(value: string | undefined): OpportunityTab {
+  return value === 'cerradas' || value === 'desestimadas' || value === 'todas' ? value : 'activas'
+}
+
+// Sub-filter statuses available in the Activas tab.
+const ACTIVE_FILTER_STATUSES: OpportunityStatus[] = [
+  OpportunityStatus.NUEVA,
+  OpportunityStatus.PROCESANDO,
+  OpportunityStatus.PENDIENTE_RESPUESTA,
+  OpportunityStatus.OFERTADA,
+]
 
 export default async function OpportunitiesPage({
   searchParams,
@@ -49,50 +70,50 @@ export default async function OpportunitiesPage({
   const companyIdParam = firstValue(searchParams.companyId)
   const companyId = getEffectiveCompanyId(session, companyIdParam)
 
-  const statusParam = firstValue(searchParams.status)
+  const tab = parseTab(firstValue(searchParams.tab))
   const minScoreParam = firstValue(searchParams.minScore)
   const categoryParam = firstValue(searchParams.category)
   const qParam = firstValue(searchParams.q)
   const pageParam = firstValue(searchParams.page)
-  // Dashboard card shortcuts. Each uses the SAME helper/rule as its tablero card
-  // counter, so the list and the card number return the same set 1:1.
+  // Activas-only sub-filters (the tablero cards link here).
   const estadoParam = firstValue(searchParams.estado)
   const cierranEstaSemana = firstValue(searchParams.cierranEstaSemana) === 'true'
   const nuevasEstaSemana = firstValue(searchParams.nuevasEstaSemana) === 'true'
+  const estadoFilter =
+    tab === 'activas' && estadoParam && ACTIVE_FILTER_STATUSES.includes(estadoParam as OpportunityStatus)
+      ? (estadoParam as OpportunityStatus)
+      : undefined
 
-  const statuses = parseStatuses(statusParam)
+  const ordenParam = firstValue(searchParams.orden)
   const minScore = minScoreParam ? Number(minScoreParam) : undefined
   const page = Math.max(1, Number(pageParam) || 1)
   const now = new Date()
+  // Order: "cierre" = closing asc (nulls last, tie-break newest); "recientes" =
+  // newest first. Default: cierre on Activas, recientes on the other tabs.
+  const orden: 'cierre' | 'recientes' =
+    ordenParam === 'cierre' || ordenParam === 'recientes'
+      ? ordenParam
+      : tab === 'activas'
+        ? 'cierre'
+        : 'recientes'
   const sevenDaysAgo = new Date(now)
   sevenDaysAgo.setDate(sevenDaysAgo.getDate() - 7)
 
-  // Exclude onboarding calibration items — they are never real opportunities.
-  const where: Prisma.OpportunityWhereInput = { companyId, source: { not: 'onboarding' } }
-  // AND-composed sub-conditions (OR groups) so they don't collide with each other
-  // or with the text search's own OR.
-  const and: Prisma.OpportunityWhereInput[] = []
-
-  // Status: the filter chips (?status=…) win; otherwise a dashboard shortcut.
-  if (statuses.length > 0) {
-    where.status = { in: statuses }
-  } else if (estadoParam === 'activas') {
-    // Same as the "Oportunidades activas" card: worked statuses stay, NUEVA with a
-    // past closing drops, inactive excluded.
-    and.push(activeOpportunityWhere(now))
-  } else if (cierranEstaSemana) {
-    // Same as the "Cierran esta semana" card.
-    and.push(closingThisWeekWhere(now))
-  } else if (nuevasEstaSemana) {
-    // Same as the "Nuevas esta semana" card: NUEVA created in the last 7 days.
-    where.status = OpportunityStatus.NUEVA
-    where.createdAt = { gte: sevenDaysAgo }
-  } else if (estadoParam && Object.values(OpportunityStatus).includes(estadoParam as OpportunityStatus)) {
-    where.status = estadoParam as OpportunityStatus
+  const base: Prisma.OpportunityWhereInput = { companyId, source: { not: 'onboarding' } }
+  const tabWhere: Record<OpportunityTab, Prisma.OpportunityWhereInput> = {
+    activas: activeOpportunityWhere(now),
+    cerradas: closedOpportunityWhere(now),
+    desestimadas: dismissedOpportunityWhere(),
+    todas: {},
   }
 
-  if (minScore !== undefined && !Number.isNaN(minScore)) where.score = { gte: minScore }
-  if (categoryParam) where.category = categoryParam
+  // AND-composed sub-conditions so their OR groups don't collide.
+  const and: Prisma.OpportunityWhereInput[] = [tabWhere[tab]]
+  if (estadoFilter) and.push({ status: estadoFilter })
+  if (tab === 'activas' && cierranEstaSemana) and.push(closingThisWeekWhere(now))
+  if (tab === 'activas' && nuevasEstaSemana) {
+    and.push({ status: OpportunityStatus.NUEVA, createdAt: { gte: sevenDaysAgo } })
+  }
   if (qParam) {
     and.push({
       OR: [
@@ -101,43 +122,75 @@ export default async function OpportunitiesPage({
       ],
     })
   }
-  if (and.length > 0) where.AND = and
 
-  const [total, opportunities] = await Promise.all([
-    prisma.opportunity.count({ where }),
-    prisma.opportunity.findMany({
-      where,
-      orderBy: { createdAt: 'desc' },
-      skip: (page - 1) * PAGE_SIZE,
-      take: PAGE_SIZE,
-    }),
-  ])
+  const where: Prisma.OpportunityWhereInput = { ...base, AND: and }
+  if (minScore !== undefined && !Number.isNaN(minScore)) where.score = { gte: minScore }
+  if (categoryParam) where.category = categoryParam
 
+  const orderBy: Prisma.OpportunityOrderByWithRelationInput[] =
+    orden === 'cierre'
+      ? [{ closingDate: { sort: 'asc', nulls: 'last' } }, { createdAt: 'desc' }]
+      : [{ createdAt: 'desc' }]
+
+  const [total, opportunities, countActivas, countCerradas, countDesestimadas, countTodas] =
+    await Promise.all([
+      prisma.opportunity.count({ where }),
+      prisma.opportunity.findMany({
+        where,
+        orderBy,
+        skip: (page - 1) * PAGE_SIZE,
+        take: PAGE_SIZE,
+      }),
+      prisma.opportunity.count({ where: { ...base, ...tabWhere.activas } }),
+      prisma.opportunity.count({ where: { ...base, ...tabWhere.cerradas } }),
+      prisma.opportunity.count({ where: { ...base, ...tabWhere.desestimadas } }),
+      prisma.opportunity.count({ where: base }),
+    ])
+
+  const pedidoItems = await loadPedidoItemNames(opportunities)
   const totalPages = Math.max(1, Math.ceil(total / PAGE_SIZE))
 
-  const currentSearchParams: Record<string, string | undefined> = {
-    status: statusParam,
+  const counts: Record<OpportunityTab, number> = {
+    activas: countActivas,
+    cerradas: countCerradas,
+    desestimadas: countDesestimadas,
+    todas: countTodas,
+  }
+
+  // Params kept across tabs and in pagination.
+  const sharedParams: Record<string, string | undefined> = {
     minScore: minScoreParam,
     category: categoryParam,
     q: qParam,
     companyId: companyIdParam,
-    estado: estadoParam,
+    orden: ordenParam,
+  }
+  const currentSearchParams: Record<string, string | undefined> = {
+    ...sharedParams,
+    tab,
+    estado: estadoFilter,
     cierranEstaSemana: cierranEstaSemana ? 'true' : undefined,
     nuevasEstaSemana: nuevasEstaSemana ? 'true' : undefined,
   }
 
+  // Clicking the "Cierra" header toggles the order.
+  const cierraHref = buildListHref({
+    ...currentSearchParams,
+    orden: orden === 'cierre' ? 'recientes' : 'cierre',
+    page: undefined,
+  })
+
   return (
     <div className="space-y-6">
       <header className="flex items-center gap-3">
-        <h1 className="text-[22px] font-semibold tracking-[-0.3px] text-[#0c1e3c]">
-          Oportunidades
-        </h1>
+        <h1 className="text-[22px] font-semibold tracking-[-0.3px] text-[#0c1e3c]">Oportunidades</h1>
         <span className="rounded-full bg-[#e0f2fe] px-2.5 py-0.5 text-sm font-medium text-[#0e7490]">
           {total}
         </span>
       </header>
 
-      <OpportunitiesFilters />
+      <OpportunityTabs current={tab} counts={counts} keep={sharedParams} />
+      <OpportunitiesFilters tab={tab} />
 
       <Card className="overflow-hidden">
         {opportunities.length === 0 ? (
@@ -148,8 +201,14 @@ export default async function OpportunitiesPage({
           <Table>
             <THead>
               <Tr>
-                <Th>Fecha</Th>
-                <Th>Oportunidad</Th>
+                <Th>
+                  <Link href={cierraHref} className="inline-flex items-center gap-1 hover:text-[#0e7490]">
+                    Cierra
+                    <span aria-hidden>{orden === 'cierre' ? '↑' : '↕'}</span>
+                  </Link>
+                </Th>
+                <Th>Pedido</Th>
+                <Th>Organismo</Th>
                 <Th>Categoría</Th>
                 <Th>Puntaje</Th>
                 <Th>Estado</Th>
@@ -157,20 +216,59 @@ export default async function OpportunitiesPage({
             </THead>
             <TBody>
               {opportunities.map((opp) => {
-                const closed = isOpportunityClosed(opp.closingDate, now)
+                const effective = effectiveStatus(opp, now)
+                const closed = effective === OpportunityStatus.CERRADA
                 const rowStyle = closedRowStyle(closed)
+                const pedido = opportunityPedido(opp, pedidoItems.get(opp.id))
+                const call = opportunityCallLabel(opp, { shortType: true })
+                const cierra = closingCellLabel(opp.closingDate, now, {
+                  ofertada: effective === OpportunityStatus.OFERTADA,
+                })
                 return (
                   <ClickableRow key={opp.id} href={`/oportunidades/${opp.id}`} className={rowStyle.row}>
-                    <Td className={cn('whitespace-nowrap', closed ? CLOSED_TEXT : 'text-[#6b7280]')}>
-                      {formatDateDMY(opp.publicationDate)}
+                    <Td
+                      className="whitespace-nowrap"
+                      title={
+                        opp.publicationDate
+                          ? `Publicada el ${formatDateDMY(opp.publicationDate)}`
+                          : undefined
+                      }
+                    >
+                      {cierra.kind === 'none' ? (
+                        <span className="text-xs text-[#94a3b8]">Sin fecha</span>
+                      ) : cierra.kind === 'closed' ? (
+                        <ClosedBadge closingDate={opp.closingDate} now={now} />
+                      ) : cierra.kind === 'closed-ofertada' ? (
+                        <span className="text-xs text-[#64748b]">{cierra.label}</span>
+                      ) : (
+                        <div className="leading-tight">
+                          <div className={cn('text-xs font-medium', closed ? CLOSED_TEXT : 'text-[#0c1e3c]')}>
+                            {cierra.primary}
+                          </div>
+                          <div className={cn('text-[11px]', CLOSING_TONE_CLASS[cierra.tone])}>
+                            {cierra.secondary}
+                          </div>
+                        </div>
+                      )}
                     </Td>
-                    <Td>
-                      <div className={cn('font-medium', closed ? CLOSED_TEXT : 'text-[#0c1e3c]')}>
-                        {opportunityObjeto(opp, 80)}
+                    <Td className="max-w-[420px]">
+                      <div
+                        className={cn('font-medium', closed ? CLOSED_TEXT : 'text-[#0c1e3c]')}
+                        title={pedido.full}
+                      >
+                        {pedido.text}
                       </div>
-                      <div className={cn('mt-0.5 text-xs', closed ? CLOSED_TEXT : 'text-[#6b7280]')}>
-                        {opportunitySubtitle(opp, { shortType: true })}
-                      </div>
+                      {call && (
+                        <div className={cn('mt-0.5 text-xs', closed ? CLOSED_TEXT : 'text-[#94a3b8]')}>
+                          {call}
+                        </div>
+                      )}
+                    </Td>
+                    <Td
+                      className={cn('max-w-[180px] truncate text-xs', closed ? CLOSED_TEXT : 'text-[#6b7280]')}
+                      title={opp.organismo ?? undefined}
+                    >
+                      {truncate(opp.organismo ?? '—', 30)}
                     </Td>
                     <Td>
                       <CategoryBadge category={opp.category} muted={closed} />
@@ -179,9 +277,9 @@ export default async function OpportunitiesPage({
                       <ScoreBadge score={opp.score} muted={closed} />
                     </Td>
                     <Td>
-                      <div className="flex items-center gap-1.5">
-                        <StatusSelect id={opp.id} status={opp.status} />
-                        <ClosedBadge closingDate={opp.closingDate} now={now} />
+                      <div className="flex items-center gap-2">
+                        <StatusBadge status={effective} outcome={opp.outcome} muted={closed} />
+                        <OpportunityRowActions id={opp.id} effectiveStatus={effective} />
                       </div>
                     </Td>
                   </ClickableRow>

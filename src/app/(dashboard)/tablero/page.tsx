@@ -19,10 +19,10 @@ import { ClosingTimeline } from '@/components/dashboard/closing-timeline'
 import { ClosedBadge } from '@/components/opportunity/closed-badge'
 import { getUrgentOpportunities, getBusinessDaysUntilClosing } from '@/lib/pipeline/urgency'
 import {
-  INACTIVE_STATUSES,
+  HIDDEN_STORED_STATUSES,
   activeOpportunityWhere,
   closingThisWeekWhere,
-  isOpportunityClosed,
+  effectiveStatus,
 } from '@/lib/opportunities/active'
 import { closedRowStyle, CLOSED_TEXT } from '@/lib/opportunities/row-style'
 import { onboardingBannerState } from '@/lib/onboarding'
@@ -31,6 +31,9 @@ import { daysUntilNextRun } from '@/lib/cadence'
 import { startOfToday, addDays, isClosingInPast } from '@/lib/dates'
 import { cn } from '@/lib/cn'
 import { formatDateDMY, formatSpanishDate, formatRelativeTime, formatDateTime, truncate } from '@/lib/format'
+import { opportunityPedido } from '@/lib/opportunities/opportunity-labels'
+import { loadPedidoItemNames } from '@/lib/opportunities/pedido-items'
+import { closingCellLabel, CLOSING_TONE_CLASS } from '@/lib/opportunities/closing-cell'
 
 function MetricCard({
   icon,
@@ -143,14 +146,14 @@ export default async function DashboardPage() {
     // "Oportunidades recientes": exclude discarded/archived (never show a
     // DESCARTADA like 1194/2026), newest first.
     prisma.opportunity.findMany({
-      where: { ...realOpportunity, status: { notIn: INACTIVE_STATUSES } },
+      where: { ...realOpportunity, status: { notIn: HIDDEN_STORED_STATUSES } },
       orderBy: { createdAt: 'desc' },
       take: 10,
     }),
     prisma.opportunity.findMany({
       where: {
         ...realOpportunity,
-        status: { notIn: INACTIVE_STATUSES },
+        status: { notIn: HIDDEN_STORED_STATUSES },
         closingDate: { gte: startOfToday(), lte: addDays(new Date(), 14) },
       },
       select: {
@@ -214,6 +217,9 @@ export default async function DashboardPage() {
       !isClosingInPast(o.closingDate, now) &&
       getBusinessDaysUntilClosing(o.closingDate) <= 3
   )
+
+  // Item names for the "pedido" of both lists, batch-loaded once (no N+1).
+  const pedidoItems = await loadPedidoItemNames([...recentOpportunities, ...urgentOpportunities])
 
   // Next scheduled automatic run, derived from the company's cadence.
   const lastSuccessfulRunAt = company?.lastSuccessfulRunAt ?? null
@@ -322,7 +328,7 @@ export default async function DashboardPage() {
           iconBg="bg-[#e0f2fe]"
           value={activeCount}
           label="Oportunidades activas"
-          href="/oportunidades?estado=activas"
+          href="/oportunidades?tab=activas"
         />
         <MetricCard
           icon="ti-sparkles"
@@ -330,7 +336,7 @@ export default async function DashboardPage() {
           iconBg="bg-[#ede9fe]"
           value={newThisWeek}
           label="Nuevas esta semana"
-          href="/oportunidades?nuevasEstaSemana=true"
+          href="/oportunidades?tab=activas&nuevasEstaSemana=true"
         />
         <MetricCard
           icon="ti-star"
@@ -338,7 +344,7 @@ export default async function DashboardPage() {
           iconBg="bg-[#fef3c7]"
           value={highlyRelevant}
           label="Muy relevantes"
-          href="/oportunidades?estado=activas&minScore=8"
+          href="/oportunidades?tab=activas&minScore=8"
         />
         <MetricCard
           icon="ti-clock"
@@ -368,7 +374,7 @@ export default async function DashboardPage() {
           iconBg="bg-[#fee2e2]"
           value={closingThisWeekCount}
           label="Cierran esta semana"
-          href="/oportunidades?cierranEstaSemana=true"
+          href="/oportunidades?tab=activas&cierranEstaSemana=true"
         />
         <MetricCard
           icon="ti-bulb"
@@ -397,7 +403,12 @@ export default async function DashboardPage() {
                 <div key={opp.id} className="rounded-xl border border-red-100 bg-red-50 p-4">
                   <div className="flex items-start justify-between gap-3">
                     <div className="min-w-0">
-                      <p className="text-sm font-medium text-[#0c1e3c]">{truncate(opp.title, 60)}</p>
+                      <p
+                        className="truncate text-sm font-medium text-[#0c1e3c]"
+                        title={opportunityPedido(opp, pedidoItems.get(opp.id)).full}
+                      >
+                        {opportunityPedido(opp, pedidoItems.get(opp.id)).text}
+                      </p>
                       <p className="mt-0.5 text-[11px] font-semibold uppercase tracking-[0.4px] text-[#dc2626]">
                         CIERRA EN {businessDays} DÍA{businessDays === 1 ? '' : 'S'} HÁBIL
                         {businessDays === 1 ? '' : 'ES'}
@@ -476,9 +487,9 @@ export default async function DashboardPage() {
           <Table>
             <THead>
               <Tr>
-                <Th>Fecha</Th>
+                <Th>Cierra</Th>
+                <Th>Pedido</Th>
                 <Th>Organismo</Th>
-                <Th>Título</Th>
                 <Th>Categoría</Th>
                 <Th>Puntaje</Th>
                 <Th>Estado</Th>
@@ -486,20 +497,49 @@ export default async function DashboardPage() {
             </THead>
             <TBody>
               {recentOpportunities.map((opp) => {
-                const closed = isOpportunityClosed(opp.closingDate, now)
+                const effective = effectiveStatus(opp, now)
+                const closed = effective === OpportunityStatus.CERRADA
                 const rowStyle = closedRowStyle(closed)
+                const pedido = opportunityPedido(opp, pedidoItems.get(opp.id))
+                const cierra = closingCellLabel(opp.closingDate, now, {
+                  ofertada: effective === OpportunityStatus.OFERTADA,
+                })
                 return (
                   <ClickableRow key={opp.id} href={`/oportunidades/${opp.id}`} className={rowStyle.row}>
-                    <Td className={cn('whitespace-nowrap', closed ? CLOSED_TEXT : 'text-[#6b7280]')}>
-                      {formatDateDMY(opp.publicationDate ?? opp.createdAt)}
+                    <Td
+                      className="whitespace-nowrap"
+                      title={`Publicada el ${formatDateDMY(opp.publicationDate ?? opp.createdAt)}`}
+                    >
+                      {cierra.kind === 'none' ? (
+                        <span className="text-xs text-[#94a3b8]">Sin fecha</span>
+                      ) : cierra.kind === 'closed' ? (
+                        <ClosedBadge closingDate={opp.closingDate} now={now} />
+                      ) : cierra.kind === 'closed-ofertada' ? (
+                        <span className="text-xs text-[#64748b]">{cierra.label}</span>
+                      ) : (
+                        <div className="leading-tight">
+                          <div className={cn('text-xs font-medium', closed ? CLOSED_TEXT : 'text-[#0c1e3c]')}>
+                            {cierra.primary}
+                          </div>
+                          <div className={cn('text-[11px]', CLOSING_TONE_CLASS[cierra.tone])}>
+                            {cierra.secondary}
+                          </div>
+                        </div>
+                      )}
                     </Td>
-                    <Td className={closed ? CLOSED_TEXT : 'text-[#6b7280]'}>
-                      {truncate(opp.organismo ?? '—', 30)}
-                    </Td>
-                    <Td>
-                      <span className={cn('font-medium', closed ? CLOSED_TEXT : 'text-[#0c1e3c]')}>
-                        {truncate(opp.title, 60)}
+                    <Td className="max-w-[420px]">
+                      <span
+                        className={cn('font-medium', closed ? CLOSED_TEXT : 'text-[#0c1e3c]')}
+                        title={pedido.full}
+                      >
+                        {pedido.text}
                       </span>
+                    </Td>
+                    <Td
+                      className={cn('max-w-[180px] truncate text-xs', closed ? CLOSED_TEXT : 'text-[#6b7280]')}
+                      title={opp.organismo ?? undefined}
+                    >
+                      {truncate(opp.organismo ?? '—', 30)}
                     </Td>
                     <Td>
                       <CategoryBadge category={opp.category} muted={closed} />
@@ -508,10 +548,7 @@ export default async function DashboardPage() {
                       <ScoreBadge score={opp.score} muted={closed} />
                     </Td>
                     <Td>
-                      <div className="flex items-center gap-1.5">
-                        <StatusBadge status={opp.status} muted={closed} />
-                        <ClosedBadge closingDate={opp.closingDate} now={now} />
-                      </div>
+                      <StatusBadge status={effective} outcome={opp.outcome} muted={closed} />
                     </Td>
                   </ClickableRow>
                 )

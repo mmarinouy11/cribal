@@ -24,10 +24,10 @@ export async function triggerMarketAnalysis(
   })
   if (!opportunity) return { success: false, error: 'No autorizado' }
 
-  if (opportunity.status !== 'RELEVANTE' && opportunity.status !== 'REVISANDO') {
+  if (opportunity.status !== 'PROCESANDO' && opportunity.status !== 'PENDIENTE_RESPUESTA') {
     return {
       success: false,
-      error: 'El análisis de mercado requiere estado Relevante o Revisando',
+      error: 'El análisis de mercado requiere estado Procesando o Pendiente respuesta',
     }
   }
 

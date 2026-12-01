@@ -12,7 +12,7 @@ import { auth } from '@/lib/auth'
 import { prisma } from '@/lib/db/prisma'
 import { Card } from '@/components/ui/card'
 import { NicheFilters } from '@/components/niche/niche-filters'
-import { NicheStatusSelect } from '@/components/niche/niche-status-select'
+import { NicheStatusActions } from '@/components/niche/niche-status-actions'
 import {
   NicheCategoryBadge,
   FailureTypeTag,
@@ -246,7 +246,7 @@ export default async function NichesPage({
                   </Link>
                   <div className="flex items-center gap-2 text-xs text-[#6b7280]">
                     Estado
-                    <NicheStatusSelect id={niche.id} status={niche.status} />
+                    <NicheStatusActions id={niche.id} status={niche.status} />
                   </div>
                 </div>
               </div>
