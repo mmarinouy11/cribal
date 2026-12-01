@@ -2,7 +2,13 @@
 
 import assert from 'node:assert/strict'
 import test from 'node:test'
-import { fichaOpenState, showUrgency, receptionSuffix } from '../ficha-closing'
+import {
+  fichaOpenState,
+  showUrgency,
+  receptionSuffix,
+  fichaClosedBannerText,
+  shouldDemotePrimaryCta,
+} from '../ficha-closing'
 
 // "now" = today 19:00 Montevideo (22:00Z). Closings stored as the Montevideo wall
 // time (UTC fields = wall numbers).
@@ -31,4 +37,26 @@ test('null closing → unchanged (open, no urgency, no suffix)', () => {
 test('a stage-gate adjudication still wins over the closing-based badge', () => {
   assert.equal(fichaOpenState(false, open20, now), 'adjudicacion')
   assert.equal(fichaOpenState(false, closed13, now), 'adjudicacion')
+})
+
+test('closed ficha shows a banner with the formatted closing date', () => {
+  const text = fichaClosedBannerText('cerrado', '30/11/2026 13:00')
+  assert.ok(text !== null)
+  assert.ok(text?.includes('Este llamado cerró el 30/11/2026 13:00'))
+  assert.ok(text?.includes('Ya no se pueden presentar ofertas'))
+})
+
+test('adjudicacion ficha shows the award banner variant', () => {
+  const text = fichaClosedBannerText('adjudicacion', null)
+  assert.ok(text?.includes('adjudicado/cerrado en ARCE'))
+})
+
+test('open ficha shows no banner', () => {
+  assert.equal(fichaClosedBannerText('abierto', '30/11/2026 13:00'), null)
+})
+
+test('the primary CTA is demoted only when the ficha is closed/adjudicated', () => {
+  assert.equal(shouldDemotePrimaryCta('cerrado'), true)
+  assert.equal(shouldDemotePrimaryCta('adjudicacion'), true)
+  assert.equal(shouldDemotePrimaryCta('abierto'), false)
 })
