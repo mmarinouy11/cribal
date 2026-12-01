@@ -85,3 +85,23 @@ export const NICHE_STATUS_META: Record<NicheStatus, string> = {
 export const NICHE_STATUS_OPTIONS: { value: NicheStatus; label: string }[] = Object.entries(
   NICHE_STATUS_META
 ).map(([value, label]) => ({ value: value as NicheStatus, label }))
+
+const NICHE_STATUS_BADGE_CLASS: Record<NicheStatus, string> = {
+  NUEVO: 'bg-transparent text-[#0e7490] border border-[#06b6d4]',
+  EXPLORANDO: 'bg-[#fef9c3] text-[#854d0e]',
+  DESCARTADO: 'bg-[#f1f5f9] text-[#94a3b8]',
+  ARCHIVADO: 'bg-[#f1f5f9] text-[#94a3b8]',
+}
+
+export function NicheStatusBadge({ status }: { status: NicheStatus }) {
+  return (
+    <span
+      className={cn(
+        'inline-flex items-center rounded-full px-2.5 py-0.5 text-[11px] font-medium',
+        NICHE_STATUS_BADGE_CLASS[status]
+      )}
+    >
+      {NICHE_STATUS_META[status]}
+    </span>
+  )
+}
