@@ -48,6 +48,25 @@ export function isClosingInPast(closing: Date, now: Date = new Date()): boolean 
   return closingInstantMs(closing) < now.getTime()
 }
 
+function pad2(value: number): string {
+  return value.toString().padStart(2, '0')
+}
+
+/**
+ * "DD/MM/YYYY HH:mm" (24h) of a stored closing/tender date, or "—" when null.
+ * Reads the UTC fields on purpose: ARCE dates are stored as the Montevideo wall
+ * time (UTC fields = the wall numbers), so this is the single formatter for any
+ * closing/tender date-time shown as text. It avoids Intl so it is immune to the
+ * runtime's timezone and to ICU locale fallbacks that would render a.m./p.m.
+ */
+export function formatClosingDateTime(date: Date | null): string {
+  if (!date) return '—'
+  return (
+    `${pad2(date.getUTCDate())}/${pad2(date.getUTCMonth() + 1)}/${date.getUTCFullYear()} ` +
+    `${pad2(date.getUTCHours())}:${pad2(date.getUTCMinutes())}`
+  )
+}
+
 /**
  * The lower bound to use in a Prisma filter `closingDate >= cutoff` to keep only
  * not-yet-closed opportunities, consistent with isClosingInPast (which the DB

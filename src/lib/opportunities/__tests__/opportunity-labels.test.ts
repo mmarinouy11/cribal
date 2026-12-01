@@ -2,7 +2,12 @@
 
 import assert from 'node:assert/strict'
 import test from 'node:test'
-import { opportunityPedido, type PedidoFields } from '../opportunity-labels'
+import {
+  opportunityPedido,
+  opportunityObjeto,
+  opportunityCallLabel,
+  type PedidoFields,
+} from '../opportunity-labels'
 
 function fields(overrides: Partial<PedidoFields>): PedidoFields {
   return {
@@ -63,7 +68,79 @@ test('generic text + items → lists the items', () => {
   )
   assert.equal(p.kind, 'items')
   assert.ok(p.text.startsWith('Ítems: '))
-  assert.ok(p.text.includes('(+1 más)')) // 5 names, 4 shown
+  assert.ok(p.text.includes('(+1 más)')) // 5 distinct names, 4 shown
+})
+
+test('identical item names are grouped with a ×count (case/accent-insensitive)', () => {
+  const p = opportunityPedido(
+    fields({ title: 'ADQUISICIÓN ARTÍCULOS - VARIOS', description: 'Según detalle' }),
+    ['Equipo de aire acondicionado split', 'EQUIPO DE AIRE ACONDICIONADO SPLIT', 'equipo de aire  acondicionado split']
+  )
+  assert.equal(p.kind, 'items')
+  assert.equal(p.text, 'Ítems: Equipo de aire acondicionado split ×3')
+})
+
+test('"(+N más)" counts remaining DISTINCT names, not raw rows', () => {
+  const p = opportunityPedido(
+    fields({ title: 'ADQUISICIÓN ARTÍCULOS - VARIOS', description: 'Según detalle' }),
+    ['A', 'A', 'B', 'C', 'D', 'E'] // 5 distinct, 4 shown → +1 distinct
+  )
+  assert.ok(p.text.includes('A ×2'))
+  assert.ok(p.text.includes('(+1 más)'))
+})
+
+test('strips a leading expediente code when enough text remains', () => {
+  const p = opportunityPedido(fields({ objectDescription: 'E 679/26- Reparación de techos del anexo' }))
+  assert.equal(p.text, 'Reparación de techos del anexo')
+})
+
+test('strips a 4-digit-year expediente code', () => {
+  const p = opportunityPedido(fields({ objectDescription: 'EXP 12/2026 - Servicio de vigilancia nocturna' }))
+  assert.equal(p.text, 'Servicio de vigilancia nocturna')
+})
+
+test('keeps the expediente code when stripping would leave too little text', () => {
+  const p = opportunityPedido(fields({ objectDescription: 'E 679/26 - Cámaras' }))
+  // Remainder "Cámaras" (< 15 chars) would be meaningless, so leave the text intact.
+  assert.ok(p.text.includes('679/26'))
+})
+
+test('opportunityObjeto lowers mostly-uppercase object to sentence case', () => {
+  assert.equal(
+    opportunityObjeto({
+      title: 'x',
+      organismo: null,
+      tenderType: null,
+      description: null,
+      objectDescription: 'ADQUISICIÓN DE COMPUTADORAS DE ESCRITORIO',
+    }),
+    'Adquisición de computadoras de escritorio'
+  )
+})
+
+test('opportunityCallLabel falls back to the title when tenderType is null', () => {
+  const label = opportunityCallLabel(
+    { title: 'Compra Directa 24/2026 | Ministerio X', tenderType: null },
+    { shortType: true }
+  )
+  assert.equal(label, 'Compra 24/2026')
+})
+
+test('opportunityCallLabel resolves an unaccented uppercase title type', () => {
+  const label = opportunityCallLabel(
+    { title: 'LICITACION ABREVIADA 619/2026 | Intendencia', tenderType: 'Otro' },
+    { shortType: true }
+  )
+  // "Otro" is ignored; the type is recovered from the title (accent-insensitive).
+  assert.equal(label, 'Licitación 619/2026')
+})
+
+test('opportunityCallLabel leaves the number alone when no type is present', () => {
+  const label = opportunityCallLabel(
+    { title: 'Expediente 619/2026 | Organismo', tenderType: null },
+    { shortType: true }
+  )
+  assert.equal(label, '619/2026')
 })
 
 test('generic text without items → falls back to cleaned text', () => {

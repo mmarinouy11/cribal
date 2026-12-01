@@ -2,8 +2,7 @@ import { Resend } from 'resend'
 import type { CompanyConfig, Opportunity } from '@prisma/client'
 import { prisma } from '@/lib/db/prisma'
 import { getBusinessDaysUntilClosing } from '@/lib/pipeline/urgency'
-import { startOfDay } from '@/lib/dates'
-import { formatDateTime } from '@/lib/format'
+import { startOfDay, formatClosingDateTime } from '@/lib/dates'
 import { APP_URL, emailShell, escapeHtml, renderFooter, renderHeader, shortDate } from './branding'
 
 let cachedResend: Resend | null = null
@@ -27,7 +26,7 @@ export function buildUrgencyHtml(
 ): string {
   const link = `${APP_URL}/oportunidades/${opportunity.id}?tab=detalle`
   const organismo = escapeHtml(opportunity.organismo ?? '—')
-  const closing = escapeHtml(formatDateTime(opportunity.closingDate as Date))
+  const closing = escapeHtml(formatClosingDateTime(opportunity.closingDate as Date))
 
   const content = `
   <tr>

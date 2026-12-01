@@ -28,7 +28,7 @@ import { closedRowStyle, CLOSED_TEXT } from '@/lib/opportunities/row-style'
 import { onboardingBannerState } from '@/lib/onboarding'
 import { computeNicheScore } from '@/lib/niche-score'
 import { daysUntilNextRun } from '@/lib/cadence'
-import { startOfToday, addDays, isClosingInPast } from '@/lib/dates'
+import { startOfToday, addDays, isClosingInPast, formatClosingDateTime } from '@/lib/dates'
 import { cn } from '@/lib/cn'
 import { formatDateDMY, formatSpanishDate, formatRelativeTime, formatDateTime, truncate } from '@/lib/format'
 import { opportunityPedido } from '@/lib/opportunities/opportunity-labels'
@@ -414,7 +414,7 @@ export default async function DashboardPage() {
                         {businessDays === 1 ? '' : 'ES'}
                       </p>
                       <p className="mt-0.5 text-xs text-[#94a3b8]">
-                        {opp.organismo ?? '—'} · {formatDateTime(opp.closingDate)} · Puntaje{' '}
+                        {opp.organismo ?? '—'} · {formatClosingDateTime(opp.closingDate)} · Puntaje{' '}
                         {opp.score}
                       </p>
                     </div>

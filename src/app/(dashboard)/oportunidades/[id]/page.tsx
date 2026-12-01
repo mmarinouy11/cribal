@@ -19,7 +19,7 @@ import { MarketPanel, type MarketAnalysisView } from '@/components/opportunity/m
 import { PliegoChat } from '@/components/opportunity/pliego-chat'
 import { scoreColorClass } from '@/components/ui/score-badge'
 import { getBusinessDaysUntilClosing, getUrgencyLevel } from '@/lib/urgency-utils'
-import { isClosingInPast } from '@/lib/dates'
+import { isClosingInPast, formatClosingDateTime } from '@/lib/dates'
 import {
   fichaOpenState,
   showUrgency,
@@ -188,7 +188,7 @@ export default async function OpportunityDetailPage({
   const receptionDaysSuffix = receptionSuffix(opportunity.closingDate, businessDays)
   const closedBanner = fichaClosedBannerText(
     openState,
-    opportunity.closingDate ? formatDateTime(opportunity.closingDate) : null
+    opportunity.closingDate ? formatClosingDateTime(opportunity.closingDate) : null
   )
   const demotePrimaryCta = shouldDemotePrimaryCta(openState)
   const hasContact =
@@ -313,17 +313,17 @@ export default async function OpportunityDetailPage({
                       label="Recepción de ofertas"
                       value={
                         opportunity.closingDate
-                          ? `${formatDateTime(opportunity.closingDate)}${
+                          ? `${formatClosingDateTime(opportunity.closingDate)}${
                               receptionDaysSuffix ? ` · ${receptionDaysSuffix}` : ''
                             }`
                           : '—'
                       }
                     />
-                    <DateRow label="Acto de apertura" value={formatDateTime(opportunity.openingDate)} />
-                    <DateRow label="Prórrogas hasta" value={formatDateTime(opportunity.prorrogasDate)} />
+                    <DateRow label="Acto de apertura" value={formatClosingDateTime(opportunity.openingDate)} />
+                    <DateRow label="Prórrogas hasta" value={formatClosingDateTime(opportunity.prorrogasDate)} />
                     <DateRow
                       label="Aclaraciones hasta"
-                      value={formatDateTime(opportunity.clarificationsDate)}
+                      value={formatClosingDateTime(opportunity.clarificationsDate)}
                     />
                     {opportunity.isElectronic !== null && (
                       <DateRow

@@ -5,7 +5,7 @@ import { prisma } from '../db/prisma'
 import { getUrgentOpportunities, getBusinessDaysUntilClosing } from '../pipeline/urgency'
 import { NICHE_CATEGORY_LABELS } from '../niches/labels'
 import { categoryLabel } from '../categories'
-import { startOfToday, addDays, isClosingInPast } from '../dates'
+import { startOfToday, addDays, isClosingInPast, formatClosingDateTime } from '../dates'
 import { isOpportunityActive } from '../opportunities/active'
 
 // Statuses whose closing deserves a reminder: the user is actively working the
@@ -15,7 +15,7 @@ const REMINDER_STATUSES: OpportunityStatus[] = [
   OpportunityStatus.PROCESANDO,
   OpportunityStatus.PENDIENTE_RESPUESTA,
 ]
-import { formatDateTime, formatRelativeTime } from '../format'
+import { formatRelativeTime } from '../format'
 import {
   APP_URL,
   emailShell,
@@ -182,7 +182,7 @@ function renderStats(totalFound: number, newToday: number, relevantCount: number
 
 function renderUrgentItem(opp: Opportunity): string {
   const businessDays = opp.closingDate ? getBusinessDaysUntilClosing(opp.closingDate) : 0
-  const closing = opp.closingDate ? escapeHtml(formatDateTime(opp.closingDate)) : ''
+  const closing = opp.closingDate ? escapeHtml(formatClosingDateTime(opp.closingDate)) : ''
   const organismo = opp.organismo ? escapeHtml(opp.organismo) : '—'
   const link = `${APP_URL}/oportunidades/${opp.id}?tab=detalle`
   return `
