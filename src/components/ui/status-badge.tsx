@@ -25,13 +25,20 @@ export const STATUS_OPTIONS: { value: OpportunityStatus; label: string }[] =
     label: meta.label,
   }))
 
-export function StatusBadge({ status }: { status: OpportunityStatus }) {
+export function StatusBadge({
+  status,
+  muted = false,
+}: {
+  status: OpportunityStatus
+  muted?: boolean
+}) {
   const meta = STATUS_META[status]
   return (
     <span
       className={cn(
         'inline-flex items-center rounded-full px-2.5 py-0.5 text-[11px] font-medium',
-        meta.className
+        // Closed rows keep the status text but drop the colored emphasis.
+        muted ? 'bg-[#f1f5f9] text-[#64748b]' : meta.className
       )}
     >
       {meta.label}

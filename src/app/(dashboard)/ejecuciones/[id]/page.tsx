@@ -8,6 +8,8 @@ import { Table, THead, TBody, Tr, Th, Td } from '@/components/ui/table'
 import { ScoreBadge } from '@/components/ui/score-badge'
 import { StatusBadge } from '@/components/ui/status-badge'
 import { ClosedBadge } from '@/components/opportunity/closed-badge'
+import { isOpportunityClosed } from '@/lib/opportunities/active'
+import { closedRowStyle, CLOSED_TEXT } from '@/lib/opportunities/row-style'
 import { RunStatusBadge } from '@/components/ui/run-status-badge'
 import { Pagination } from '@/components/ui/pagination'
 import { cn } from '@/lib/cn'
@@ -123,6 +125,7 @@ export default async function RunDetailPage({
     }),
   ])
 
+  const now = new Date()
   const errors = parseErrors(run.errors)
   const rawTotalPages = Math.max(1, Math.ceil(rawTotal / RAW_PAGE_SIZE))
 
@@ -230,28 +233,37 @@ export default async function RunDetailPage({
               </Tr>
             </THead>
             <TBody>
-              {savedOpportunities.map((opp) => (
-                <Tr key={opp.id}>
-                  <Td>
-                    <Link
-                      href={`/oportunidades/${opp.id}`}
-                      className="font-medium text-[#0c1e3c] hover:underline"
-                    >
-                      {truncate(opp.title, 60)}
-                    </Link>
-                  </Td>
-                  <Td className="text-[#6b7280]">{truncate(opp.organismo ?? '—', 30)}</Td>
-                  <Td>
-                    <ScoreBadge score={opp.score} />
-                  </Td>
-                  <Td>
-                    <div className="flex items-center gap-1.5">
-                      <StatusBadge status={opp.status} />
-                      <ClosedBadge closingDate={opp.closingDate} />
-                    </div>
-                  </Td>
-                </Tr>
-              ))}
+              {savedOpportunities.map((opp) => {
+                const closed = isOpportunityClosed(opp.closingDate, now)
+                const rowStyle = closedRowStyle(closed)
+                return (
+                  <Tr key={opp.id} className={rowStyle.row}>
+                    <Td>
+                      <Link
+                        href={`/oportunidades/${opp.id}`}
+                        className={cn(
+                          'font-medium hover:underline',
+                          closed ? CLOSED_TEXT : 'text-[#0c1e3c]'
+                        )}
+                      >
+                        {truncate(opp.title, 60)}
+                      </Link>
+                    </Td>
+                    <Td className={closed ? CLOSED_TEXT : 'text-[#6b7280]'}>
+                      {truncate(opp.organismo ?? '—', 30)}
+                    </Td>
+                    <Td>
+                      <ScoreBadge score={opp.score} muted={closed} />
+                    </Td>
+                    <Td>
+                      <div className="flex items-center gap-1.5">
+                        <StatusBadge status={opp.status} muted={closed} />
+                        <ClosedBadge closingDate={opp.closingDate} now={now} />
+                      </div>
+                    </Td>
+                  </Tr>
+                )
+              })}
             </TBody>
           </Table>
         )}
