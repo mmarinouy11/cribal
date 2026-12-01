@@ -274,16 +274,31 @@ export default async function OpportunityDetailPage({
 
                 <div className="border-t border-[#e0f2fe] pt-4">
                   {openState === 'adjudicacion' ? (
-                    <Badge className="bg-red-100 text-red-700">❌ Adjudicación/cierre</Badge>
+                    <Badge className="bg-red-100 text-red-700">
+                      <i className="ti ti-circle-x mr-1" aria-hidden />
+                      Adjudicación/cierre
+                    </Badge>
                   ) : openState === 'cerrado' ? (
-                    <Badge className="bg-[#f1f5f9] text-[#64748b]">Llamado cerrado</Badge>
+                    <Badge className="bg-[#f1f5f9] text-[#64748b]">
+                      <i className="ti ti-lock mr-1" aria-hidden />
+                      Llamado cerrado
+                    </Badge>
                   ) : (
-                    <Badge className="bg-[#d1fae5] text-[#065f46]">✅ Llamado abierto</Badge>
+                    <Badge className="bg-[#d1fae5] text-[#065f46]">
+                      <i className="ti ti-circle-check mr-1" aria-hidden />
+                      Llamado abierto
+                    </Badge>
                   )}
                   {/* The stored stage-gate reason is an "open signal" from detection
-                      time, so it is hidden once the tender is closed. */}
+                      time: keep it out of the way in a collapsed detail (hidden once
+                      the tender is closed, where it would be stale). */}
                   {openState !== 'cerrado' && opportunity.stageGateReason && (
-                    <p className="mt-2 text-sm text-[#6b7280]">{opportunity.stageGateReason}</p>
+                    <details className="mt-2 text-sm text-[#6b7280]">
+                      <summary className="cursor-pointer text-[#0e7490] hover:underline">
+                        ¿Por qué lo detectamos así?
+                      </summary>
+                      <p className="mt-1">{opportunity.stageGateReason}</p>
+                    </details>
                   )}
                 </div>
               </CardBody>
