@@ -13,7 +13,6 @@ import { Pagination } from '@/components/ui/pagination'
 import { OpportunitiesFilters } from '@/components/opportunities-filters'
 import { OpportunityTabs, type OpportunityTab } from '@/components/opportunity/opportunity-tabs'
 import { OpportunityRowActions } from '@/components/opportunity/opportunity-row-actions'
-import { ClosedBadge } from '@/components/opportunity/closed-badge'
 import { getEffectiveCompanyId } from '@/lib/tenant'
 import { formatDateDMY, truncate } from '@/lib/format'
 import { opportunityPedido, opportunityCallLabel } from '@/lib/opportunities/opportunity-labels'
@@ -221,9 +220,7 @@ export default async function OpportunitiesPage({
                 const rowStyle = closedRowStyle(closed)
                 const pedido = opportunityPedido(opp, pedidoItems.get(opp.id))
                 const call = opportunityCallLabel(opp, { shortType: true })
-                const cierra = closingCellLabel(opp.closingDate, now, {
-                  ofertada: effective === OpportunityStatus.OFERTADA,
-                })
+                const cierra = closingCellLabel(opp.closingDate, now)
                 return (
                   <ClickableRow key={opp.id} href={`/oportunidades/${opp.id}`} className={rowStyle.row}>
                     <Td
@@ -237,8 +234,6 @@ export default async function OpportunitiesPage({
                       {cierra.kind === 'none' ? (
                         <span className="text-xs text-[#94a3b8]">Sin fecha</span>
                       ) : cierra.kind === 'closed' ? (
-                        <ClosedBadge closingDate={opp.closingDate} now={now} />
-                      ) : cierra.kind === 'closed-ofertada' ? (
                         <span className="text-xs text-[#64748b]">{cierra.label}</span>
                       ) : (
                         <div className="leading-tight">
@@ -254,7 +249,7 @@ export default async function OpportunitiesPage({
                     <Td className="max-w-[420px]">
                       <div
                         className={cn('font-medium', closed ? CLOSED_TEXT : 'text-[#0c1e3c]')}
-                        title={pedido.full}
+                        title={pedido.text !== pedido.full ? pedido.full : undefined}
                       >
                         {pedido.text}
                       </div>

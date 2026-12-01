@@ -86,8 +86,10 @@ export const NICHE_STATUS_OPTIONS: { value: NicheStatus; label: string }[] = Obj
   NICHE_STATUS_META
 ).map(([value, label]) => ({ value: value as NicheStatus, label }))
 
+// Soft-filled, no border: a status badge must read as a label, not as an (outlined)
+// button — the Explorar/Descartar/etc. actions are the outlined controls.
 const NICHE_STATUS_BADGE_CLASS: Record<NicheStatus, string> = {
-  NUEVO: 'bg-transparent text-[#0e7490] border border-[#06b6d4]',
+  NUEVO: 'bg-[#e0f2fe] text-[#0e7490]',
   EXPLORANDO: 'bg-[#fef9c3] text-[#854d0e]',
   DESCARTADO: 'bg-[#f1f5f9] text-[#94a3b8]',
   ARCHIVADO: 'bg-[#f1f5f9] text-[#94a3b8]',
