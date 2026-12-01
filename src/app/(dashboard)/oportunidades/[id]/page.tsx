@@ -18,7 +18,13 @@ import { PliegoChat } from '@/components/opportunity/pliego-chat'
 import { scoreColorClass } from '@/components/ui/score-badge'
 import { getBusinessDaysUntilClosing, getUrgencyLevel } from '@/lib/urgency-utils'
 import { isClosingInPast } from '@/lib/dates'
-import { fichaOpenState, showUrgency, receptionSuffix } from '@/lib/opportunities/ficha-closing'
+import {
+  fichaOpenState,
+  showUrgency,
+  receptionSuffix,
+  fichaClosedBannerText,
+  shouldDemotePrimaryCta,
+} from '@/lib/opportunities/ficha-closing'
 import { formatDateDMY, formatDateTime } from '@/lib/format'
 import { opportunityObjeto, opportunitySubtitle } from '@/lib/opportunity-labels'
 import { parseConditions } from '@/lib/conditions'
@@ -177,6 +183,11 @@ export default async function OpportunityDetailPage({
       ? URGENCY_BADGE[getUrgencyLevel(businessDays)]
       : null
   const receptionDaysSuffix = receptionSuffix(opportunity.closingDate, businessDays)
+  const closedBanner = fichaClosedBannerText(
+    openState,
+    opportunity.closingDate ? formatDateTime(opportunity.closingDate) : null
+  )
+  const demotePrimaryCta = shouldDemotePrimaryCta(openState)
   const hasContact =
     opportunity.contactEmail || opportunity.contactPhone || opportunity.contactName || opportunity.pliegoUrl
 
@@ -194,11 +205,21 @@ export default async function OpportunityDetailPage({
             id={opportunity.id}
             status={opportunity.status}
             closingHasPassed={closingHasPassed}
+            demotePrimaryCta={demotePrimaryCta}
           />
 
           <div className="space-y-6">
             <Card>
               <CardBody className="space-y-4">
+                {closedBanner && (
+                  <div
+                    className="-m-5 mb-0 flex items-start gap-2 rounded-t-xl border-b border-amber-200 bg-amber-50 px-5 py-3 text-sm text-[#92400e]"
+                    role="status"
+                  >
+                    <i className="ti ti-lock mt-0.5 shrink-0 text-base" aria-hidden />
+                    <span>{closedBanner}</span>
+                  </div>
+                )}
                 <div>
                   <h1 className="text-xl font-bold text-[#0c1e3c]">
                     {opportunityObjeto(opportunity, 160)}

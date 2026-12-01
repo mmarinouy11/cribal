@@ -22,7 +22,9 @@ import {
   INACTIVE_STATUSES,
   activeOpportunityWhere,
   closingThisWeekWhere,
+  isOpportunityClosed,
 } from '@/lib/opportunities/active'
+import { closedRowStyle, CLOSED_TEXT } from '@/lib/opportunities/row-style'
 import { onboardingBannerState } from '@/lib/onboarding'
 import { computeNicheScore } from '@/lib/niche-score'
 import { daysUntilNextRun } from '@/lib/cadence'
@@ -483,29 +485,37 @@ export default async function DashboardPage() {
               </Tr>
             </THead>
             <TBody>
-              {recentOpportunities.map((opp) => (
-                <ClickableRow key={opp.id} href={`/oportunidades/${opp.id}`}>
-                  <Td className="whitespace-nowrap text-[#6b7280]">
-                    {formatDateDMY(opp.publicationDate ?? opp.createdAt)}
-                  </Td>
-                  <Td className="text-[#6b7280]">{truncate(opp.organismo ?? '—', 30)}</Td>
-                  <Td>
-                    <span className="font-medium text-[#0c1e3c]">{truncate(opp.title, 60)}</span>
-                  </Td>
-                  <Td>
-                    <CategoryBadge category={opp.category} />
-                  </Td>
-                  <Td>
-                    <ScoreBadge score={opp.score} />
-                  </Td>
-                  <Td>
-                    <div className="flex items-center gap-1.5">
-                      <StatusBadge status={opp.status} />
-                      <ClosedBadge closingDate={opp.closingDate} />
-                    </div>
-                  </Td>
-                </ClickableRow>
-              ))}
+              {recentOpportunities.map((opp) => {
+                const closed = isOpportunityClosed(opp.closingDate, now)
+                const rowStyle = closedRowStyle(closed)
+                return (
+                  <ClickableRow key={opp.id} href={`/oportunidades/${opp.id}`} className={rowStyle.row}>
+                    <Td className={cn('whitespace-nowrap', closed ? CLOSED_TEXT : 'text-[#6b7280]')}>
+                      {formatDateDMY(opp.publicationDate ?? opp.createdAt)}
+                    </Td>
+                    <Td className={closed ? CLOSED_TEXT : 'text-[#6b7280]'}>
+                      {truncate(opp.organismo ?? '—', 30)}
+                    </Td>
+                    <Td>
+                      <span className={cn('font-medium', closed ? CLOSED_TEXT : 'text-[#0c1e3c]')}>
+                        {truncate(opp.title, 60)}
+                      </span>
+                    </Td>
+                    <Td>
+                      <CategoryBadge category={opp.category} muted={closed} />
+                    </Td>
+                    <Td>
+                      <ScoreBadge score={opp.score} muted={closed} />
+                    </Td>
+                    <Td>
+                      <div className="flex items-center gap-1.5">
+                        <StatusBadge status={opp.status} muted={closed} />
+                        <ClosedBadge closingDate={opp.closingDate} now={now} />
+                      </div>
+                    </Td>
+                  </ClickableRow>
+                )
+              })}
             </TBody>
           </Table>
         )}

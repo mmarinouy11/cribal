@@ -9,12 +9,13 @@ export function scoreColorClass(score: number): string {
 }
 
 /** Fixed-size rounded pill (32x22) so score badges align in table columns. */
-export function ScoreBadge({ score }: { score: number }) {
+export function ScoreBadge({ score, muted = false }: { score: number; muted?: boolean }) {
   return (
     <span
       className={cn(
         'inline-flex h-[22px] w-8 items-center justify-center rounded-full text-xs font-bold',
-        scoreColorClass(score)
+        // Closed rows use the neutral gray variant so there is no green/blue emphasis.
+        muted ? 'bg-[#f1f5f9] text-[#94a3b8]' : scoreColorClass(score)
       )}
     >
       {score}

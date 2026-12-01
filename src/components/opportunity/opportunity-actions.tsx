@@ -14,6 +14,10 @@ interface OpportunityActionsProps {
   id: string
   status: OpportunityStatus
   closingHasPassed: boolean
+  // On a closed/adjudicated ficha the primary CTA ("Seguir esta oportunidad") is
+  // demoted to a secondary (outline) button so it does not invite bidding; the
+  // action itself stays available.
+  demotePrimaryCta?: boolean
 }
 
 const DISMISS_REASONS = [
@@ -25,7 +29,12 @@ const DISMISS_REASONS = [
   'Otro motivo',
 ]
 
-export function OpportunityActions({ id, status, closingHasPassed }: OpportunityActionsProps) {
+export function OpportunityActions({
+  id,
+  status,
+  closingHasPassed,
+  demotePrimaryCta = false,
+}: OpportunityActionsProps) {
   const router = useRouter()
   const [isPending, startTransition] = useTransition()
   const [toast, setToast] = useState<{ message: string; type: ToastType } | null>(null)
@@ -71,7 +80,11 @@ export function OpportunityActions({ id, status, closingHasPassed }: Opportunity
       case 'NUEVA':
         return (
           <>
-            <Button onClick={() => advance('REVISANDO')} disabled={isPending}>
+            <Button
+              variant={demotePrimaryCta ? 'secondary' : 'primary'}
+              onClick={() => advance('REVISANDO')}
+              disabled={isPending}
+            >
               <i className="ti ti-eye" aria-hidden />
               Seguir esta oportunidad
             </Button>

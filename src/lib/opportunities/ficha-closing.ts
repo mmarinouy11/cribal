@@ -31,6 +31,31 @@ export function showUrgency(closingDate: Date | null, now: Date = new Date()): b
 }
 
 /**
+ * The text of the prominent "closed" banner shown at the top of the ficha, or null
+ * when the call is still open. `closingLabel` is the already-formatted closing date
+ * (Montevideo wall time); it is only used for the "cerrado" variant.
+ */
+export function fichaClosedBannerText(
+  openState: FichaOpenState,
+  closingLabel: string | null
+): string | null {
+  if (openState === 'adjudicacion') {
+    return 'Este llamado fue adjudicado/cerrado en ARCE. Ya no se pueden presentar ofertas.'
+  }
+  if (openState === 'cerrado') {
+    return closingLabel
+      ? `Este llamado cerró el ${closingLabel}. Ya no se pueden presentar ofertas. Lo conservamos como referencia de mercado.`
+      : 'Este llamado ya cerró. Ya no se pueden presentar ofertas. Lo conservamos como referencia de mercado.'
+  }
+  return null
+}
+
+/** On a closed ficha the primary CTA ("Seguir esta oportunidad") is demoted. */
+export function shouldDemotePrimaryCta(openState: FichaOpenState): boolean {
+  return openState !== 'abierto'
+}
+
+/**
  * Suffix for the "Recepción de ofertas" row: "Cerrado" once the closing passed,
  * otherwise the business-days countdown (empty when unknown). The date itself is
  * rendered separately and always kept.

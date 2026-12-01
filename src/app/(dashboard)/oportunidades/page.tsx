@@ -14,7 +14,13 @@ import { ClosedBadge } from '@/components/opportunity/closed-badge'
 import { getEffectiveCompanyId } from '@/lib/tenant'
 import { formatDateDMY } from '@/lib/format'
 import { opportunityObjeto, opportunitySubtitle } from '@/lib/opportunity-labels'
-import { activeOpportunityWhere, closingThisWeekWhere } from '@/lib/opportunities/active'
+import {
+  activeOpportunityWhere,
+  closingThisWeekWhere,
+  isOpportunityClosed,
+} from '@/lib/opportunities/active'
+import { closedRowStyle, CLOSED_TEXT } from '@/lib/opportunities/row-style'
+import { cn } from '@/lib/cn'
 
 const PAGE_SIZE = 20
 
@@ -150,31 +156,37 @@ export default async function OpportunitiesPage({
               </Tr>
             </THead>
             <TBody>
-              {opportunities.map((opp) => (
-                <ClickableRow key={opp.id} href={`/oportunidades/${opp.id}`}>
-                  <Td className="whitespace-nowrap text-[#6b7280]">
-                    {formatDateDMY(opp.publicationDate)}
-                  </Td>
-                  <Td>
-                    <div className="font-medium text-[#0c1e3c]">{opportunityObjeto(opp, 80)}</div>
-                    <div className="mt-0.5 text-xs text-[#6b7280]">
-                      {opportunitySubtitle(opp, { shortType: true })}
-                    </div>
-                  </Td>
-                  <Td>
-                    <CategoryBadge category={opp.category} />
-                  </Td>
-                  <Td>
-                    <ScoreBadge score={opp.score} />
-                  </Td>
-                  <Td>
-                    <div className="flex items-center gap-1.5">
-                      <StatusSelect id={opp.id} status={opp.status} />
-                      <ClosedBadge closingDate={opp.closingDate} />
-                    </div>
-                  </Td>
-                </ClickableRow>
-              ))}
+              {opportunities.map((opp) => {
+                const closed = isOpportunityClosed(opp.closingDate, now)
+                const rowStyle = closedRowStyle(closed)
+                return (
+                  <ClickableRow key={opp.id} href={`/oportunidades/${opp.id}`} className={rowStyle.row}>
+                    <Td className={cn('whitespace-nowrap', closed ? CLOSED_TEXT : 'text-[#6b7280]')}>
+                      {formatDateDMY(opp.publicationDate)}
+                    </Td>
+                    <Td>
+                      <div className={cn('font-medium', closed ? CLOSED_TEXT : 'text-[#0c1e3c]')}>
+                        {opportunityObjeto(opp, 80)}
+                      </div>
+                      <div className={cn('mt-0.5 text-xs', closed ? CLOSED_TEXT : 'text-[#6b7280]')}>
+                        {opportunitySubtitle(opp, { shortType: true })}
+                      </div>
+                    </Td>
+                    <Td>
+                      <CategoryBadge category={opp.category} muted={closed} />
+                    </Td>
+                    <Td>
+                      <ScoreBadge score={opp.score} muted={closed} />
+                    </Td>
+                    <Td>
+                      <div className="flex items-center gap-1.5">
+                        <StatusSelect id={opp.id} status={opp.status} />
+                        <ClosedBadge closingDate={opp.closingDate} now={now} />
+                      </div>
+                    </Td>
+                  </ClickableRow>
+                )
+              })}
             </TBody>
           </Table>
         )}

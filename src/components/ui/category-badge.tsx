@@ -15,8 +15,13 @@ export const CATEGORY_OPTIONS: { value: string; label: string }[] = [
   { value: 'consultoria', label: 'Consultoría' },
 ]
 
-export function CategoryBadge({ category }: { category: string | null }) {
+export function CategoryBadge({ category, muted = false }: { category: string | null; muted?: boolean }) {
   const label = categoryLabel(category)
   if (!label) return <span className="text-[#6b7280]">—</span>
-  return <Badge className="bg-[#e0f2fe] text-[#0e7490]">{label}</Badge>
+  // Closed rows use a neutral gray chip instead of the cyan emphasis.
+  return (
+    <Badge className={muted ? 'bg-[#f1f5f9] text-[#64748b]' : 'bg-[#e0f2fe] text-[#0e7490]'}>
+      {label}
+    </Badge>
+  )
 }
