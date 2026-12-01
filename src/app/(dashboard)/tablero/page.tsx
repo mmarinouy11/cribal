@@ -22,7 +22,7 @@ import {
   HIDDEN_STORED_STATUSES,
   activeOpportunityWhere,
   closingThisWeekWhere,
-  isOpportunityClosed,
+  effectiveStatus,
 } from '@/lib/opportunities/active'
 import { closedRowStyle, CLOSED_TEXT } from '@/lib/opportunities/row-style'
 import { onboardingBannerState } from '@/lib/onboarding'
@@ -328,7 +328,7 @@ export default async function DashboardPage() {
           iconBg="bg-[#e0f2fe]"
           value={activeCount}
           label="Oportunidades activas"
-          href="/oportunidades?estado=activas"
+          href="/oportunidades?tab=activas"
         />
         <MetricCard
           icon="ti-sparkles"
@@ -336,7 +336,7 @@ export default async function DashboardPage() {
           iconBg="bg-[#ede9fe]"
           value={newThisWeek}
           label="Nuevas esta semana"
-          href="/oportunidades?nuevasEstaSemana=true"
+          href="/oportunidades?tab=activas&nuevasEstaSemana=true"
         />
         <MetricCard
           icon="ti-star"
@@ -344,7 +344,7 @@ export default async function DashboardPage() {
           iconBg="bg-[#fef3c7]"
           value={highlyRelevant}
           label="Muy relevantes"
-          href="/oportunidades?estado=activas&minScore=8"
+          href="/oportunidades?tab=activas&minScore=8"
         />
         <MetricCard
           icon="ti-clock"
@@ -374,7 +374,7 @@ export default async function DashboardPage() {
           iconBg="bg-[#fee2e2]"
           value={closingThisWeekCount}
           label="Cierran esta semana"
-          href="/oportunidades?cierranEstaSemana=true"
+          href="/oportunidades?tab=activas&cierranEstaSemana=true"
         />
         <MetricCard
           icon="ti-bulb"
@@ -497,11 +497,12 @@ export default async function DashboardPage() {
             </THead>
             <TBody>
               {recentOpportunities.map((opp) => {
-                const closed = isOpportunityClosed(opp.closingDate, now)
+                const effective = effectiveStatus(opp, now)
+                const closed = effective === OpportunityStatus.CERRADA
                 const rowStyle = closedRowStyle(closed)
                 const pedido = opportunityPedido(opp, pedidoItems.get(opp.id))
                 const cierra = closingCellLabel(opp.closingDate, now, {
-                  ofertada: opp.status === OpportunityStatus.OFERTADA,
+                  ofertada: effective === OpportunityStatus.OFERTADA,
                 })
                 return (
                   <ClickableRow key={opp.id} href={`/oportunidades/${opp.id}`} className={rowStyle.row}>
@@ -547,10 +548,7 @@ export default async function DashboardPage() {
                       <ScoreBadge score={opp.score} muted={closed} />
                     </Td>
                     <Td>
-                      <div className="flex items-center gap-1.5">
-                        <StatusBadge status={opp.status} muted={closed} />
-                        <ClosedBadge closingDate={opp.closingDate} now={now} />
-                      </div>
+                      <StatusBadge status={effective} outcome={opp.outcome} muted={closed} />
                     </Td>
                   </ClickableRow>
                 )

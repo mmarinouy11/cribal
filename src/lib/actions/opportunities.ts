@@ -13,10 +13,6 @@ import type { TenderItem } from '@/lib/scraper/arce-parser'
 const CONDITIONS_MODEL = 'claude-sonnet-4-6'
 const CONDITIONS_MAX_PLIEGO_CHARS = 60_000
 
-function isValidStatus(value: string): value is OpportunityStatus {
-  return Object.values(OpportunityStatus).includes(value as OpportunityStatus)
-}
-
 function tenderItemsFromJson(value: Prisma.JsonValue | null): TenderItem[] {
   if (!Array.isArray(value)) return []
   return value.filter(
@@ -49,22 +45,6 @@ async function assertOwnership(id: string): Promise<string> {
   return companyId
 }
 
-export async function updateOpportunityStatus(id: string, status: string): Promise<void> {
-  await assertOwnership(id)
-
-  if (!isValidStatus(status)) {
-    throw new Error('Estado inválido')
-  }
-
-  await prisma.opportunity.update({
-    where: { id },
-    data: { status },
-  })
-
-  revalidatePath('/oportunidades')
-  revalidatePath(`/oportunidades/${id}`)
-  revalidatePath('/tablero')
-}
 
 function revalidateOpportunity(id: string): void {
   revalidatePath('/oportunidades')
@@ -148,40 +128,6 @@ export async function dismissOpportunity(
     },
   })
   revalidateOpportunity(id)
-}
-
-export interface OpportunityReviewInput {
-  status?: string
-  owner?: string
-  nextAction?: string
-  nextFollowUpDate?: Date | null
-  notes?: string
-}
-
-export async function updateOpportunityReview(
-  id: string,
-  data: OpportunityReviewInput
-): Promise<void> {
-  await assertOwnership(id)
-
-  const updateData: Prisma.OpportunityUpdateInput = {}
-
-  if (data.status !== undefined) {
-    if (!isValidStatus(data.status)) throw new Error('Estado inválido')
-    updateData.status = data.status
-  }
-  if (data.owner !== undefined) updateData.owner = data.owner || null
-  if (data.nextAction !== undefined) updateData.nextAction = data.nextAction || null
-  if (data.nextFollowUpDate !== undefined) updateData.nextFollowUpDate = data.nextFollowUpDate
-  if (data.notes !== undefined) updateData.notes = data.notes || null
-
-  await prisma.opportunity.update({
-    where: { id },
-    data: updateData,
-  })
-
-  revalidatePath(`/oportunidades/${id}`)
-  revalidatePath('/oportunidades')
 }
 
 const CONDITIONS_SYSTEM_PROMPT = `Analizás pliegos de licitaciones del Estado uruguayo para identificar los requisitos

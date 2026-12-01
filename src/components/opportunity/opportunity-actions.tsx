@@ -5,6 +5,7 @@ import { useRouter } from 'next/navigation'
 import { OpportunityStatus, OpportunityOutcome } from '@prisma/client'
 import { Button } from '@/components/ui/button'
 import { Toast, type ToastType } from '@/components/ui/toast'
+import { DismissDialog } from '@/components/opportunity/dismiss-dialog'
 import { OUTCOME_META, statusLabel } from '@/lib/opportunities/opportunity-status'
 import {
   advanceOpportunity,
@@ -24,15 +25,6 @@ interface OpportunityActionsProps {
   demotePrimaryCta?: boolean
 }
 
-const DISMISS_REASONS = [
-  'No es nuestro rubro',
-  'Requisitos técnicos que no cumplimos',
-  'Precio estimado fuera de mercado',
-  'Plazo de ejecución inviable',
-  'Ya tiene un proveedor establecido',
-  'Otro motivo',
-]
-
 const AUTO_CLOSING: OpportunityStatus[] = [
   OpportunityStatus.NUEVA,
   OpportunityStatus.PROCESANDO,
@@ -50,8 +42,6 @@ export function OpportunityActions({
   const [isPending, startTransition] = useTransition()
   const [toast, setToast] = useState<{ message: string; type: ToastType } | null>(null)
   const [dialogOpen, setDialogOpen] = useState(false)
-  const [reason, setReason] = useState('')
-  const [comment, setComment] = useState('')
 
   // Computed CERRADA: an auto-closing status whose closing instant has passed.
   const computedClosed = AUTO_CLOSING.includes(status) && closingHasPassed
@@ -83,14 +73,12 @@ export function OpportunityActions({
     })
   }
 
-  function confirmDismiss() {
+  function confirmDismiss(reason: string, comment: string) {
     if (!reason) return
     startTransition(async () => {
       try {
         await dismissOpportunity(id, reason, comment)
         setDialogOpen(false)
-        setReason('')
-        setComment('')
         router.refresh()
       } catch (error) {
         errorToast(error, 'No se pudo desestimar la oportunidad')
@@ -243,54 +231,12 @@ export function OpportunityActions({
         </p>
       )}
 
-      {dialogOpen && (
-        <div
-          className="fixed inset-0 z-50 flex items-center justify-center bg-black/40 p-4"
-          role="dialog"
-          aria-modal="true"
-          onClick={() => !isPending && setDialogOpen(false)}
-        >
-          <div className="w-full max-w-md rounded-xl bg-white p-6 shadow-xl" onClick={(e) => e.stopPropagation()}>
-            <h3 className="text-lg font-semibold text-[#0c1e3c]">Desestimar oportunidad</h3>
-            <p className="mt-1 text-sm text-[#6b7280]">¿Por qué descartás esta oportunidad?</p>
-
-            <div className="mt-4 space-y-2">
-              {DISMISS_REASONS.map((r) => (
-                <label key={r} className="flex cursor-pointer items-center gap-2 text-sm text-[#0c1e3c]">
-                  <input
-                    type="radio"
-                    name="dismiss-reason"
-                    value={r}
-                    checked={reason === r}
-                    onChange={() => setReason(r)}
-                    className="accent-[#06b6d4]"
-                  />
-                  {r}
-                </label>
-              ))}
-            </div>
-
-            <label className="mt-4 block text-sm font-medium text-[#6b7280]">
-              Comentarios adicionales (opcional)
-              <textarea
-                value={comment}
-                onChange={(e) => setComment(e.target.value)}
-                rows={3}
-                className="mt-1 w-full rounded-lg border border-[#e0f2fe] px-3 py-2 text-sm text-[#0c1e3c] focus:border-[#06b6d4] focus:outline-none"
-              />
-            </label>
-
-            <div className="mt-5 flex justify-end gap-2">
-              <Button variant="secondary" onClick={() => setDialogOpen(false)} disabled={isPending}>
-                Cancelar
-              </Button>
-              <Button variant="danger" onClick={confirmDismiss} disabled={isPending || !reason}>
-                Desestimar oportunidad
-              </Button>
-            </div>
-          </div>
-        </div>
-      )}
+      <DismissDialog
+        open={dialogOpen}
+        isPending={isPending}
+        onClose={() => setDialogOpen(false)}
+        onConfirm={confirmDismiss}
+      />
 
       {toast && <Toast message={toast.message} type={toast.type} onClose={() => setToast(null)} />}
     </div>

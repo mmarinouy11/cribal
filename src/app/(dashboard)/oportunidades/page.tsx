@@ -8,9 +8,11 @@ import { Table, THead, TBody, Tr, Th, Td } from '@/components/ui/table'
 import { ClickableRow } from '@/components/ui/clickable-row'
 import { ScoreBadge } from '@/components/ui/score-badge'
 import { CategoryBadge } from '@/components/ui/category-badge'
+import { StatusBadge } from '@/components/ui/status-badge'
 import { Pagination } from '@/components/ui/pagination'
 import { OpportunitiesFilters } from '@/components/opportunities-filters'
-import { StatusSelect } from '@/components/status-select'
+import { OpportunityTabs, type OpportunityTab } from '@/components/opportunity/opportunity-tabs'
+import { OpportunityRowActions } from '@/components/opportunity/opportunity-row-actions'
 import { ClosedBadge } from '@/components/opportunity/closed-badge'
 import { getEffectiveCompanyId } from '@/lib/tenant'
 import { formatDateDMY, truncate } from '@/lib/format'
@@ -18,9 +20,11 @@ import { opportunityPedido, opportunityCallLabel } from '@/lib/opportunities/opp
 import { loadPedidoItemNames } from '@/lib/opportunities/pedido-items'
 import { closingCellLabel, CLOSING_TONE_CLASS } from '@/lib/opportunities/closing-cell'
 import {
+  effectiveStatus,
   activeOpportunityWhere,
+  closedOpportunityWhere,
+  dismissedOpportunityWhere,
   closingThisWeekWhere,
-  isOpportunityClosed,
 } from '@/lib/opportunities/active'
 import { closedRowStyle, CLOSED_TEXT } from '@/lib/opportunities/row-style'
 import { cn } from '@/lib/cn'
@@ -43,13 +47,17 @@ function buildListHref(params: Record<string, string | undefined>): string {
   return qs ? `/oportunidades?${qs}` : '/oportunidades'
 }
 
-function parseStatuses(value: string | undefined): OpportunityStatus[] {
-  if (!value) return []
-  const valid = new Set(Object.values(OpportunityStatus))
-  return value
-    .split(',')
-    .filter((s): s is OpportunityStatus => valid.has(s as OpportunityStatus))
+function parseTab(value: string | undefined): OpportunityTab {
+  return value === 'cerradas' || value === 'desestimadas' || value === 'todas' ? value : 'activas'
 }
+
+// Sub-filter statuses available in the Activas tab.
+const ACTIVE_FILTER_STATUSES: OpportunityStatus[] = [
+  OpportunityStatus.NUEVA,
+  OpportunityStatus.PROCESANDO,
+  OpportunityStatus.PENDIENTE_RESPUESTA,
+  OpportunityStatus.OFERTADA,
+]
 
 export default async function OpportunitiesPage({
   searchParams,
@@ -62,59 +70,50 @@ export default async function OpportunitiesPage({
   const companyIdParam = firstValue(searchParams.companyId)
   const companyId = getEffectiveCompanyId(session, companyIdParam)
 
-  const statusParam = firstValue(searchParams.status)
+  const tab = parseTab(firstValue(searchParams.tab))
   const minScoreParam = firstValue(searchParams.minScore)
   const categoryParam = firstValue(searchParams.category)
   const qParam = firstValue(searchParams.q)
   const pageParam = firstValue(searchParams.page)
-  // Dashboard card shortcuts. Each uses the SAME helper/rule as its tablero card
-  // counter, so the list and the card number return the same set 1:1.
+  // Activas-only sub-filters (the tablero cards link here).
   const estadoParam = firstValue(searchParams.estado)
   const cierranEstaSemana = firstValue(searchParams.cierranEstaSemana) === 'true'
   const nuevasEstaSemana = firstValue(searchParams.nuevasEstaSemana) === 'true'
+  const estadoFilter =
+    tab === 'activas' && estadoParam && ACTIVE_FILTER_STATUSES.includes(estadoParam as OpportunityStatus)
+      ? (estadoParam as OpportunityStatus)
+      : undefined
 
   const ordenParam = firstValue(searchParams.orden)
-  const statuses = parseStatuses(statusParam)
   const minScore = minScoreParam ? Number(minScoreParam) : undefined
   const page = Math.max(1, Number(pageParam) || 1)
   const now = new Date()
   // Order: "cierre" = closing asc (nulls last, tie-break newest); "recientes" =
-  // newest first. Default: cierre on the "activas" shortcut, recientes otherwise.
+  // newest first. Default: cierre on Activas, recientes on the other tabs.
   const orden: 'cierre' | 'recientes' =
     ordenParam === 'cierre' || ordenParam === 'recientes'
       ? ordenParam
-      : estadoParam === 'activas'
+      : tab === 'activas'
         ? 'cierre'
         : 'recientes'
   const sevenDaysAgo = new Date(now)
   sevenDaysAgo.setDate(sevenDaysAgo.getDate() - 7)
 
-  // Exclude onboarding calibration items — they are never real opportunities.
-  const where: Prisma.OpportunityWhereInput = { companyId, source: { not: 'onboarding' } }
-  // AND-composed sub-conditions (OR groups) so they don't collide with each other
-  // or with the text search's own OR.
-  const and: Prisma.OpportunityWhereInput[] = []
-
-  // Status: the filter chips (?status=…) win; otherwise a dashboard shortcut.
-  if (statuses.length > 0) {
-    where.status = { in: statuses }
-  } else if (estadoParam === 'activas') {
-    // Same as the "Oportunidades activas" card: worked statuses stay, NUEVA with a
-    // past closing drops, inactive excluded.
-    and.push(activeOpportunityWhere(now))
-  } else if (cierranEstaSemana) {
-    // Same as the "Cierran esta semana" card.
-    and.push(closingThisWeekWhere(now))
-  } else if (nuevasEstaSemana) {
-    // Same as the "Nuevas esta semana" card: NUEVA created in the last 7 days.
-    where.status = OpportunityStatus.NUEVA
-    where.createdAt = { gte: sevenDaysAgo }
-  } else if (estadoParam && Object.values(OpportunityStatus).includes(estadoParam as OpportunityStatus)) {
-    where.status = estadoParam as OpportunityStatus
+  const base: Prisma.OpportunityWhereInput = { companyId, source: { not: 'onboarding' } }
+  const tabWhere: Record<OpportunityTab, Prisma.OpportunityWhereInput> = {
+    activas: activeOpportunityWhere(now),
+    cerradas: closedOpportunityWhere(now),
+    desestimadas: dismissedOpportunityWhere(),
+    todas: {},
   }
 
-  if (minScore !== undefined && !Number.isNaN(minScore)) where.score = { gte: minScore }
-  if (categoryParam) where.category = categoryParam
+  // AND-composed sub-conditions so their OR groups don't collide.
+  const and: Prisma.OpportunityWhereInput[] = [tabWhere[tab]]
+  if (estadoFilter) and.push({ status: estadoFilter })
+  if (tab === 'activas' && cierranEstaSemana) and.push(closingThisWeekWhere(now))
+  if (tab === 'activas' && nuevasEstaSemana) {
+    and.push({ status: OpportunityStatus.NUEVA, createdAt: { gte: sevenDaysAgo } })
+  }
   if (qParam) {
     and.push({
       OR: [
@@ -123,36 +122,55 @@ export default async function OpportunitiesPage({
       ],
     })
   }
-  if (and.length > 0) where.AND = and
+
+  const where: Prisma.OpportunityWhereInput = { ...base, AND: and }
+  if (minScore !== undefined && !Number.isNaN(minScore)) where.score = { gte: minScore }
+  if (categoryParam) where.category = categoryParam
 
   const orderBy: Prisma.OpportunityOrderByWithRelationInput[] =
     orden === 'cierre'
       ? [{ closingDate: { sort: 'asc', nulls: 'last' } }, { createdAt: 'desc' }]
       : [{ createdAt: 'desc' }]
 
-  const [total, opportunities] = await Promise.all([
-    prisma.opportunity.count({ where }),
-    prisma.opportunity.findMany({
-      where,
-      orderBy,
-      skip: (page - 1) * PAGE_SIZE,
-      take: PAGE_SIZE,
-    }),
-  ])
+  const [total, opportunities, countActivas, countCerradas, countDesestimadas, countTodas] =
+    await Promise.all([
+      prisma.opportunity.count({ where }),
+      prisma.opportunity.findMany({
+        where,
+        orderBy,
+        skip: (page - 1) * PAGE_SIZE,
+        take: PAGE_SIZE,
+      }),
+      prisma.opportunity.count({ where: { ...base, ...tabWhere.activas } }),
+      prisma.opportunity.count({ where: { ...base, ...tabWhere.cerradas } }),
+      prisma.opportunity.count({ where: { ...base, ...tabWhere.desestimadas } }),
+      prisma.opportunity.count({ where: base }),
+    ])
 
   const pedidoItems = await loadPedidoItemNames(opportunities)
   const totalPages = Math.max(1, Math.ceil(total / PAGE_SIZE))
 
-  const currentSearchParams: Record<string, string | undefined> = {
-    status: statusParam,
+  const counts: Record<OpportunityTab, number> = {
+    activas: countActivas,
+    cerradas: countCerradas,
+    desestimadas: countDesestimadas,
+    todas: countTodas,
+  }
+
+  // Params kept across tabs and in pagination.
+  const sharedParams: Record<string, string | undefined> = {
     minScore: minScoreParam,
     category: categoryParam,
     q: qParam,
     companyId: companyIdParam,
-    estado: estadoParam,
+    orden: ordenParam,
+  }
+  const currentSearchParams: Record<string, string | undefined> = {
+    ...sharedParams,
+    tab,
+    estado: estadoFilter,
     cierranEstaSemana: cierranEstaSemana ? 'true' : undefined,
     nuevasEstaSemana: nuevasEstaSemana ? 'true' : undefined,
-    orden: ordenParam,
   }
 
   // Clicking the "Cierra" header toggles the order.
@@ -165,15 +183,14 @@ export default async function OpportunitiesPage({
   return (
     <div className="space-y-6">
       <header className="flex items-center gap-3">
-        <h1 className="text-[22px] font-semibold tracking-[-0.3px] text-[#0c1e3c]">
-          Oportunidades
-        </h1>
+        <h1 className="text-[22px] font-semibold tracking-[-0.3px] text-[#0c1e3c]">Oportunidades</h1>
         <span className="rounded-full bg-[#e0f2fe] px-2.5 py-0.5 text-sm font-medium text-[#0e7490]">
           {total}
         </span>
       </header>
 
-      <OpportunitiesFilters />
+      <OpportunityTabs current={tab} counts={counts} keep={sharedParams} />
+      <OpportunitiesFilters tab={tab} />
 
       <Card className="overflow-hidden">
         {opportunities.length === 0 ? (
@@ -199,12 +216,13 @@ export default async function OpportunitiesPage({
             </THead>
             <TBody>
               {opportunities.map((opp) => {
-                const closed = isOpportunityClosed(opp.closingDate, now)
+                const effective = effectiveStatus(opp, now)
+                const closed = effective === OpportunityStatus.CERRADA
                 const rowStyle = closedRowStyle(closed)
                 const pedido = opportunityPedido(opp, pedidoItems.get(opp.id))
                 const call = opportunityCallLabel(opp, { shortType: true })
                 const cierra = closingCellLabel(opp.closingDate, now, {
-                  ofertada: opp.status === OpportunityStatus.OFERTADA,
+                  ofertada: effective === OpportunityStatus.OFERTADA,
                 })
                 return (
                   <ClickableRow key={opp.id} href={`/oportunidades/${opp.id}`} className={rowStyle.row}>
@@ -259,9 +277,9 @@ export default async function OpportunitiesPage({
                       <ScoreBadge score={opp.score} muted={closed} />
                     </Td>
                     <Td>
-                      <div className="flex items-center gap-1.5">
-                        <StatusSelect id={opp.id} status={opp.status} />
-                        <ClosedBadge closingDate={opp.closingDate} now={now} />
+                      <div className="flex items-center gap-2">
+                        <StatusBadge status={effective} outcome={opp.outcome} muted={closed} />
+                        <OpportunityRowActions id={opp.id} effectiveStatus={effective} />
                       </div>
                     </Td>
                   </ClickableRow>
