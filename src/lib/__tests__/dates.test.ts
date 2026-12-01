@@ -2,7 +2,12 @@
 
 import assert from 'node:assert/strict'
 import test from 'node:test'
-import { isClosingInPast, closingInstantMs, closingCutoffForNow } from '../dates'
+import {
+  isClosingInPast,
+  closingInstantMs,
+  closingCutoffForNow,
+  formatClosingDateTime,
+} from '../dates'
 
 // Closing dates are stored as the Montevideo wall-clock time with UTC fields equal
 // to the wall numbers (e.g. a 12:00 Montevideo closing is 2026-11-30T12:00:00Z).
@@ -39,4 +44,14 @@ test('closingCutoffForNow keeps a tender closing later today "active"', () => {
   const later = new Date(Date.UTC(2026, 10, 30, 16, 0, 0)) // after the real close
   assert.equal(stored.getTime() >= closingCutoffForNow(later).getTime(), false)
   assert.equal(isClosingInPast(stored, later), true)
+})
+
+test('formatClosingDateTime renders the stored wall time in 24h, no a.m./p.m.', () => {
+  const stored = new Date(Date.UTC(2026, 10, 26, 13, 30, 0)) // 26/11/2026 13:30 wall time
+  assert.equal(formatClosingDateTime(stored), '26/11/2026 13:30')
+})
+
+test('formatClosingDateTime pads single digits and handles null', () => {
+  assert.equal(formatClosingDateTime(new Date(Date.UTC(2026, 0, 2, 9, 5, 0))), '02/01/2026 09:05')
+  assert.equal(formatClosingDateTime(null), '—')
 })

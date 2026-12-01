@@ -5,7 +5,8 @@ import { auth } from '@/lib/auth'
 import { prisma } from '@/lib/db/prisma'
 import { logAiError } from '@/lib/ai/errors'
 import { extractPliegoText } from '@/lib/pliego/extractor'
-import { formatDateDMY, formatDateTime } from '@/lib/format'
+import { formatDateDMY } from '@/lib/format'
+import { formatClosingDateTime } from '@/lib/dates'
 import type { TenderItem } from '@/lib/scraper/arce-parser'
 
 // The chat calls Claude and may fetch/parse a PDF — keep it on the Node runtime.
@@ -77,8 +78,8 @@ Organismo: ${opportunity.organismo ?? 'No especificado'}
 Tipo: ${opportunity.tenderType ?? 'No especificado'}
 Descripción: ${opportunity.description ?? 'No disponible'}
 Fecha de publicación: ${formatDateDMY(opportunity.publicationDate)}
-Fecha de cierre: ${formatDateTime(opportunity.closingDate)}
-Acto de apertura: ${formatDateTime(opportunity.openingDate)}
+Fecha de cierre: ${formatClosingDateTime(opportunity.closingDate)}
+Acto de apertura: ${formatClosingDateTime(opportunity.openingDate)}
 Prórrogas hasta: ${formatDateDMY(opportunity.prorrogasDate)}
 Aclaraciones hasta: ${formatDateDMY(opportunity.clarificationsDate)}
 Contacto: ${opportunity.contactEmail ?? ''} ${opportunity.contactPhone ?? ''}

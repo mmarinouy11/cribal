@@ -13,15 +13,8 @@ test('null closing → "Sin fecha" kind', () => {
   assert.deepEqual(closingCellLabel(null, now), { kind: 'none' })
 })
 
-test('past closing → closed badge', () => {
-  assert.deepEqual(closingCellLabel(past, now), { kind: 'closed' })
-})
-
-test('past closing of an OFERTADA → "Cerró DD/MM"', () => {
-  assert.deepEqual(closingCellLabel(past, now, { ofertada: true }), {
-    kind: 'closed-ofertada',
-    label: 'Cerró 30/11',
-  })
+test('past closing → muted "Cerró DD/MM" (for every state)', () => {
+  assert.deepEqual(closingCellLabel(past, now), { kind: 'closed', label: 'Cerró 30/11' })
 })
 
 test('future closing → formatted primary + secondary + tone', () => {

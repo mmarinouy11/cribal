@@ -19,7 +19,8 @@ export const STATUS_META: Record<OpportunityStatus, StatusMeta> = {
   NUEVA: {
     label: 'Nueva',
     short: 'Detectada, todavía sin revisar.',
-    badgeClass: 'bg-transparent text-[#0e7490] border border-[#06b6d4]',
+    // Soft-filled, no border: a badge must read as a label, not as an (outlined) button.
+    badgeClass: 'bg-[#e0f2fe] text-[#0e7490]',
     step: 0,
   },
   PROCESANDO: {

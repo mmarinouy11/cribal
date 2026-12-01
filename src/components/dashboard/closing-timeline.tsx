@@ -1,7 +1,7 @@
 'use client'
 
 import { useRouter } from 'next/navigation'
-import { startOfDay, startOfToday, addDays, isWeekend } from '@/lib/dates'
+import { startOfDay, startOfToday, addDays, isWeekend, formatClosingDateTime } from '@/lib/dates'
 import { getBusinessDaysUntilClosing } from '@/lib/urgency-utils'
 import { cn } from '@/lib/cn'
 
@@ -39,13 +39,8 @@ function shortDate(date: Date): string {
 
 function closingTooltip(opp: TimelineOpportunity): string {
   const title = opp.title.length > 50 ? `${opp.title.slice(0, 50)}…` : opp.title
-  const time = new Intl.DateTimeFormat('es-UY', {
-    day: '2-digit',
-    month: '2-digit',
-    year: 'numeric',
-    hour: '2-digit',
-    minute: '2-digit',
-  }).format(opp.closingDate)
+  // Montevideo wall-time convention: read the UTC fields, not the runtime locale.
+  const time = formatClosingDateTime(opp.closingDate)
   return `${title}\n${opp.organismo ?? ''}\nCierre: ${time}`
 }
 

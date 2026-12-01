@@ -18,13 +18,37 @@ function extractCallNumber(title: string): string | null {
   return match ? match[1] : null
 }
 
+/** Lowercase, accent-stripped copy for tolerant comparisons. */
+function foldAccents(value: string): string {
+  return value.normalize('NFD').replace(/\p{Diacritic}/gu, '').toLowerCase()
+}
+
+/**
+ * The procedure type to display. Prefers the stored `tenderType`; when it is
+ * missing or the catch-all "Otro", falls back to matching a known procedure type
+ * in the raw title (the only place the type lives — `global_tenders` has no type
+ * column). Accent-insensitive, so an unaccented uppercase title still resolves.
+ * Returns null when no type can be determined.
+ */
+function resolveTenderType(tenderType: string | null, title: string): string | null {
+  const stored = tenderType?.trim()
+  if (stored && foldAccents(stored) !== 'otro') return stored
+  const haystack = foldAccents(title)
+  for (const type of PROCEDURE_TYPES) {
+    if (haystack.includes(foldAccents(type))) return type
+  }
+  return null
+}
+
 /**
  * The real object of the tender: the buy-object one-liner when available, else the
- * first chars of the description, else the raw title. Truncated to `maxLength`.
+ * first chars of the description, else the raw title. Mostly-uppercase text is
+ * lowered to sentence case (display only — the stored value is untouched), the same
+ * normalization the lists use. Truncated to `maxLength`.
  */
 export function opportunityObjeto(opp: OpportunityLabelFields, maxLength = 80): string {
   const objeto = opp.objectDescription?.trim() || opp.description?.trim() || opp.title.trim()
-  return truncate(objeto, maxLength)
+  return truncate(normalizeCase(objeto), maxLength)
 }
 
 /**
@@ -37,10 +61,11 @@ export function opportunitySubtitle(
   options: { shortType?: boolean } = {}
 ): string {
   const number = extractCallNumber(opp.title)
-  const type = opp.tenderType
+  const resolvedType = resolveTenderType(opp.tenderType, opp.title)
+  const type = resolvedType
     ? options.shortType
-      ? opp.tenderType.split(/\s+/)[0]
-      : opp.tenderType
+      ? resolvedType.split(/\s+/)[0]
+      : resolvedType
     : ''
   const call = [type, number].filter(Boolean).join(' ')
   return [opp.organismo?.trim(), call].filter(Boolean).join(' · ')
@@ -56,10 +81,11 @@ export function opportunityCallLabel(
   options: { shortType?: boolean } = {}
 ): string {
   const number = extractCallNumber(opp.title)
-  const type = opp.tenderType
+  const resolvedType = resolveTenderType(opp.tenderType, opp.title)
+  const type = resolvedType
     ? options.shortType
-      ? opp.tenderType.split(/\s+/)[0]
-      : opp.tenderType
+      ? resolvedType.split(/\s+/)[0]
+      : resolvedType
     : ''
   return [type, number].filter(Boolean).join(' ')
 }
@@ -150,6 +176,22 @@ function stripProcedurePrefix(text: string): string {
   return text.replace(PROCEDURE_PREFIX_RE, '')
 }
 
+// A leading internal expediente code: 1–3 letters + number / 2-or-4-digit year +
+// a dash, e.g. "E 679/26- ", "E 12/2026 - ". Distinct from a procedure prefix
+// (which carries a type word), so it is stripped separately.
+const EXPEDIENTE_PREFIX_RE = /^\s*[A-Za-z]{1,3}\s*\d{1,6}\/\d{2}(?:\d{2})?\s*[-:–—]\s*/
+const MIN_REMAINDER_CHARS = 15
+
+/**
+ * Strip a leading expediente code. Conservative: only when a meaningful remainder
+ * is left (>= ~15 chars), so a title that is essentially just the code — where the
+ * "code" is actually the whole object — is left untouched.
+ */
+function stripExpedientePrefix(text: string): string {
+  const stripped = text.replace(EXPEDIENTE_PREFIX_RE, '').trim()
+  return stripped.length >= MIN_REMAINDER_CHARS ? stripped : text
+}
+
 /** Strip a leading organismo name (plus a trailing separator) from the text. */
 function stripOrganismoPrefix(text: string, organismo: string | null): string {
   const org = organismo?.trim()
@@ -189,6 +231,7 @@ function cleanPedidoText(opp: PedidoFields): { text: string; full: string } {
   const base = opp.objectDescription?.trim() || opp.description?.trim() || opp.title.trim()
   let cleaned = collapseWhitespace(base)
   cleaned = stripProcedurePrefix(cleaned)
+  cleaned = stripExpedientePrefix(cleaned)
   cleaned = stripOrganismoPrefix(cleaned, opp.organismo)
   cleaned = collapseWhitespace(cleaned)
   cleaned = normalizeCase(cleaned)
@@ -196,13 +239,54 @@ function cleanPedidoText(opp: PedidoFields): { text: string; full: string } {
   return { text: truncateEllipsis(full, PEDIDO_MAX_CHARS), full }
 }
 
-/** Build "Ítems: a, b, c (+N más)" from the tender's item names. */
+interface ItemGroup {
+  /** Display name (sentence-cased when it was mostly uppercase). */
+  display: string
+  /** How many raw item names collapsed into this group. */
+  count: number
+}
+
+/**
+ * Group item names that are the same ignoring case, accents and whitespace, keeping
+ * first-appearance order, e.g. three "SPLIT 12000" rows become one group count 3.
+ */
+function groupItemNames(itemNames: string[]): ItemGroup[] {
+  const groups: ItemGroup[] = []
+  const indexByKey = new Map<string, number>()
+  for (const raw of itemNames) {
+    const collapsed = collapseWhitespace(raw)
+    if (!collapsed) continue
+    const key = foldAccents(collapsed)
+    const existing = indexByKey.get(key)
+    if (existing === undefined) {
+      indexByKey.set(key, groups.length)
+      groups.push({ display: normalizeCase(collapsed), count: 1 })
+    } else {
+      groups[existing].count += 1
+    }
+  }
+  return groups
+}
+
+/** "Equipo de aire acondicionado split ×3" (the "×N" only when more than one). */
+function formatGroup(group: ItemGroup): string {
+  return group.count > 1 ? `${group.display} ×${group.count}` : group.display
+}
+
+/**
+ * Build "Ítems: a ×3, b, c (+N más)" from the tender's item names. Identical names
+ * are grouped with a count; "(+N más)" counts the remaining DISTINCT names.
+ */
 function formatItems(itemNames: string[]): { text: string; full: string } {
-  const clean = itemNames.map((name) => normalizeCase(collapseWhitespace(name))).filter(Boolean)
-  const shown = clean.slice(0, PEDIDO_MAX_ITEMS)
-  const extra = clean.length - shown.length
-  const text = extra > 0 ? `Ítems: ${shown.join(', ')} (+${extra} más)` : `Ítems: ${shown.join(', ')}`
-  return { text: truncateEllipsis(text, PEDIDO_MAX_CHARS), full: `Ítems: ${clean.join(', ')}` }
+  const groups = groupItemNames(itemNames)
+  const shown = groups.slice(0, PEDIDO_MAX_ITEMS)
+  const extra = groups.length - shown.length
+  const shownText = shown.map(formatGroup).join(', ')
+  const text = extra > 0 ? `Ítems: ${shownText} (+${extra} más)` : `Ítems: ${shownText}`
+  return {
+    text: truncateEllipsis(text, PEDIDO_MAX_CHARS),
+    full: `Ítems: ${groups.map(formatGroup).join(', ')}`,
+  }
 }
 
 /**

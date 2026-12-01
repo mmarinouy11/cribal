@@ -1,6 +1,6 @@
 import { getBusinessDaysUntilClosing } from '@/lib/urgency-utils'
-import { isClosingInPast } from '@/lib/dates'
-import { formatDateDMY, formatDateTime } from '@/lib/format'
+import { isClosingInPast, formatClosingDateTime } from '@/lib/dates'
+import { formatDateDMY } from '@/lib/format'
 import { cn } from '@/lib/cn'
 
 interface LicitacionTimelineProps {
@@ -62,7 +62,7 @@ export function LicitacionTimeline(props: LicitacionTimelineProps) {
         const isLast = index === milestones.length - 1
 
         const accent = isUrgentClosing ? '#dc2626' : isPast ? '#94a3b8' : '#06b6d4'
-        const dateText = m.withTime ? `${formatDateTime(m.date)}hs` : formatDateDMY(m.date)
+        const dateText = m.withTime ? `${formatClosingDateTime(m.date)}hs` : formatDateDMY(m.date)
 
         return (
           <li key={m.key} className="flex gap-3">

@@ -27,8 +27,7 @@ export function formatClosedShort(closing: Date): string {
 
 export type ClosingCell =
   | { kind: 'none' }
-  | { kind: 'closed' }
-  | { kind: 'closed-ofertada'; label: string }
+  | { kind: 'closed'; label: string }
   | { kind: 'future'; primary: string; secondary: string; tone: UrgencyLevel }
 
 function businessDaysPhrase(days: number): string {
@@ -38,20 +37,15 @@ function businessDaysPhrase(days: number): string {
 }
 
 /**
- * The "Cierra" cell for a closing date: "Sin fecha" (null), the <ClosedBadge> (past)
- * or "Cerró DD/MM" (past + already bid), or a future line "Vie 04/12 12:00" with a
- * muted "en N días hábiles" and an urgency tone.
+ * The "Cierra" cell for a closing date: "Sin fecha" (null), a muted "Cerró DD/MM"
+ * once the closing instant has passed (for every state — the "Cerrada" badge lives
+ * in the Estado column), or a future line "Vie 04/12 12:00" with a muted "en N días
+ * hábiles" and an urgency tone.
  */
-export function closingCellLabel(
-  closingDate: Date | null,
-  now: Date = new Date(),
-  opts: { ofertada?: boolean } = {}
-): ClosingCell {
+export function closingCellLabel(closingDate: Date | null, now: Date = new Date()): ClosingCell {
   if (closingDate === null) return { kind: 'none' }
   if (isClosingInPast(closingDate, now)) {
-    return opts.ofertada
-      ? { kind: 'closed-ofertada', label: formatClosedShort(closingDate) }
-      : { kind: 'closed' }
+    return { kind: 'closed', label: formatClosedShort(closingDate) }
   }
   const businessDays = getBusinessDaysUntilClosing(closingDate)
   return {

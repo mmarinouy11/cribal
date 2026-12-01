@@ -16,7 +16,6 @@ import { buttonClass } from '@/components/ui/button-styles'
 import { RunPipelineButton } from '@/components/run-pipeline-button'
 import { OnboardingBanner } from '@/components/onboarding-banner'
 import { ClosingTimeline } from '@/components/dashboard/closing-timeline'
-import { ClosedBadge } from '@/components/opportunity/closed-badge'
 import { getUrgentOpportunities, getBusinessDaysUntilClosing } from '@/lib/pipeline/urgency'
 import {
   HIDDEN_STORED_STATUSES,
@@ -28,7 +27,7 @@ import { closedRowStyle, CLOSED_TEXT } from '@/lib/opportunities/row-style'
 import { onboardingBannerState } from '@/lib/onboarding'
 import { computeNicheScore } from '@/lib/niche-score'
 import { daysUntilNextRun } from '@/lib/cadence'
-import { startOfToday, addDays, isClosingInPast } from '@/lib/dates'
+import { startOfToday, addDays, isClosingInPast, formatClosingDateTime } from '@/lib/dates'
 import { cn } from '@/lib/cn'
 import { formatDateDMY, formatSpanishDate, formatRelativeTime, formatDateTime, truncate } from '@/lib/format'
 import { opportunityPedido } from '@/lib/opportunities/opportunity-labels'
@@ -399,28 +398,29 @@ export default async function DashboardPage() {
               const businessDays = opp.closingDate
                 ? getBusinessDaysUntilClosing(opp.closingDate)
                 : 0
+              const pedido = opportunityPedido(opp, pedidoItems.get(opp.id))
               return (
                 <div key={opp.id} className="rounded-xl border border-red-100 bg-red-50 p-4">
                   <div className="flex items-start justify-between gap-3">
-                    <div className="min-w-0">
+                    <div className="min-w-0 flex-1">
                       <p
                         className="truncate text-sm font-medium text-[#0c1e3c]"
-                        title={opportunityPedido(opp, pedidoItems.get(opp.id)).full}
+                        title={pedido.text !== pedido.full ? pedido.full : undefined}
                       >
-                        {opportunityPedido(opp, pedidoItems.get(opp.id)).text}
+                        {pedido.text}
                       </p>
                       <p className="mt-0.5 text-[11px] font-semibold uppercase tracking-[0.4px] text-[#dc2626]">
                         CIERRA EN {businessDays} DÍA{businessDays === 1 ? '' : 'S'} HÁBIL
                         {businessDays === 1 ? '' : 'ES'}
                       </p>
                       <p className="mt-0.5 text-xs text-[#94a3b8]">
-                        {opp.organismo ?? '—'} · {formatDateTime(opp.closingDate)} · Puntaje{' '}
+                        {opp.organismo ?? '—'} · {formatClosingDateTime(opp.closingDate)} · Puntaje{' '}
                         {opp.score}
                       </p>
                     </div>
                     <Link
                       href={`/oportunidades/${opp.id}?tab=detalle`}
-                      className={buttonClass('secondary', 'sm')}
+                      className={cn(buttonClass('secondary', 'sm'), 'shrink-0 whitespace-nowrap')}
                     >
                       Ver →
                     </Link>
@@ -501,9 +501,7 @@ export default async function DashboardPage() {
                 const closed = effective === OpportunityStatus.CERRADA
                 const rowStyle = closedRowStyle(closed)
                 const pedido = opportunityPedido(opp, pedidoItems.get(opp.id))
-                const cierra = closingCellLabel(opp.closingDate, now, {
-                  ofertada: effective === OpportunityStatus.OFERTADA,
-                })
+                const cierra = closingCellLabel(opp.closingDate, now)
                 return (
                   <ClickableRow key={opp.id} href={`/oportunidades/${opp.id}`} className={rowStyle.row}>
                     <Td
@@ -513,8 +511,6 @@ export default async function DashboardPage() {
                       {cierra.kind === 'none' ? (
                         <span className="text-xs text-[#94a3b8]">Sin fecha</span>
                       ) : cierra.kind === 'closed' ? (
-                        <ClosedBadge closingDate={opp.closingDate} now={now} />
-                      ) : cierra.kind === 'closed-ofertada' ? (
                         <span className="text-xs text-[#64748b]">{cierra.label}</span>
                       ) : (
                         <div className="leading-tight">
@@ -530,7 +526,7 @@ export default async function DashboardPage() {
                     <Td className="max-w-[420px]">
                       <span
                         className={cn('font-medium', closed ? CLOSED_TEXT : 'text-[#0c1e3c]')}
-                        title={pedido.full}
+                        title={pedido.text !== pedido.full ? pedido.full : undefined}
                       >
                         {pedido.text}
                       </span>
