@@ -1,4 +1,3 @@
-import Link from 'next/link'
 import { redirect } from 'next/navigation'
 import {
   Prisma,
@@ -12,15 +11,9 @@ import { auth } from '@/lib/auth'
 import { prisma } from '@/lib/db/prisma'
 import { Card } from '@/components/ui/card'
 import { NicheFilters } from '@/components/niche/niche-filters'
-import { NicheStatusActions } from '@/components/niche/niche-status-actions'
-import {
-  NicheCategoryBadge,
-  FailureTypeTag,
-  RecallTag,
-  labelBuiltFromObject,
-} from '@/components/niche/niche-badges'
-import { computeNicheScore, nicheScoreAccent } from '@/lib/niche-score'
-import { formatRelativeTime } from '@/lib/format'
+import { NicheCard } from '@/components/niche/niche-card'
+import { NicheCategoryBadge, FailureTypeTag } from '@/components/niche/niche-badges'
+import { computeNicheScore } from '@/lib/niche-score'
 
 type SearchParams = { [key: string]: string | string[] | undefined }
 
@@ -32,24 +25,11 @@ function firstValue(value: string | string[] | undefined): string | undefined {
 // through any other channel.
 const CATEGORY_RANK: Record<NicheCategory, number> = { ADYACENTE: 0, NUCLEO: 1, FUERA: 2 }
 
-const RECALL_WINDOW_DAYS = 60
-
 function isValidEnum<T extends Record<string, string>>(
   enumObj: T,
   value: string | undefined
 ): value is T[keyof T] {
   return value !== undefined && Object.values(enumObj).includes(value)
-}
-
-function monthsBetween(first: Date, last: Date): number {
-  return Math.max(
-    0,
-    (last.getFullYear() - first.getFullYear()) * 12 + (last.getMonth() - first.getMonth())
-  )
-}
-
-function daysAgo(date: Date): number {
-  return Math.floor((Date.now() - date.getTime()) / (1000 * 60 * 60 * 24))
 }
 
 export default async function NichesPage({
@@ -188,70 +168,10 @@ export default async function NichesPage({
           </p>
         </Card>
       ) : (
-        <div className="space-y-4">
-          {ranked.map(({ niche, score }) => {
-            const months = monthsBetween(niche.firstFailureAt, niche.lastFailureAt)
-            const showRecall =
-              niche.failureCount === 1 && daysAgo(niche.lastFailureAt) < RECALL_WINDOW_DAYS
-            const showMissing =
-              niche.category === 'ADYACENTE' && Boolean(niche.missingCapability)
-
-            return (
-              <div
-                key={niche.id}
-                className="rounded-xl border border-[#e0f2fe] border-l-4 bg-white p-5 shadow-sm"
-                style={{ borderLeftColor: nicheScoreAccent(score) }}
-              >
-                <div className="flex items-start justify-between gap-4">
-                  <div className="flex flex-wrap items-center gap-2">
-                    <NicheCategoryBadge category={niche.category} />
-                    {showRecall && <RecallTag />}
-                  </div>
-                  <span className="shrink-0 text-sm font-semibold text-[#0c1e3c]">
-                    Puntaje {score}/10
-                  </span>
-                </div>
-
-                <h2 className="mt-3 font-semibold text-[#0c1e3c]">{niche.label}</h2>
-                {/* The label already embeds the (truncated) object description when
-                    one exists, so only show a separate line when the label fell
-                    back to the item name or feed title. */}
-                {!labelBuiltFromObject(niche) && niche.objectDescription && (
-                  <p className="mt-1 text-sm text-[#334155]">{niche.objectDescription}</p>
-                )}
-                <p className="mt-1 text-sm text-[#6b7280]">
-                  {niche.failureCount} llamado{niche.failureCount === 1 ? '' : 's'} fallido
-                  {niche.failureCount === 1 ? '' : 's'}
-                  {months > 0 ? ` en ${months} mes${months === 1 ? '' : 'es'}` : ''} · último{' '}
-                  {formatRelativeTime(niche.lastFailureAt)}
-                </p>
-
-                <div className="mt-3 flex flex-wrap gap-2">
-                  <FailureTypeTag type="DESIERTA" count={niche.desiertaCount} />
-                  <FailureTypeTag type="OFERTAS_RECHAZADAS" count={niche.rechazadaCount} />
-                </div>
-
-                {showMissing && (
-                  <p className="mt-3 text-sm text-[#5b21b6]">
-                    <span className="font-medium">Faltaría:</span> {niche.missingCapability}
-                  </p>
-                )}
-
-                <div className="mt-4 flex items-center justify-between">
-                  <Link
-                    href={`/nichos/${niche.id}`}
-                    className="text-[13px] font-medium text-[#06b6d4] hover:underline"
-                  >
-                    Ver detalle →
-                  </Link>
-                  <div className="flex items-center gap-2 text-xs text-[#6b7280]">
-                    Estado
-                    <NicheStatusActions id={niche.id} status={niche.status} />
-                  </div>
-                </div>
-              </div>
-            )
-          })}
+        <div className="space-y-3">
+          {ranked.map(({ niche, score }) => (
+            <NicheCard key={niche.id} niche={niche} score={score} />
+          ))}
         </div>
       )}
     </div>
