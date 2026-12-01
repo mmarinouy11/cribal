@@ -26,7 +26,7 @@ import {
   shouldDemotePrimaryCta,
 } from '@/lib/opportunities/ficha-closing'
 import { formatDateDMY, formatDateTime } from '@/lib/format'
-import { opportunityObjeto, opportunitySubtitle } from '@/lib/opportunity-labels'
+import { opportunityObjeto, opportunitySubtitle } from '@/lib/opportunities/opportunity-labels'
 import { parseConditions } from '@/lib/conditions'
 import type { ProposalBranding } from '@/lib/export/proposal-docx'
 import { formatItemQuantity, type TenderItem } from '@/lib/scraper/arce-parser'

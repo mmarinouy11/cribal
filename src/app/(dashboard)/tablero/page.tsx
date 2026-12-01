@@ -31,6 +31,8 @@ import { daysUntilNextRun } from '@/lib/cadence'
 import { startOfToday, addDays, isClosingInPast } from '@/lib/dates'
 import { cn } from '@/lib/cn'
 import { formatDateDMY, formatSpanishDate, formatRelativeTime, formatDateTime, truncate } from '@/lib/format'
+import { opportunityPedido } from '@/lib/opportunities/opportunity-labels'
+import { loadPedidoItemNames } from '@/lib/opportunities/pedido-items'
 
 function MetricCard({
   icon,
@@ -215,6 +217,9 @@ export default async function DashboardPage() {
       getBusinessDaysUntilClosing(o.closingDate) <= 3
   )
 
+  // Item names for the "pedido" of both lists, batch-loaded once (no N+1).
+  const pedidoItems = await loadPedidoItemNames([...recentOpportunities, ...urgentOpportunities])
+
   // Next scheduled automatic run, derived from the company's cadence.
   const lastSuccessfulRunAt = company?.lastSuccessfulRunAt ?? null
   const daysToNextRun = lastSuccessfulRunAt
@@ -397,7 +402,12 @@ export default async function DashboardPage() {
                 <div key={opp.id} className="rounded-xl border border-red-100 bg-red-50 p-4">
                   <div className="flex items-start justify-between gap-3">
                     <div className="min-w-0">
-                      <p className="text-sm font-medium text-[#0c1e3c]">{truncate(opp.title, 60)}</p>
+                      <p
+                        className="truncate text-sm font-medium text-[#0c1e3c]"
+                        title={opportunityPedido(opp, pedidoItems.get(opp.id)).full}
+                      >
+                        {opportunityPedido(opp, pedidoItems.get(opp.id)).text}
+                      </p>
                       <p className="mt-0.5 text-[11px] font-semibold uppercase tracking-[0.4px] text-[#dc2626]">
                         CIERRA EN {businessDays} DÍA{businessDays === 1 ? '' : 'S'} HÁBIL
                         {businessDays === 1 ? '' : 'ES'}
@@ -477,8 +487,8 @@ export default async function DashboardPage() {
             <THead>
               <Tr>
                 <Th>Fecha</Th>
+                <Th>Pedido</Th>
                 <Th>Organismo</Th>
-                <Th>Título</Th>
                 <Th>Categoría</Th>
                 <Th>Puntaje</Th>
                 <Th>Estado</Th>
@@ -488,18 +498,25 @@ export default async function DashboardPage() {
               {recentOpportunities.map((opp) => {
                 const closed = isOpportunityClosed(opp.closingDate, now)
                 const rowStyle = closedRowStyle(closed)
+                const pedido = opportunityPedido(opp, pedidoItems.get(opp.id))
                 return (
                   <ClickableRow key={opp.id} href={`/oportunidades/${opp.id}`} className={rowStyle.row}>
                     <Td className={cn('whitespace-nowrap', closed ? CLOSED_TEXT : 'text-[#6b7280]')}>
                       {formatDateDMY(opp.publicationDate ?? opp.createdAt)}
                     </Td>
-                    <Td className={closed ? CLOSED_TEXT : 'text-[#6b7280]'}>
-                      {truncate(opp.organismo ?? '—', 30)}
-                    </Td>
-                    <Td>
-                      <span className={cn('font-medium', closed ? CLOSED_TEXT : 'text-[#0c1e3c]')}>
-                        {truncate(opp.title, 60)}
+                    <Td className="max-w-[420px]">
+                      <span
+                        className={cn('font-medium', closed ? CLOSED_TEXT : 'text-[#0c1e3c]')}
+                        title={pedido.full}
+                      >
+                        {pedido.text}
                       </span>
+                    </Td>
+                    <Td
+                      className={cn('max-w-[180px] truncate text-xs', closed ? CLOSED_TEXT : 'text-[#6b7280]')}
+                      title={opp.organismo ?? undefined}
+                    >
+                      {truncate(opp.organismo ?? '—', 30)}
                     </Td>
                     <Td>
                       <CategoryBadge category={opp.category} muted={closed} />

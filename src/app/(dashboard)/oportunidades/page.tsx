@@ -12,8 +12,9 @@ import { OpportunitiesFilters } from '@/components/opportunities-filters'
 import { StatusSelect } from '@/components/status-select'
 import { ClosedBadge } from '@/components/opportunity/closed-badge'
 import { getEffectiveCompanyId } from '@/lib/tenant'
-import { formatDateDMY } from '@/lib/format'
-import { opportunityObjeto, opportunitySubtitle } from '@/lib/opportunity-labels'
+import { formatDateDMY, truncate } from '@/lib/format'
+import { opportunityPedido, opportunityCallLabel } from '@/lib/opportunities/opportunity-labels'
+import { loadPedidoItemNames } from '@/lib/opportunities/pedido-items'
 import {
   activeOpportunityWhere,
   closingThisWeekWhere,
@@ -113,6 +114,7 @@ export default async function OpportunitiesPage({
     }),
   ])
 
+  const pedidoItems = await loadPedidoItemNames(opportunities)
   const totalPages = Math.max(1, Math.ceil(total / PAGE_SIZE))
 
   const currentSearchParams: Record<string, string | undefined> = {
@@ -149,7 +151,8 @@ export default async function OpportunitiesPage({
             <THead>
               <Tr>
                 <Th>Fecha</Th>
-                <Th>Oportunidad</Th>
+                <Th>Pedido</Th>
+                <Th>Organismo</Th>
                 <Th>Categoría</Th>
                 <Th>Puntaje</Th>
                 <Th>Estado</Th>
@@ -159,18 +162,31 @@ export default async function OpportunitiesPage({
               {opportunities.map((opp) => {
                 const closed = isOpportunityClosed(opp.closingDate, now)
                 const rowStyle = closedRowStyle(closed)
+                const pedido = opportunityPedido(opp, pedidoItems.get(opp.id))
+                const call = opportunityCallLabel(opp, { shortType: true })
                 return (
                   <ClickableRow key={opp.id} href={`/oportunidades/${opp.id}`} className={rowStyle.row}>
                     <Td className={cn('whitespace-nowrap', closed ? CLOSED_TEXT : 'text-[#6b7280]')}>
                       {formatDateDMY(opp.publicationDate)}
                     </Td>
-                    <Td>
-                      <div className={cn('font-medium', closed ? CLOSED_TEXT : 'text-[#0c1e3c]')}>
-                        {opportunityObjeto(opp, 80)}
+                    <Td className="max-w-[420px]">
+                      <div
+                        className={cn('font-medium', closed ? CLOSED_TEXT : 'text-[#0c1e3c]')}
+                        title={pedido.full}
+                      >
+                        {pedido.text}
                       </div>
-                      <div className={cn('mt-0.5 text-xs', closed ? CLOSED_TEXT : 'text-[#6b7280]')}>
-                        {opportunitySubtitle(opp, { shortType: true })}
-                      </div>
+                      {call && (
+                        <div className={cn('mt-0.5 text-xs', closed ? CLOSED_TEXT : 'text-[#94a3b8]')}>
+                          {call}
+                        </div>
+                      )}
+                    </Td>
+                    <Td
+                      className={cn('max-w-[180px] truncate text-xs', closed ? CLOSED_TEXT : 'text-[#6b7280]')}
+                      title={opp.organismo ?? undefined}
+                    >
+                      {truncate(opp.organismo ?? '—', 30)}
                     </Td>
                     <Td>
                       <CategoryBadge category={opp.category} muted={closed} />
