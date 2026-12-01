@@ -1,16 +1,11 @@
-import { OpportunityStatus, type Opportunity } from '@prisma/client'
+import { type Opportunity } from '@prisma/client'
 import { prisma } from '@/lib/db/prisma'
 import { startOfToday, addDays } from '@/lib/dates'
+import { OPEN_STATUSES } from '@/lib/opportunities/active'
 import { getBusinessDaysUntilClosing } from '@/lib/urgency-utils'
 
 // Re-export the client-safe helpers so server callers can keep importing them here.
 export { getBusinessDaysUntilClosing, getUrgencyLevel, type UrgencyLevel } from '@/lib/urgency-utils'
-
-const OPEN_STATUSES: OpportunityStatus[] = [
-  OpportunityStatus.NUEVA,
-  OpportunityStatus.REVISANDO,
-  OpportunityStatus.RELEVANTE,
-]
 
 /**
  * Opportunities that are still open (NUEVA/REVISANDO/RELEVANTE) and close within

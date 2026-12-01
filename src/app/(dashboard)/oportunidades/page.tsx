@@ -10,6 +10,7 @@ import { CategoryBadge } from '@/components/ui/category-badge'
 import { Pagination } from '@/components/ui/pagination'
 import { OpportunitiesFilters } from '@/components/opportunities-filters'
 import { StatusSelect } from '@/components/status-select'
+import { ClosedBadge } from '@/components/opportunity/closed-badge'
 import { getEffectiveCompanyId } from '@/lib/tenant'
 import { formatDateDMY } from '@/lib/format'
 import { opportunityObjeto, opportunitySubtitle } from '@/lib/opportunity-labels'
@@ -167,7 +168,10 @@ export default async function OpportunitiesPage({
                     <ScoreBadge score={opp.score} />
                   </Td>
                   <Td>
-                    <StatusSelect id={opp.id} status={opp.status} />
+                    <div className="flex items-center gap-1.5">
+                      <StatusSelect id={opp.id} status={opp.status} />
+                      <ClosedBadge closingDate={opp.closingDate} />
+                    </div>
                   </Td>
                 </ClickableRow>
               ))}
