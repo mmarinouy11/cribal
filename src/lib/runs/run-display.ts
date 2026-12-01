@@ -1,0 +1,122 @@
+import { PIPELINE_HOUR_MONTEVIDEO } from '@/lib/schedule'
+
+// Presentation helpers for the Ejecuciones screen: a human run "type" and the
+// plain-Spanish funnel. Both are pure so they can be unit-tested without a DB.
+
+export type RunType = 'inicial' | 'diaria' | 'manual'
+
+export const RUN_TYPE_LABEL: Record<RunType, string> = {
+  inicial: 'Registro inicial',
+  diaria: 'Revisión diaria',
+  manual: 'Manual',
+}
+
+export interface RunTypeInput {
+  kind: string
+  startedAt: Date
+}
+
+// Montevideo is UTC-3 year-round (no DST since 2015).
+const MONTEVIDEO_OFFSET_HOURS = 3
+// How far from the scheduled hour a run may start and still count as the daily
+// scheduled run (the pipeline begins ~on the hour; this absorbs small drift).
+const SCHEDULED_TOLERANCE_MINUTES = 90
+
+function montevideoWallMinutes(date: Date): { minutes: number; weekday: number } {
+  const shifted = new Date(date.getTime() - MONTEVIDEO_OFFSET_HOURS * 60 * 60 * 1000)
+  return { minutes: shifted.getUTCHours() * 60 + shifted.getUTCMinutes(), weekday: shifted.getUTCDay() }
+}
+
+/**
+ * Best-effort run type. The onboarding calibration run (kind "onboarding") is the
+ * "Registro inicial". Pipeline runs carry no stored trigger, so scheduled vs manual
+ * is inferred from the start time: a weekday run that starts within
+ * SCHEDULED_TOLERANCE_MINUTES of the scheduled hour (Montevideo) is "Revisión
+ * diaria", anything else "Manual". This is heuristic — a manual run launched around
+ * noon on a weekday is indistinguishable from the scheduled one.
+ */
+export function deriveRunType(
+  run: RunTypeInput,
+  scheduledHourMontevideo: number = PIPELINE_HOUR_MONTEVIDEO
+): RunType {
+  if (run.kind === 'onboarding') return 'inicial'
+  const { minutes, weekday } = montevideoWallMinutes(run.startedAt)
+  const isWeekday = weekday >= 1 && weekday <= 5
+  const near = Math.abs(minutes - scheduledHourMontevideo * 60) <= SCHEDULED_TOLERANCE_MINUTES
+  return isWeekday && near ? 'diaria' : 'manual'
+}
+
+export interface RunFunnelInput {
+  feedsChecked: number
+  rawItemsFound: number
+  itemsAfterDateFilter: number
+  itemsAfterKeyword: number
+  itemsAfterStageGate: number
+  itemsSentToAi: number
+  opportunitiesSaved: number
+  itemsPromoted: number
+  itemsExpired: number
+}
+
+export interface FunnelStage {
+  key: string
+  label: string
+  count: number
+  /** "keep" = survivors moving forward; "drop" = discarded at this step. */
+  tone: 'keep' | 'drop'
+}
+
+function nonNeg(value: number): number {
+  return value > 0 ? value : 0
+}
+
+/**
+ * The pipeline funnel in order, labelled in plain Spanish. Deltas between the
+ * stored survivor counts give the "descartados" at each step. `duplicates` (the
+ * run's rawPublications marked "duplicado") is passed in because it is not a Run
+ * column. Not every stage is persisted: "feeds con error" and "emails enviados"
+ * have no per-run counter, so they are intentionally omitted.
+ */
+export function runFunnelStages(
+  run: RunFunnelInput,
+  extras: { duplicates?: number } = {}
+): FunnelStage[] {
+  const duplicates = extras.duplicates ?? 0
+  return [
+    { key: 'feeds', label: 'Feeds consultados', count: run.feedsChecked, tone: 'keep' },
+    { key: 'publicados', label: 'Publicados en el período', count: run.rawItemsFound, tone: 'keep' },
+    {
+      key: 'drop_fecha',
+      label: 'Descartados por fecha',
+      count: nonNeg(run.rawItemsFound - run.itemsAfterDateFilter),
+      tone: 'drop',
+    },
+    {
+      key: 'drop_keywords',
+      label: 'Descartados por palabras clave',
+      count: nonNeg(run.itemsAfterDateFilter - run.itemsAfterKeyword),
+      tone: 'drop',
+    },
+    {
+      key: 'drop_etapa',
+      label: 'Descartados por etapa',
+      count: nonNeg(run.itemsAfterKeyword - run.itemsAfterStageGate),
+      tone: 'drop',
+    },
+    { key: 'ya_conocidos', label: 'Ya conocidos (descartados)', count: duplicates, tone: 'drop' },
+    {
+      key: 'cerrados',
+      label: 'Cerrados o adjudicados',
+      count: run.itemsExpired,
+      tone: 'drop',
+    },
+    {
+      key: 'rescatados',
+      label: 'Rescatados por texto genérico',
+      count: run.itemsPromoted,
+      tone: 'keep',
+    },
+    { key: 'a_ia', label: 'Enviados a la IA', count: run.itemsSentToAi, tone: 'keep' },
+    { key: 'guardados', label: 'Guardados', count: run.opportunitiesSaved, tone: 'keep' },
+  ]
+}
