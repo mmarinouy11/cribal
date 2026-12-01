@@ -16,6 +16,8 @@ import { buttonClass } from '@/components/ui/button-styles'
 import { RunPipelineButton } from '@/components/run-pipeline-button'
 import { OnboardingBanner } from '@/components/onboarding-banner'
 import { ClosingTimeline } from '@/components/dashboard/closing-timeline'
+import { buildTimelineDays } from '@/lib/dashboard/build-timeline'
+import { formatLastReviewLabel, formatNextReviewLabel } from '@/lib/review-schedule'
 import { getUrgentOpportunities, getBusinessDaysUntilClosing } from '@/lib/pipeline/urgency'
 import {
   HIDDEN_STORED_STATUSES,
@@ -26,7 +28,6 @@ import {
 import { closedRowStyle, CLOSED_TEXT } from '@/lib/opportunities/row-style'
 import { onboardingBannerState } from '@/lib/onboarding'
 import { computeNicheScore } from '@/lib/niche-score'
-import { daysUntilNextRun } from '@/lib/cadence'
 import { startOfToday, addDays, isClosingInPast, formatClosingDateTime } from '@/lib/dates'
 import { cn } from '@/lib/cn'
 import { formatDateDMY, formatSpanishDate, formatRelativeTime, formatDateTime, truncate } from '@/lib/format'
@@ -74,7 +75,10 @@ function MetricCard({
   )
 
   return href ? (
-    <Link href={href} className="block h-full">
+    <Link
+      href={href}
+      className="block h-full rounded-xl outline-none focus-visible:ring-2 focus-visible:ring-[#06b6d4] focus-visible:ring-offset-2"
+    >
       {card}
     </Link>
   ) : (
@@ -159,6 +163,10 @@ export default async function DashboardPage() {
         id: true,
         title: true,
         organismo: true,
+        description: true,
+        objectDescription: true,
+        externalId: true,
+        tenderItems: true,
         closingDate: true,
         score: true,
         status: true,
@@ -195,11 +203,11 @@ export default async function DashboardPage() {
     .sort((a, b) => b.score - a.score)
     .slice(0, 3)
 
-  // Timeline items are guaranteed to have a closing date by the query filter. The
+  // Timeline rows are guaranteed to have a closing date by the query filter. The
   // query over-fetches from startOfToday(), which keeps tenders that already
   // closed earlier today; drop those by instant so the "Hoy" column only shows
   // still-open closings.
-  const timelineItems = timelineOpportunities
+  const timelineRows = timelineOpportunities
     .filter((o): o is typeof o & { closingDate: Date } => o.closingDate !== null)
     .filter((o) => !isClosingInPast(o.closingDate, now))
     .map((o) => ({ ...o, closingDate: o.closingDate }))
@@ -217,34 +225,21 @@ export default async function DashboardPage() {
       getBusinessDaysUntilClosing(o.closingDate) <= 3
   )
 
-  // Item names for the "pedido" of both lists, batch-loaded once (no N+1).
-  const pedidoItems = await loadPedidoItemNames([...recentOpportunities, ...urgentOpportunities])
+  // Item names for the "pedido" of every list + the timeline, batch-loaded once.
+  const pedidoItems = await loadPedidoItemNames([
+    ...recentOpportunities,
+    ...urgentOpportunities,
+    ...timelineRows,
+  ])
 
-  // Next scheduled automatic run, derived from the company's cadence.
-  const lastSuccessfulRunAt = company?.lastSuccessfulRunAt ?? null
-  const daysToNextRun = lastSuccessfulRunAt
-    ? daysUntilNextRun(lastSuccessfulRunAt, company?.lookbackDays ?? 1, new Date())
-    : null
-  const nextRunLabel =
-    daysToNextRun === null
-      ? null
-      : daysToNextRun === 0
-        ? 'hoy'
-        : daysToNextRun === 1
-          ? 'mañana'
-          : `en ${daysToNextRun} días`
+  // 14-day closing timeline model (day buckets + urgency-coloured dots).
+  const timelineDays = buildTimelineDays(timelineRows, pedidoItems, now)
 
-  // "Última ejecución" reads the real run's own status — a COMPLETED run is
-  // never shown as failed, and feedsChecked is irrelevant here.
-  const lastRunValue = !lastRun
-    ? 'Sin corridas'
-    : lastRun.status === RunStatus.COMPLETED
-      ? formatRelativeTime(lastRun.finishedAt ?? lastRun.startedAt)
-      : lastRun.status === RunStatus.FAILED
-        ? 'Última falló'
-        : lastRun.status === RunStatus.PARTIAL
-          ? 'Parcial'
-          : 'Corriendo'
+  // "Última ejecución": absolute Montevideo time of the last review and the next
+  // scheduled review from the real L–V 12:00 schedule (weekends skipped).
+  const lastRunInstant = lastRun ? (lastRun.finishedAt ?? lastRun.startedAt) : null
+  const lastRunValue = lastRunInstant ? formatLastReviewLabel(lastRunInstant, now) : 'Sin revisiones'
+  const nextReviewLabel = formatNextReviewLabel(now)
 
   // Show a notice when the latest real run failed or was partial.
   const runFailed =
@@ -351,13 +346,11 @@ export default async function DashboardPage() {
           iconBg="bg-[#d1fae5]"
           value={lastRunValue}
           valueClassName="text-lg font-semibold leading-tight"
-          label="Última ejecución"
+          label="Última revisión"
           href="/ejecuciones"
           extra={
             <div className="mt-1.5 space-y-1">
-              {nextRunLabel && (
-                <div className="text-[11px] text-[#94a3b8]">Próxima: {nextRunLabel}</div>
-              )}
+              <div className="text-[11px] text-[#94a3b8]">Próxima: {nextReviewLabel}</div>
               {runFailed && (
                 <div className="text-[11px] font-medium text-[#b45309]" title={failureDetail}>
                   Falló: {failureReason}
@@ -385,7 +378,7 @@ export default async function DashboardPage() {
         />
       </section>
 
-      <ClosingTimeline opportunities={timelineItems} />
+      <ClosingTimeline days={timelineDays} />
 
       {urgentOpportunities.length > 0 && (
         <section className="space-y-3">
