@@ -50,7 +50,7 @@ export function fichaClosedBannerText(
   return null
 }
 
-/** On a closed ficha the primary CTA ("Seguir esta oportunidad") is demoted. */
+/** On a closed ficha the primary CTA ("Procesar") is demoted. */
 export function shouldDemotePrimaryCta(openState: FichaOpenState): boolean {
   return openState !== 'abierto'
 }
