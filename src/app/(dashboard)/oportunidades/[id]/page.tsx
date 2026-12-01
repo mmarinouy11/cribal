@@ -29,6 +29,8 @@ import {
 } from '@/lib/opportunities/ficha-closing'
 import { formatDateDMY, formatDateTime } from '@/lib/format'
 import { opportunityObjeto, opportunitySubtitle } from '@/lib/opportunities/opportunity-labels'
+import { closingCellLabel, CLOSING_TONE_CLASS } from '@/lib/opportunities/closing-cell'
+import { cn } from '@/lib/cn'
 import { parseConditions } from '@/lib/conditions'
 import type { ProposalBranding } from '@/lib/export/proposal-docx'
 import { formatItemQuantity, type TenderItem } from '@/lib/scraper/arce-parser'
@@ -169,6 +171,9 @@ export default async function OpportunityDetailPage({
   const closingHasPassed =
     opportunity.closingDate !== null && isClosingInPast(opportunity.closingDate)
   const effective = effectiveStatus(opportunity)
+  // Closing summary for the header card (reuses the list's "Cierra" formatter).
+  const now = new Date()
+  const closingCell = closingCellLabel(opportunity.closingDate, now)
   // The visual timeline is only shown while the opportunity is being worked.
   const showTimeline = (
     ['PROCESANDO', 'PENDIENTE_RESPUESTA', 'OFERTADA'] as OpportunityStatus[]
@@ -212,7 +217,6 @@ export default async function OpportunityDetailPage({
           <OpportunityActions
             id={opportunity.id}
             status={opportunity.status}
-            outcome={opportunity.outcome}
             closingHasPassed={closingHasPassed}
             demotePrimaryCta={demotePrimaryCta}
           />
@@ -236,6 +240,16 @@ export default async function OpportunityDetailPage({
                   <p className="mt-1 text-sm text-[#6b7280]">
                     {opportunitySubtitle(opportunity)}
                   </p>
+                  {opportunity.closingDate &&
+                    (closingCell.kind === 'future' ? (
+                      <p className={cn('mt-2 text-sm font-medium', CLOSING_TONE_CLASS[closingCell.tone])}>
+                        Cierra: {closingCell.primary} · {closingCell.secondary}
+                      </p>
+                    ) : (
+                      <p className="mt-2 text-sm font-medium text-[#64748b]">
+                        Cerró {formatClosingDateTime(opportunity.closingDate)}
+                      </p>
+                    ))}
                 </div>
 
                 <div className="flex flex-wrap gap-2">

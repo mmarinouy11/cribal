@@ -18,7 +18,6 @@ type AdvanceTarget = 'PROCESANDO' | 'PENDIENTE_RESPUESTA' | 'OFERTADA' | 'NUEVA'
 interface OpportunityActionsProps {
   id: string
   status: OpportunityStatus
-  outcome: OpportunityOutcome | null
   closingHasPassed: boolean
   // On a closed/adjudicated ficha the primary CTA ("Procesar") is demoted to a
   // secondary (outline) button so it does not invite bidding; it stays available.
@@ -34,7 +33,6 @@ const AUTO_CLOSING: OpportunityStatus[] = [
 export function OpportunityActions({
   id,
   status,
-  outcome,
   closingHasPassed,
   demotePrimaryCta = false,
 }: OpportunityActionsProps) {
@@ -216,13 +214,9 @@ export function OpportunityActions({
 
   return (
     <div className="rounded-xl border border-[#e0f2fe] bg-white p-5 shadow-sm">
-      <div className="flex flex-wrap items-start justify-between gap-3">
-        <div className="flex items-center gap-2">
-          <span className="text-xs font-semibold uppercase tracking-wide text-[#6b7280]">Estado</span>
-          <OpportunityStatusTag status={status} outcome={outcome} computedClosed={computedClosed} />
-        </div>
-        <div className="flex flex-wrap items-center justify-end gap-2">{renderButtons()}</div>
-      </div>
+      {/* The current state (and outcome / dismiss reason) is shown by the stepper
+          above, so this bar is just the actions — no duplicate status chip. */}
+      <div className="flex flex-wrap items-start justify-end gap-2">{renderButtons()}</div>
 
       {showStatusHelp && (
         <p className="mt-2 text-xs text-[#6b7280]">
@@ -240,27 +234,5 @@ export function OpportunityActions({
 
       {toast && <Toast message={toast.message} type={toast.type} onClose={() => setToast(null)} />}
     </div>
-  )
-}
-
-/** Status tag inside the actions bar: shows the effective state (and outcome). */
-function OpportunityStatusTag({
-  status,
-  outcome,
-  computedClosed,
-}: {
-  status: OpportunityStatus
-  outcome: OpportunityOutcome | null
-  computedClosed: boolean
-}) {
-  const effective = computedClosed ? OpportunityStatus.CERRADA : status
-  const label =
-    effective === OpportunityStatus.CERRADA && outcome
-      ? `Cerrada · ${OUTCOME_META[outcome].label}`
-      : statusLabel(effective)
-  return (
-    <span className="inline-flex items-center rounded-full bg-[#f1f5f9] px-2.5 py-0.5 text-[11px] font-medium text-[#334155]">
-      {label}
-    </span>
   )
 }
