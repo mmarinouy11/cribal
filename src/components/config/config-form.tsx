@@ -4,6 +4,8 @@ import { useRef, useState, useTransition, type ReactNode } from 'react'
 import { Button } from '@/components/ui/button'
 import { Toast, type ToastType } from '@/components/ui/toast'
 import { TagInput } from '@/components/ui/tag-input'
+import { ConfirmDialog } from '@/components/ui/confirm-dialog'
+import { feedToReadableLabel } from '@/lib/arce/catalog'
 import { SaveStatusIndicator, type SaveStatus } from '@/components/config/save-status'
 import { nextRunDate } from '@/lib/cadence'
 import { RUN_TIME_LABEL } from '@/lib/schedule'
@@ -87,6 +89,18 @@ export function ConfigForm({
   const [suggestion, setSuggestion] = useState<GeneratedCompanyConfig | null>(null)
   const [isSuggesting, startSuggesting] = useTransition()
   const [saveStatus, setSaveStatus] = useState<SaveStatus>('idle')
+  const [regenConfirmOpen, setRegenConfirmOpen] = useState(false)
+  // Feeds whose raw URL is revealed (otherwise only the readable label shows).
+  const [shownFeedUrls, setShownFeedUrls] = useState<Set<number>>(new Set())
+
+  function toggleFeedUrl(index: number) {
+    setShownFeedUrls((prev) => {
+      const next = new Set(prev)
+      if (next.has(index)) next.delete(index)
+      else next.add(index)
+      return next
+    })
+  }
 
   // Auto-save plumbing: never overlap saves; queue the latest state instead.
   const savingRef = useRef(false)
@@ -147,7 +161,7 @@ export function ConfigForm({
     scoreTimer.current = setTimeout(() => requestSave(next), 500)
   }
 
-  function handleRegenerate() {
+  function requestRegenerate() {
     if (!regenContext.description.trim() && regenContext.capabilities.length === 0) {
       setToast({
         message:
@@ -156,6 +170,11 @@ export function ConfigForm({
       })
       return
     }
+    setRegenConfirmOpen(true)
+  }
+
+  function handleRegenerate() {
+    setRegenConfirmOpen(false)
     startSuggesting(async () => {
       try {
         const result = await generateCompanyConfig({
@@ -280,22 +299,40 @@ export function ConfigForm({
             {form.rssFeeds.length === 0 && (
               <p className="text-sm text-[#6b7280]">No hay feeds configurados.</p>
             )}
-            {form.rssFeeds.map((feed, index) => (
-              <div
-                key={`${feed}-${index}`}
-                className="flex items-center gap-2 rounded-lg border border-[#e0f2fe] px-3 py-2"
-              >
-                <span className="flex-1 break-all text-sm text-[#0c1e3c]">{feed}</span>
-                <button
-                  type="button"
-                  onClick={() => removeFeed(index)}
-                  aria-label="Eliminar feed"
-                  className="text-[#6b7280] hover:text-[#dc2626]"
+            {form.rssFeeds.map((feed, index) => {
+              const showUrl = shownFeedUrls.has(index)
+              return (
+                <div
+                  key={`${feed}-${index}`}
+                  className="flex items-center gap-2 rounded-lg border border-[#e0f2fe] px-3 py-2"
                 >
-                  Eliminar
-                </button>
-              </div>
-            ))}
+                  <div className="min-w-0 flex-1">
+                    <span className="block truncate text-sm text-[#0c1e3c]" title={feed}>
+                      {feedToReadableLabel(feed)}
+                    </span>
+                    {showUrl && (
+                      <span className="mt-0.5 block break-all text-xs text-[#94a3b8]">{feed}</span>
+                    )}
+                  </div>
+                  <button
+                    type="button"
+                    onClick={() => toggleFeedUrl(index)}
+                    className="shrink-0 text-xs text-[#06b6d4] hover:underline"
+                    aria-expanded={showUrl}
+                  >
+                    {showUrl ? 'ocultar URL' : 'ver URL'}
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => removeFeed(index)}
+                    aria-label="Eliminar feed"
+                    className="shrink-0 text-sm text-[#6b7280] hover:text-[#dc2626]"
+                  >
+                    Eliminar
+                  </button>
+                </div>
+              )
+            })}
           </div>
           <div className="flex gap-2">
             <input
@@ -332,7 +369,9 @@ export function ConfigForm({
               <tbody className="divide-y divide-[#e0f2fe]">
                 {feedResults.map((result) => (
                   <tr key={result.feed}>
-                    <td className="break-all py-2 pr-4 text-[#374151]">{result.feed}</td>
+                    <td className="py-2 pr-4 text-[#374151]" title={result.feed}>
+                      {feedToReadableLabel(result.feed)}
+                    </td>
                     <td className="py-2">{result.itemCount}</td>
                     <td className="py-2">
                       {result.error ? (
@@ -468,7 +507,7 @@ export function ConfigForm({
             <Button variant="secondary" onClick={() => commitField('customAiPrompt', '')}>
               Restaurar prompt por defecto
             </Button>
-            <Button variant="secondary" onClick={handleRegenerate} disabled={isSuggesting}>
+            <Button variant="secondary" onClick={requestRegenerate} disabled={isSuggesting}>
               {isSuggesting ? 'Generando…' : 'Regenerar configuración con IA'}
             </Button>
           </div>
@@ -478,6 +517,30 @@ export function ConfigForm({
           </p>
         </Section>
       </div>
+
+      <ConfirmDialog
+        open={regenConfirmOpen}
+        title="Regenerar configuración con IA"
+        confirmLabel="Regenerar"
+        onConfirm={handleRegenerate}
+        onCancel={() => setRegenConfirmOpen(false)}
+      >
+        <p>
+          La IA va a proponer una nueva configuración a partir de tu perfil. Al aplicarla, esto
+          reemplazará:
+        </p>
+        <ul className="mt-2 list-disc space-y-0.5 pl-5">
+          <li>Feeds RSS</li>
+          <li>Palabras clave excluidas</li>
+          <li>Productos excluidos</li>
+          <li>Puntaje mínimo</li>
+          <li>Keywords relevantes (en Mi empresa)</li>
+        </ul>
+        <p className="mt-2">
+          Los cambios que hiciste a mano en esos campos se van a perder. Vas a poder revisar la
+          sugerencia antes de aplicarla.
+        </p>
+      </ConfirmDialog>
 
       {toast && (
         <Toast message={toast.message} type={toast.type} onClose={() => setToast(null)} />
