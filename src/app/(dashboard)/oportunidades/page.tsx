@@ -1,4 +1,5 @@
 import { redirect } from 'next/navigation'
+import Link from 'next/link'
 import { OpportunityStatus, Prisma } from '@prisma/client'
 import { auth } from '@/lib/auth'
 import { prisma } from '@/lib/db/prisma'
@@ -15,6 +16,7 @@ import { getEffectiveCompanyId } from '@/lib/tenant'
 import { formatDateDMY, truncate } from '@/lib/format'
 import { opportunityPedido, opportunityCallLabel } from '@/lib/opportunities/opportunity-labels'
 import { loadPedidoItemNames } from '@/lib/opportunities/pedido-items'
+import { closingCellLabel, CLOSING_TONE_CLASS } from '@/lib/opportunities/closing-cell'
 import {
   activeOpportunityWhere,
   closingThisWeekWhere,
@@ -29,6 +31,16 @@ type SearchParams = { [key: string]: string | string[] | undefined }
 
 function firstValue(value: string | string[] | undefined): string | undefined {
   return Array.isArray(value) ? value[0] : value
+}
+
+/** Build a /oportunidades URL keeping the given (defined) params. */
+function buildListHref(params: Record<string, string | undefined>): string {
+  const sp = new URLSearchParams()
+  for (const [key, value] of Object.entries(params)) {
+    if (value) sp.set(key, value)
+  }
+  const qs = sp.toString()
+  return qs ? `/oportunidades?${qs}` : '/oportunidades'
 }
 
 function parseStatuses(value: string | undefined): OpportunityStatus[] {
@@ -61,10 +73,19 @@ export default async function OpportunitiesPage({
   const cierranEstaSemana = firstValue(searchParams.cierranEstaSemana) === 'true'
   const nuevasEstaSemana = firstValue(searchParams.nuevasEstaSemana) === 'true'
 
+  const ordenParam = firstValue(searchParams.orden)
   const statuses = parseStatuses(statusParam)
   const minScore = minScoreParam ? Number(minScoreParam) : undefined
   const page = Math.max(1, Number(pageParam) || 1)
   const now = new Date()
+  // Order: "cierre" = closing asc (nulls last, tie-break newest); "recientes" =
+  // newest first. Default: cierre on the "activas" shortcut, recientes otherwise.
+  const orden: 'cierre' | 'recientes' =
+    ordenParam === 'cierre' || ordenParam === 'recientes'
+      ? ordenParam
+      : estadoParam === 'activas'
+        ? 'cierre'
+        : 'recientes'
   const sevenDaysAgo = new Date(now)
   sevenDaysAgo.setDate(sevenDaysAgo.getDate() - 7)
 
@@ -104,11 +125,16 @@ export default async function OpportunitiesPage({
   }
   if (and.length > 0) where.AND = and
 
+  const orderBy: Prisma.OpportunityOrderByWithRelationInput[] =
+    orden === 'cierre'
+      ? [{ closingDate: { sort: 'asc', nulls: 'last' } }, { createdAt: 'desc' }]
+      : [{ createdAt: 'desc' }]
+
   const [total, opportunities] = await Promise.all([
     prisma.opportunity.count({ where }),
     prisma.opportunity.findMany({
       where,
-      orderBy: { createdAt: 'desc' },
+      orderBy,
       skip: (page - 1) * PAGE_SIZE,
       take: PAGE_SIZE,
     }),
@@ -126,7 +152,15 @@ export default async function OpportunitiesPage({
     estado: estadoParam,
     cierranEstaSemana: cierranEstaSemana ? 'true' : undefined,
     nuevasEstaSemana: nuevasEstaSemana ? 'true' : undefined,
+    orden: ordenParam,
   }
+
+  // Clicking the "Cierra" header toggles the order.
+  const cierraHref = buildListHref({
+    ...currentSearchParams,
+    orden: orden === 'cierre' ? 'recientes' : 'cierre',
+    page: undefined,
+  })
 
   return (
     <div className="space-y-6">
@@ -150,7 +184,12 @@ export default async function OpportunitiesPage({
           <Table>
             <THead>
               <Tr>
-                <Th>Fecha</Th>
+                <Th>
+                  <Link href={cierraHref} className="inline-flex items-center gap-1 hover:text-[#0e7490]">
+                    Cierra
+                    <span aria-hidden>{orden === 'cierre' ? '↑' : '↕'}</span>
+                  </Link>
+                </Th>
                 <Th>Pedido</Th>
                 <Th>Organismo</Th>
                 <Th>Categoría</Th>
@@ -164,10 +203,35 @@ export default async function OpportunitiesPage({
                 const rowStyle = closedRowStyle(closed)
                 const pedido = opportunityPedido(opp, pedidoItems.get(opp.id))
                 const call = opportunityCallLabel(opp, { shortType: true })
+                const cierra = closingCellLabel(opp.closingDate, now, {
+                  ofertada: opp.status === OpportunityStatus.OFERTADA,
+                })
                 return (
                   <ClickableRow key={opp.id} href={`/oportunidades/${opp.id}`} className={rowStyle.row}>
-                    <Td className={cn('whitespace-nowrap', closed ? CLOSED_TEXT : 'text-[#6b7280]')}>
-                      {formatDateDMY(opp.publicationDate)}
+                    <Td
+                      className="whitespace-nowrap"
+                      title={
+                        opp.publicationDate
+                          ? `Publicada el ${formatDateDMY(opp.publicationDate)}`
+                          : undefined
+                      }
+                    >
+                      {cierra.kind === 'none' ? (
+                        <span className="text-xs text-[#94a3b8]">Sin fecha</span>
+                      ) : cierra.kind === 'closed' ? (
+                        <ClosedBadge closingDate={opp.closingDate} now={now} />
+                      ) : cierra.kind === 'closed-ofertada' ? (
+                        <span className="text-xs text-[#64748b]">{cierra.label}</span>
+                      ) : (
+                        <div className="leading-tight">
+                          <div className={cn('text-xs font-medium', closed ? CLOSED_TEXT : 'text-[#0c1e3c]')}>
+                            {cierra.primary}
+                          </div>
+                          <div className={cn('text-[11px]', CLOSING_TONE_CLASS[cierra.tone])}>
+                            {cierra.secondary}
+                          </div>
+                        </div>
+                      )}
                     </Td>
                     <Td className="max-w-[420px]">
                       <div

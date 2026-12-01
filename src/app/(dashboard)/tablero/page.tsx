@@ -33,6 +33,7 @@ import { cn } from '@/lib/cn'
 import { formatDateDMY, formatSpanishDate, formatRelativeTime, formatDateTime, truncate } from '@/lib/format'
 import { opportunityPedido } from '@/lib/opportunities/opportunity-labels'
 import { loadPedidoItemNames } from '@/lib/opportunities/pedido-items'
+import { closingCellLabel, CLOSING_TONE_CLASS } from '@/lib/opportunities/closing-cell'
 
 function MetricCard({
   icon,
@@ -486,7 +487,7 @@ export default async function DashboardPage() {
           <Table>
             <THead>
               <Tr>
-                <Th>Fecha</Th>
+                <Th>Cierra</Th>
                 <Th>Pedido</Th>
                 <Th>Organismo</Th>
                 <Th>Categoría</Th>
@@ -499,10 +500,31 @@ export default async function DashboardPage() {
                 const closed = isOpportunityClosed(opp.closingDate, now)
                 const rowStyle = closedRowStyle(closed)
                 const pedido = opportunityPedido(opp, pedidoItems.get(opp.id))
+                const cierra = closingCellLabel(opp.closingDate, now, {
+                  ofertada: opp.status === OpportunityStatus.OFERTADA,
+                })
                 return (
                   <ClickableRow key={opp.id} href={`/oportunidades/${opp.id}`} className={rowStyle.row}>
-                    <Td className={cn('whitespace-nowrap', closed ? CLOSED_TEXT : 'text-[#6b7280]')}>
-                      {formatDateDMY(opp.publicationDate ?? opp.createdAt)}
+                    <Td
+                      className="whitespace-nowrap"
+                      title={`Publicada el ${formatDateDMY(opp.publicationDate ?? opp.createdAt)}`}
+                    >
+                      {cierra.kind === 'none' ? (
+                        <span className="text-xs text-[#94a3b8]">Sin fecha</span>
+                      ) : cierra.kind === 'closed' ? (
+                        <ClosedBadge closingDate={opp.closingDate} now={now} />
+                      ) : cierra.kind === 'closed-ofertada' ? (
+                        <span className="text-xs text-[#64748b]">{cierra.label}</span>
+                      ) : (
+                        <div className="leading-tight">
+                          <div className={cn('text-xs font-medium', closed ? CLOSED_TEXT : 'text-[#0c1e3c]')}>
+                            {cierra.primary}
+                          </div>
+                          <div className={cn('text-[11px]', CLOSING_TONE_CLASS[cierra.tone])}>
+                            {cierra.secondary}
+                          </div>
+                        </div>
+                      )}
                     </Td>
                     <Td className="max-w-[420px]">
                       <span
