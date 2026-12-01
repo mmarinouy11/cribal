@@ -8,6 +8,8 @@ import { CategoryBadge } from '@/components/ui/category-badge'
 import { Badge } from '@/components/ui/badge'
 import { buttonClass } from '@/components/ui/button-styles'
 import { OpportunityActions } from '@/components/opportunity/opportunity-actions'
+import { OpportunityStepper } from '@/components/opportunity/opportunity-stepper'
+import { effectiveStatus } from '@/lib/opportunities/active'
 import { LicitacionTimeline } from '@/components/opportunity/licitacion-timeline'
 import { ConditionsPanel } from '@/components/opportunity/conditions-panel'
 import { ProposalGenerator } from '@/components/proposal/proposal-generator'
@@ -166,6 +168,7 @@ export default async function OpportunityDetailPage({
   const scoreWidth = `${Math.max(0, Math.min(10, opportunity.score)) * 10}%`
   const closingHasPassed =
     opportunity.closingDate !== null && isClosingInPast(opportunity.closingDate)
+  const effective = effectiveStatus(opportunity)
   // The visual timeline is only shown while the opportunity is being worked.
   const showTimeline = (
     ['PROCESANDO', 'PENDIENTE_RESPUESTA', 'OFERTADA'] as OpportunityStatus[]
@@ -201,6 +204,11 @@ export default async function OpportunityDetailPage({
 
       {tab === 'detalle' && (
         <div className="space-y-6">
+          <OpportunityStepper
+            effectiveStatus={effective}
+            outcome={opportunity.outcome}
+            dismissReason={opportunity.dismissReason}
+          />
           <OpportunityActions
             id={opportunity.id}
             status={opportunity.status}
