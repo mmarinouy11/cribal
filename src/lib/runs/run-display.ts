@@ -1,3 +1,4 @@
+import type { RunTrigger } from '@prisma/client'
 import { PIPELINE_HOUR_MONTEVIDEO } from '@/lib/schedule'
 
 // Presentation helpers for the Ejecuciones screen: a human run "type" and the
@@ -14,6 +15,14 @@ export const RUN_TYPE_LABEL: Record<RunType, string> = {
 export interface RunTypeInput {
   kind: string
   startedAt: Date
+  /** The stored trigger when known; null/absent for runs created before it existed. */
+  trigger?: RunTrigger | null
+}
+
+const TRIGGER_TO_TYPE: Record<RunTrigger, RunType> = {
+  SCHEDULED: 'diaria',
+  MANUAL: 'manual',
+  ONBOARDING: 'inicial',
 }
 
 // Montevideo is UTC-3 year-round (no DST since 2015).
@@ -28,17 +37,18 @@ function montevideoWallMinutes(date: Date): { minutes: number; weekday: number }
 }
 
 /**
- * Best-effort run type. The onboarding calibration run (kind "onboarding") is the
- * "Registro inicial". Pipeline runs carry no stored trigger, so scheduled vs manual
- * is inferred from the start time: a weekday run that starts within
- * SCHEDULED_TOLERANCE_MINUTES of the scheduled hour (Montevideo) is "Revisión
- * diaria", anything else "Manual". This is heuristic — a manual run launched around
- * noon on a weekday is indistinguishable from the scheduled one.
+ * Run type. Uses the stored trigger when present (exact). For older runs with no
+ * trigger it falls back to a best-effort guess: the onboarding calibration run
+ * (kind "onboarding") is "Registro inicial"; otherwise a weekday run that starts
+ * within SCHEDULED_TOLERANCE_MINUTES of the scheduled hour (Montevideo) is
+ * "Revisión diaria", anything else "Manual". The heuristic is imperfect — a manual
+ * run launched around noon on a weekday is indistinguishable from the scheduled one.
  */
 export function deriveRunType(
   run: RunTypeInput,
   scheduledHourMontevideo: number = PIPELINE_HOUR_MONTEVIDEO
 ): RunType {
+  if (run.trigger) return TRIGGER_TO_TYPE[run.trigger]
   if (run.kind === 'onboarding') return 'inicial'
   const { minutes, weekday } = montevideoWallMinutes(run.startedAt)
   const isWeekday = weekday >= 1 && weekday <= 5

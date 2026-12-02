@@ -1,4 +1,4 @@
-import { OpportunityStatus, type Prisma, type Opportunity } from '@prisma/client'
+import { OpportunityStatus, type Prisma, type Opportunity, type RunTrigger } from '@prisma/client'
 import { prisma } from './db/prisma'
 import { type RssItem } from './pipeline/fetcher'
 import {
@@ -162,7 +162,7 @@ async function selectFirstRunActiveTenders(
  */
 export async function runPipeline(
   companyId: string,
-  options: { skipGlobalIngestion?: boolean } = {}
+  options: { skipGlobalIngestion?: boolean; trigger?: RunTrigger } = {}
 ): Promise<PipelineRunResult> {
   // 1. Load company config.
   const company = await prisma.companyConfig.findUnique({ where: { id: companyId } })
@@ -173,9 +173,10 @@ export async function runPipeline(
 
   console.log(`[CRIBAL] Iniciando pipeline para ${company.companyName}...`)
 
-  // 2. Create the Run record.
+  // 2. Create the Run record. Direct callers (manual "Correr la criba ahora",
+  // admin) default to MANUAL; the cron passes SCHEDULED via runPipelineAllCompanies.
   const run = await prisma.run.create({
-    data: { companyId: company.id, status: 'RUNNING' },
+    data: { companyId: company.id, status: 'RUNNING', trigger: options.trigger ?? 'MANUAL' },
   })
 
   const errors: PipelineError[] = []
@@ -870,6 +871,7 @@ export async function runPipelineAllCompanies(
   triggeredBy: 'cron' | 'manual' = 'manual'
 ): Promise<void> {
   const prefix = triggeredBy === 'cron' ? '[CRIBAL][CRON]' : '[CRIBAL]'
+  const trigger: RunTrigger = triggeredBy === 'cron' ? 'SCHEDULED' : 'MANUAL'
   const companies = await prisma.companyConfig.findMany({
     where: { isActive: true },
     include: { _count: { select: { users: true } } },
@@ -920,7 +922,7 @@ export async function runPipelineAllCompanies(
     try {
       // The global ingestion already ran once above for every due company's
       // feeds, so each company run skips its own ingestion and reads the cache.
-      results.push(await runPipeline(company.id, { skipGlobalIngestion: true }))
+      results.push(await runPipeline(company.id, { skipGlobalIngestion: true, trigger }))
     } catch (error) {
       const message = error instanceof Error ? error.message : String(error)
       console.error(`${prefix} Error inesperado en ${company.companyName}: ${message}`)

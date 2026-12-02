@@ -113,6 +113,7 @@ model Run {
   companyId            String
   company              CompanyConfig @relation(fields: [companyId], references: [id])
   kind                 String        @default("pipeline") // "pipeline" | "onboarding" (synthetic calibration run)
+  trigger              RunTrigger? // what started the run; null for runs created before this column
   startedAt            DateTime      @default(now())
   finishedAt           DateTime?
   status               RunStatus     @default(RUNNING)
@@ -143,6 +144,12 @@ enum RunStatus {
   COMPLETED
   PARTIAL // some feeds failed; items from the healthy feeds were processed
   FAILED
+}
+
+enum RunTrigger {
+  SCHEDULED // the automatic weekday cron
+  MANUAL // a user pressing "Correr la criba ahora"
+  ONBOARDING // the synthetic calibration run created at registration
 }
 
 // Persistent progress for the catalog scraper (scrape:catalog). Lives in the DB

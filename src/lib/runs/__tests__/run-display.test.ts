@@ -13,6 +13,22 @@ test('onboarding run → "Registro inicial"', () => {
   assert.equal(RUN_TYPE_LABEL[type], 'Registro inicial')
 })
 
+test('stored trigger wins over the time heuristic', () => {
+  // A SCHEDULED run started far from noon is still "Revisión diaria".
+  const offHour = new Date(Date.UTC(2026, 10, 30, 21, 0, 0)) // 18:00 Montevideo
+  assert.equal(deriveRunType({ kind: 'pipeline', trigger: 'SCHEDULED', startedAt: offHour }, SCHEDULED), 'diaria')
+  // A MANUAL run started near noon is still "Manual".
+  const noon = new Date(Date.UTC(2026, 10, 30, 15, 0, 0)) // 12:00 Montevideo
+  assert.equal(deriveRunType({ kind: 'pipeline', trigger: 'MANUAL', startedAt: noon }, SCHEDULED), 'manual')
+  // ONBOARDING trigger → "Registro inicial".
+  assert.equal(deriveRunType({ kind: 'pipeline', trigger: 'ONBOARDING', startedAt: noon }, SCHEDULED), 'inicial')
+})
+
+test('null trigger falls back to the time heuristic (old runs)', () => {
+  const noon = new Date(Date.UTC(2026, 10, 30, 15, 0, 0)) // Mon 12:00 Montevideo
+  assert.equal(deriveRunType({ kind: 'pipeline', trigger: null, startedAt: noon }, SCHEDULED), 'diaria')
+})
+
 test('weekday run near the scheduled hour → "Revisión diaria"', () => {
   // Mon 30/11/2026 12:10 Montevideo = 15:10Z.
   const startedAt = new Date(Date.UTC(2026, 10, 30, 15, 10, 0))
