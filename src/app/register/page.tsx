@@ -58,6 +58,7 @@ export default function RegisterPage() {
   const [capabilitiesText, setCapabilitiesText] = useState('')
   const [looking, setLooking] = useState(false)
   const [lookupMessage, setLookupMessage] = useState<string | null>(null)
+  const [lookupOk, setLookupOk] = useState(false)
   // Step 2
   const [userName, setUserName] = useState('')
   const [email, setEmail] = useState('')
@@ -119,15 +120,17 @@ export default function RegisterPage() {
       if (timedOut) return
       setDescription(result.description)
       setCapabilitiesText(result.capabilities)
+      setLookupOk(result.status === 'ok')
       setLookupMessage(
         result.status === 'ok'
-          ? '✅ Información encontrada — podés editarla antes de continuar'
+          ? 'Información encontrada — podés editarla antes de continuar'
           : result.status === 'error'
             ? 'No pudimos consultar la información en este momento. Completá los campos manualmente.'
             : 'No encontramos información pública. Completá los campos manualmente.'
       )
     } catch {
       if (timedOut) return
+      setLookupOk(false)
       setLookupMessage(
         'No pudimos consultar la información en este momento. Completá los campos manualmente.'
       )
@@ -332,10 +335,19 @@ export default function RegisterPage() {
                   {looking && (
                     <span className="h-4 w-4 animate-spin rounded-full border-2 border-[#0c1e3c] border-t-transparent" />
                   )}
-                  {looking ? 'Buscando…' : '🔍 Buscar información de la empresa'}
+                  {looking ? (
+                    'Buscando…'
+                  ) : (
+                    <>
+                      <i className="ti ti-search mr-1" aria-hidden />
+                      Buscar información de la empresa
+                    </>
+                  )}
                 </button>
                 {lookupMessage && (
-                  <p className="mt-2 text-xs text-[#6b7280]">{lookupMessage}</p>
+                  <p className="mt-2 flex items-center gap-1 text-xs text-[#6b7280]">
+                    {lookupOk && <i className="ti ti-circle-check text-[#16a34a]" aria-hidden />}
+                    {lookupMessage}</p>
                 )}
               </div>
             )}

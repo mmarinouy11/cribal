@@ -73,9 +73,12 @@ export function MarketPanel({ opportunityId, status, analysis }: MarketPanelProp
   if (!unlocked) {
     return (
       <Card>
-        <p className="text-sm text-[#6b7280]">
-          🔒 Análisis de mercado disponible para oportunidades en estado Procesando o Pendiente respuesta.
-          Cambiá el estado para habilitar esta función.
+        <p className="flex items-start gap-1.5 text-sm text-[#6b7280]">
+          <i className="ti ti-lock mt-0.5 shrink-0" aria-hidden />
+          <span>
+            Análisis de mercado disponible para oportunidades en estado Procesando o Pendiente
+            respuesta. Cambiá el estado para habilitar esta función.
+          </span>
         </p>
       </Card>
     )
@@ -98,16 +101,23 @@ export function MarketPanel({ opportunityId, status, analysis }: MarketPanelProp
     return (
       <>
         <Card>
-          <h2 className="font-semibold text-[#0c1e3c]">📊 Análisis de mercado</h2>
+          <h2 className="flex items-center gap-1.5 font-semibold text-[#0c1e3c]">
+            <i className="ti ti-chart-bar" aria-hidden />
+            Análisis de mercado
+          </h2>
           <p className="mt-2 text-sm text-[#6b7280]">
             Buscá licitaciones históricas similares, identificá competidores y obtené
             referencias de precio para preparar tu oferta.
           </p>
           <div className="mt-4">
-            <Button onClick={() => runAnalysis(false)}>🔍 Analizar mercado</Button>
+            <Button onClick={() => runAnalysis(false)}>
+              <i className="ti ti-search" aria-hidden />
+              Analizar mercado
+            </Button>
           </div>
-          <p className="mt-3 text-xs text-[#d97706]">
-            ⚠️ Esta función consume créditos de API. Usala cuando hayas decidido postular.
+          <p className="mt-3 flex items-center gap-1 text-xs text-[#d97706]">
+            <i className="ti ti-alert-triangle" aria-hidden />
+            Esta función consume créditos de API. Usala cuando hayas decidido postular.
           </p>
         </Card>
         {toast && <Toast message={toast.message} type={toast.type} onClose={() => setToast(null)} />}
