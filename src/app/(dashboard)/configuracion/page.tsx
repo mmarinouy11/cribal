@@ -32,7 +32,7 @@ export default async function ConfigurationPage() {
   }
 
   return (
-    <div className="mx-auto max-w-4xl space-y-6">
+    <div className="space-y-6">
       <header>
         <h1 className="text-[22px] font-semibold tracking-[-0.3px] text-[#0c1e3c]">
           Configuración del sistema

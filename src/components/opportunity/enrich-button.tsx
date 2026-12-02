@@ -4,6 +4,7 @@ import { useState, useTransition } from 'react'
 import { useRouter } from 'next/navigation'
 import { Button } from '@/components/ui/button'
 import { Toast, type ToastType } from '@/components/ui/toast'
+import { cn } from '@/lib/cn'
 import { triggerEnrichment } from '@/lib/actions/enrichment'
 
 export function EnrichButton({ opportunityId }: { opportunityId: string }) {
@@ -26,7 +27,8 @@ export function EnrichButton({ opportunityId }: { opportunityId: string }) {
   return (
     <>
       <Button variant="secondary" size="sm" onClick={handleClick} disabled={isPending}>
-        {isPending ? 'Actualizando…' : '🔄 Actualizar datos ARCE'}
+        <i className={cn('ti ti-refresh', isPending && 'animate-spin')} aria-hidden />
+        {isPending ? 'Actualizando…' : 'Actualizar datos ARCE'}
       </Button>
       {toast && <Toast message={toast.message} type={toast.type} onClose={() => setToast(null)} />}
     </>

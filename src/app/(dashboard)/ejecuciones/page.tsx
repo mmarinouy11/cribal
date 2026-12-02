@@ -2,13 +2,11 @@ import { redirect } from 'next/navigation'
 import { auth } from '@/lib/auth'
 import { prisma } from '@/lib/db/prisma'
 import { Card } from '@/components/ui/card'
-import { Table, THead, TBody, Tr, Th, Td } from '@/components/ui/table'
-import { ClickableRow } from '@/components/ui/clickable-row'
-import { RunStatusBadge } from '@/components/ui/run-status-badge'
 import { Pagination } from '@/components/ui/pagination'
 import { RunPipelineButton } from '@/components/run-pipeline-button'
+import { RunsTable, type RunRowData } from '@/components/runs/runs-table'
 import { getEffectiveCompanyId } from '@/lib/tenant'
-import { formatDateTime, formatDuration } from '@/lib/format'
+import { deriveRunType, runFunnelStages, RUN_TYPE_LABEL } from '@/lib/runs/run-display'
 
 const PAGE_SIZE = 20
 
@@ -41,57 +39,47 @@ export default async function RunsPage({
     }),
   ])
 
+  // "Ya conocidos" (duplicados) is not a Run column — count the run's duplicate raw
+  // publications in one grouped query for the whole page (no N+1).
+  const duplicateGroups =
+    runs.length > 0
+      ? await prisma.rawPublication.groupBy({
+          by: ['runId'],
+          where: { runId: { in: runs.map((r) => r.id) }, filterResult: 'duplicado' },
+          _count: { _all: true },
+        })
+      : []
+  const duplicatesByRun = new Map(duplicateGroups.map((g) => [g.runId, g._count._all]))
+
+  const rows: RunRowData[] = runs.map((run) => ({
+    id: run.id,
+    startedAt: run.startedAt.toISOString(),
+    finishedAt: run.finishedAt ? run.finishedAt.toISOString() : null,
+    status: run.status,
+    typeLabel: RUN_TYPE_LABEL[deriveRunType(run)],
+    reviewed: run.rawItemsFound,
+    saved: run.opportunitiesSaved,
+    funnel: runFunnelStages(run, { duplicates: duplicatesByRun.get(run.id) ?? 0 }),
+  }))
+
   const totalPages = Math.max(1, Math.ceil(total / PAGE_SIZE))
 
   return (
     <div className="space-y-6">
       <header className="flex items-center justify-between">
-        <h1 className="text-[22px] font-semibold tracking-[-0.3px] text-[#0c1e3c]">Historial de ejecuciones</h1>
-        <RunPipelineButton label="Correr ahora" />
+        <h1 className="text-[22px] font-semibold tracking-[-0.3px] text-[#0c1e3c]">
+          Historial de ejecuciones
+        </h1>
+        <RunPipelineButton label="Correr la criba ahora" />
       </header>
 
-      <Card>
+      <Card className="overflow-hidden">
         {runs.length === 0 ? (
           <p className="px-5 py-10 text-center text-sm text-[#6b7280]">
             Todavía no hay ejecuciones.
           </p>
         ) : (
-          <Table>
-            <THead>
-              <Tr>
-                <Th>Fecha</Th>
-                <Th>Estado</Th>
-                <Th>Feeds</Th>
-                <Th>Items</Th>
-                <Th>Tras fecha</Th>
-                <Th>Tras keywords</Th>
-                <Th>Tras filtro de etapa</Th>
-                <Th>Enviados a IA</Th>
-                <Th>Guardados</Th>
-                <Th>Duración</Th>
-              </Tr>
-            </THead>
-            <TBody>
-              {runs.map((run) => (
-                <ClickableRow key={run.id} href={`/ejecuciones/${run.id}`}>
-                  <Td className="whitespace-nowrap">{formatDateTime(run.startedAt)}</Td>
-                  <Td>
-                    <RunStatusBadge status={run.status} />
-                  </Td>
-                  <Td>{run.feedsChecked}</Td>
-                  <Td>{run.rawItemsFound}</Td>
-                  <Td>{run.itemsAfterDateFilter}</Td>
-                  <Td>{run.itemsAfterKeyword}</Td>
-                  <Td>{run.itemsAfterStageGate}</Td>
-                  <Td>{run.itemsSentToAi}</Td>
-                  <Td className="font-medium text-[#0c1e3c]">{run.opportunitiesSaved}</Td>
-                  <Td className="whitespace-nowrap text-[#6b7280]">
-                    {formatDuration(run.startedAt, run.finishedAt)}
-                  </Td>
-                </ClickableRow>
-              ))}
-            </TBody>
-          </Table>
+          <RunsTable runs={rows} />
         )}
       </Card>
 

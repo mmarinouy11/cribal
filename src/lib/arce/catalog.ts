@@ -131,6 +131,24 @@ export function feedToLabel(url: string): string {
   return url
 }
 
+/**
+ * Readable label for any feed URL shown in the UI. Uses feedToLabel for the known
+ * ARCE family/subfamily/text feeds; for anything it does not recognize, falls back
+ * to a short "host/last-segment" form instead of the full raw URL.
+ */
+export function feedToReadableLabel(url: string): string {
+  const label = feedToLabel(url)
+  if (label !== url) return label
+  try {
+    const parsed = new URL(url)
+    const segments = parsed.pathname.split('/').filter(Boolean)
+    const last = segments[segments.length - 1]
+    return last ? `${parsed.host}/${last}` : parsed.host
+  } catch {
+    return url
+  }
+}
+
 /** A concise label including subfamily number, for adjustment prompts. */
 export function feedToDetailedLabel(url: string): string {
   const { familia, subfamilia, texto } = parseFeed(url)

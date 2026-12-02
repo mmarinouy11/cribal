@@ -1,6 +1,7 @@
 import { redirect } from 'next/navigation'
 import { auth } from '@/lib/auth'
 import { Sidebar } from '@/components/sidebar'
+import { PageContainer } from '@/components/ui/page-container'
 
 export default async function DashboardLayout({
   children,
@@ -18,7 +19,9 @@ export default async function DashboardLayout({
         userEmail={session.user.email ?? ''}
         isAdmin={session.user.role === 'ADMIN'}
       />
-      <main className="ml-60 min-h-screen p-8">{children}</main>
+      <main className="ml-60 min-h-screen p-8">
+        <PageContainer>{children}</PageContainer>
+      </main>
     </div>
   )
 }
