@@ -1,4 +1,5 @@
 import type { Metadata } from 'next'
+import Script from 'next/script'
 import localFont from 'next/font/local'
 import './globals.css'
 import { SITE_URL } from '@/content/landing/site'
@@ -28,9 +29,19 @@ export default function RootLayout({
 }: Readonly<{
   children: React.ReactNode
 }>) {
+  // Cookieless analytics: loaded only when a Plausible domain is configured.
+  const plausibleDomain = process.env.NEXT_PUBLIC_PLAUSIBLE_DOMAIN
   return (
     <html lang="es">
       <head>
+        {plausibleDomain && (
+          <Script
+            defer
+            data-domain={plausibleDomain}
+            src="https://plausible.io/js/script.js"
+            strategy="afterInteractive"
+          />
+        )}
         {/* Tabler icons webfont — used for sidebar navigation icons. */}
         <link
           rel="stylesheet"

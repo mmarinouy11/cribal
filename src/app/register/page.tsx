@@ -1,6 +1,6 @@
 'use client'
 
-import { useState } from 'react'
+import { useEffect, useState } from 'react'
 import Link from 'next/link'
 import { useRouter } from 'next/navigation'
 import { signIn } from 'next-auth/react'
@@ -18,6 +18,10 @@ import {
 import { ValidationStep } from '@/components/register/validation-step'
 import type { ClassifiedValidationItem } from '@/lib/register/validation'
 import { feedToLabel } from '@/lib/arce/catalog'
+import { track } from '@/lib/track'
+import { getPlan, planPriceLabel, type PlanId } from '@/content/landing/pricing'
+
+const VALID_PLANS: PlanId[] = ['socio-inicial', 'socio', 'empresa']
 
 const COUNTRIES = [
   'Uruguay',
@@ -50,6 +54,20 @@ export default function RegisterPage() {
   const [step, setStep] = useState(0)
   const [error, setError] = useState<string | null>(null)
   const [loading, setLoading] = useState(false)
+  // Chosen plan from ?plan=… (kept in the URL through the flow). No billing logic.
+  const [planId, setPlanId] = useState<PlanId | null>(null)
+
+  useEffect(() => {
+    let chosen: PlanId | null = null
+    try {
+      const raw = new URLSearchParams(window.location.search).get('plan')
+      if (raw && (VALID_PLANS as string[]).includes(raw)) chosen = raw as PlanId
+    } catch {
+      chosen = null
+    }
+    setPlanId(chosen)
+    track('register_start', { plan: chosen ?? 'none' })
+  }, [])
 
   // Step 1
   const [companyName, setCompanyName] = useState('')
@@ -280,6 +298,14 @@ export default function RegisterPage() {
             </span>
           </div>
           <p className="mt-2 text-sm text-[#64748b]">Creá tu cuenta</p>
+          {planId && (
+            <p className="mt-1 text-xs font-medium text-[#0e7490]">
+              Plan elegido: {getPlan(planId).name} ·{' '}
+              {getPlan(planId).priceKind === 'free'
+                ? 'gratis'
+                : planPriceLabel(getPlan(planId), 'monthly')}
+            </p>
+          )}
         </div>
 
         {/* Progress indicator */}
