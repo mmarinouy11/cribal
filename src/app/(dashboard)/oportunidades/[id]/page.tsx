@@ -59,10 +59,12 @@ const URGENCY_BADGE: Record<
   ReturnType<typeof getUrgencyLevel>,
   { label: string; className: string }
 > = {
-  critical: { label: '🔴 CRÍTICO', className: 'bg-red-100 text-red-700' },
-  urgent: { label: '🟠 URGENTE', className: 'bg-amber-100 text-amber-700' },
-  soon: { label: '🟡 PRÓXIMO', className: 'bg-yellow-100 text-yellow-700' },
-  normal: { label: '🟢 Normal', className: 'bg-[#d1fae5] text-[#065f46]' },
+  // A CSS dot (bg-current) replaces the emoji, inheriting each level's text colour
+  // (crítico red and urgente orange match the timeline legend).
+  critical: { label: 'CRÍTICO', className: 'bg-red-100 text-red-700' },
+  urgent: { label: 'URGENTE', className: 'bg-amber-100 text-amber-700' },
+  soon: { label: 'PRÓXIMO', className: 'bg-yellow-100 text-yellow-700' },
+  normal: { label: 'Normal', className: 'bg-[#d1fae5] text-[#065f46]' },
 }
 
 function tenderItemsFromJson(value: Prisma.JsonValue | null): TenderItem[] {
@@ -335,7 +337,13 @@ export default async function OpportunityDetailPage({
                     <div className="mb-3 flex items-center justify-between">
                       <h3 className="font-semibold text-[#0c1e3c]">Fechas clave</h3>
                       {urgencyBadge && (
-                        <Badge className={urgencyBadge.className}>{urgencyBadge.label}</Badge>
+                        <Badge className={urgencyBadge.className}>
+                          <span
+                            className="mr-1 inline-block h-1.5 w-1.5 rounded-full bg-current align-middle"
+                            aria-hidden
+                          />
+                          {urgencyBadge.label}
+                        </Badge>
                       )}
                     </div>
                     <DateRow
@@ -415,9 +423,10 @@ export default async function OpportunityDetailPage({
                       href={opportunity.pliegoUrl}
                       target="_blank"
                       rel="noopener noreferrer"
-                      className="mt-2 inline-block text-sm text-[#0e7490] hover:underline"
+                      className="mt-2 inline-flex items-center gap-1 text-sm text-[#0e7490] hover:underline"
                     >
-                      📄 Descargar pliego (PDF)
+                      <i className="ti ti-file-text" aria-hidden />
+                      Descargar pliego (PDF)
                     </a>
                   )}
                 </CardBody>
@@ -458,7 +467,10 @@ export default async function OpportunityDetailPage({
 
                 {opportunity.recommendedPlay && (
                   <div className="rounded-lg border border-blue-100 bg-blue-50 p-4">
-                    <div className="text-sm font-semibold text-[#0c1e3c]">💡 Jugada recomendada</div>
+                    <div className="flex items-center gap-1.5 text-sm font-semibold text-[#0c1e3c]">
+                      <i className="ti ti-bulb" aria-hidden />
+                      Jugada recomendada
+                    </div>
                     <p className="mt-1 text-sm text-[#0c1e3c]">{opportunity.recommendedPlay}</p>
                   </div>
                 )}
