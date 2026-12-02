@@ -14,6 +14,7 @@ import {
 } from '@/components/niche/niche-badges'
 import { computeNicheScore } from '@/lib/niche-score'
 import { formatDateDMY, formatRelativeTime } from '@/lib/format'
+import { toDisplayCase } from '@/lib/text/display-case'
 
 /** Minimal markdown: **bold** inline + line breaks. */
 function renderAnalysis(text: string): ReactNode[] {
@@ -60,7 +61,7 @@ export default async function NicheDetailPage({ params }: { params: { id: string
             </span>
           </div>
           <h1 className="mt-2 text-[22px] font-semibold tracking-[-0.3px] text-[#0c1e3c]">
-            {niche.label}
+            {toDisplayCase(niche.label)}
           </h1>
           {/* The label already embeds the (truncated) object description; only
               show it separately when the label fell back to another source. */}

@@ -9,6 +9,7 @@ import {
 import { NicheStatusActions } from '@/components/niche/niche-status-actions'
 import { nicheScoreAccent } from '@/lib/niche-score'
 import { formatRelativeTime } from '@/lib/format'
+import { toDisplayCase } from '@/lib/text/display-case'
 
 const RECALL_WINDOW_DAYS = 60
 
@@ -24,9 +25,11 @@ function daysAgo(date: Date): number {
 export function NicheCard({ niche, score }: { niche: Niche; score: number }) {
   const showRecall = niche.failureCount === 1 && daysAgo(niche.lastFailureAt) < RECALL_WINDOW_DAYS
   const showMissing = niche.category === 'ADYACENTE' && Boolean(niche.missingCapability)
+  // Display-only sentence-case for ALL-CAPS ARCE titles (stored value untouched).
+  const title = toDisplayCase(niche.label)
   // The label often already embeds the object description; use it only as a tooltip.
   const titleTooltip =
-    !labelBuiltFromObject(niche) && niche.objectDescription ? niche.objectDescription : niche.label
+    !labelBuiltFromObject(niche) && niche.objectDescription ? niche.objectDescription : title
 
   return (
     <div
@@ -38,7 +41,7 @@ export function NicheCard({ niche, score }: { niche: Niche; score: number }) {
           <NicheCategoryBadge category={niche.category} />
           {showRecall && <RecallTag />}
           <h2 className="min-w-0 truncate font-semibold text-[#0c1e3c]" title={titleTooltip}>
-            {niche.label}
+            {title}
           </h2>
         </div>
         <span className="shrink-0 text-sm font-semibold text-[#0c1e3c]">Puntaje {score}/10</span>

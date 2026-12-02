@@ -38,7 +38,7 @@ export function NicheCategoryBadge({ category }: { category: NicheCategory }) {
   return (
     <span
       className={cn(
-        'inline-flex items-center rounded-full px-2.5 py-0.5 text-[11px] font-medium',
+        'inline-flex shrink-0 items-center whitespace-nowrap rounded-full px-2.5 py-0.5 text-[11px] font-medium',
         meta.className
       )}
     >
@@ -57,7 +57,12 @@ export function FailureTypeTag({ type, count }: { type: FailureType; count: numb
   const className = isDesierta ? 'bg-[#fef3c7] text-[#92400e]' : 'bg-[#fee2e2] text-[#991b1b]'
   if (count <= 0) return null
   return (
-    <span className={cn('inline-flex items-center rounded-md px-2 py-0.5 text-[11px] font-medium', className)}>
+    <span
+      className={cn(
+        'inline-flex shrink-0 items-center whitespace-nowrap rounded-md px-2 py-0.5 text-[11px] font-medium',
+        className
+      )}
+    >
       {label} ×{count}
     </span>
   )
@@ -65,7 +70,7 @@ export function FailureTypeTag({ type, count }: { type: FailureType; count: numb
 
 export function RecallTag() {
   return (
-    <span className="inline-flex items-center rounded-md bg-[#cffafe] px-2 py-0.5 text-[11px] font-medium text-[#0e7490]">
+    <span className="inline-flex shrink-0 items-center whitespace-nowrap rounded-md bg-[#cffafe] px-2 py-0.5 text-[11px] font-medium text-[#0e7490]">
       Re-llamado probable
     </span>
   )

@@ -33,6 +33,7 @@ import { montevideoToday, addCivilDays, isClosingInPast, formatClosingDateTime }
 import { cn } from '@/lib/cn'
 import { formatDateDMY, formatSpanishDate, formatRelativeTime, formatDateTime, truncate } from '@/lib/format'
 import { opportunityPedido } from '@/lib/opportunities/opportunity-labels'
+import { toDisplayCase } from '@/lib/text/display-case'
 import { loadPedidoItemNames } from '@/lib/opportunities/pedido-items'
 import { closingCellLabel, CLOSING_TONE_CLASS } from '@/lib/opportunities/closing-cell'
 
@@ -446,7 +447,7 @@ export default async function DashboardPage() {
               <div key={niche.id} className="flex items-center justify-between gap-3 px-5 py-3">
                 <div className="flex min-w-0 items-center gap-3">
                   <span className="min-w-0 truncate text-sm font-medium text-[#0c1e3c]">
-                    {niche.label}
+                    {toDisplayCase(niche.label)}
                   </span>
                   <NicheCategoryBadge category={niche.category} />
                 </div>
