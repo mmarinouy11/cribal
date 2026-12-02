@@ -28,7 +28,7 @@ import {
 import { closedRowStyle, CLOSED_TEXT } from '@/lib/opportunities/row-style'
 import { onboardingBannerState } from '@/lib/onboarding'
 import { computeNicheScore } from '@/lib/niche-score'
-import { startOfToday, addDays, isClosingInPast, formatClosingDateTime } from '@/lib/dates'
+import { montevideoToday, addCivilDays, isClosingInPast, formatClosingDateTime } from '@/lib/dates'
 import { cn } from '@/lib/cn'
 import { formatDateDMY, formatSpanishDate, formatRelativeTime, formatDateTime, truncate } from '@/lib/format'
 import { opportunityPedido } from '@/lib/opportunities/opportunity-labels'
@@ -157,7 +157,7 @@ export default async function DashboardPage() {
       where: {
         ...realOpportunity,
         status: { notIn: HIDDEN_STORED_STATUSES },
-        closingDate: { gte: startOfToday(), lte: addDays(new Date(), 14) },
+        closingDate: { gte: montevideoToday(now), lte: addCivilDays(montevideoToday(now), 14) },
       },
       select: {
         id: true,
@@ -204,7 +204,7 @@ export default async function DashboardPage() {
     .slice(0, 3)
 
   // Timeline rows are guaranteed to have a closing date by the query filter. The
-  // query over-fetches from startOfToday(), which keeps tenders that already
+  // query over-fetches from montevideoToday(), which keeps tenders that already
   // closed earlier today; drop those by instant so the "Hoy" column only shows
   // still-open closings.
   const timelineRows = timelineOpportunities
@@ -213,7 +213,7 @@ export default async function DashboardPage() {
     .map((o) => ({ ...o, closingDate: o.closingDate }))
 
   // "Atención requerida" = closing within 3 business days. Over-fetches from
-  // startOfToday(), so exclude anything already closed by instant. This is a pure
+  // montevideoToday(), so exclude anything already closed by instant. This is a pure
   // deadline check (not isOpportunityActive): it is about an UPCOMING closing, so a
   // worked opportunity whose closing already passed must not resurface here even
   // though it stays active elsewhere. ("Cierran esta semana" is counted above with

@@ -160,7 +160,11 @@ export function MarketPanel({ opportunityId, status, analysis }: MarketPanelProp
                       {adj.amount !== null ? formatMoney(adj.amount, adj.currency) : '—'}
                     </td>
                     <td className="py-2 pr-4 text-[#6b7280]">
-                      {adj.date ? new Date(adj.date).toLocaleDateString('es-UY') : '—'}
+                      {adj.date
+                        ? new Date(adj.date).toLocaleDateString('es-UY', {
+                            timeZone: 'America/Montevideo',
+                          })
+                        : '—'}
                     </td>
                     <td className="py-2">
                       <a
@@ -206,7 +210,10 @@ export function MarketPanel({ opportunityId, status, analysis }: MarketPanelProp
                 )}
                 {comp.lastSeen && (
                   <p className="text-xs text-[#9ca3af]">
-                    Última aparición: {new Date(comp.lastSeen).toLocaleDateString('es-UY')}
+                    Última aparición:{' '}
+                    {new Date(comp.lastSeen).toLocaleDateString('es-UY', {
+                      timeZone: 'America/Montevideo',
+                    })}
                   </p>
                 )}
               </div>

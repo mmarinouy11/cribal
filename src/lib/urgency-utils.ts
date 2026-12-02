@@ -1,21 +1,22 @@
-import { startOfToday, startOfDay, isWeekend } from '@/lib/dates'
+import { montevideoToday, wallCivilDay, addCivilDays, isCivilWeekend } from '@/lib/dates'
 
 export type UrgencyLevel = 'critical' | 'urgent' | 'soon' | 'normal'
 
 /**
- * Count business days (Mon–Fri) from tomorrow through the closing date,
- * inclusive. Closing today or in the past returns 0. Client-safe (no DB).
+ * Count business days (Mon–Fri) from tomorrow through the closing date, inclusive,
+ * in Montevideo calendar days (never the runtime's local/UTC day). Closing today or
+ * in the past returns 0. Client-safe (no DB).
  */
-export function getBusinessDaysUntilClosing(closingDate: Date): number {
-  const today = startOfToday()
-  const target = startOfDay(closingDate)
-  if (target <= today) return 0
+export function getBusinessDaysUntilClosing(closingDate: Date, now: Date = new Date()): number {
+  const today = montevideoToday(now)
+  const target = wallCivilDay(closingDate)
+  if (target.getTime() <= today.getTime()) return 0
 
   let count = 0
-  const cursor = new Date(today)
-  while (cursor < target) {
-    cursor.setDate(cursor.getDate() + 1)
-    if (!isWeekend(cursor)) count += 1
+  let cursor = today
+  while (cursor.getTime() < target.getTime()) {
+    cursor = addCivilDays(cursor, 1)
+    if (!isCivilWeekend(cursor)) count += 1
   }
   return count
 }

@@ -46,9 +46,12 @@ const QUICK_SUGGESTIONS = [
 ]
 
 function formatTime(value: string): string {
-  return new Intl.DateTimeFormat('es-UY', { hour: '2-digit', minute: '2-digit' }).format(
-    new Date(value)
-  )
+  return new Intl.DateTimeFormat('es-UY', {
+    hour: '2-digit',
+    minute: '2-digit',
+    hour12: false,
+    timeZone: 'America/Montevideo',
+  }).format(new Date(value))
 }
 
 function fileName(url: string): string {

@@ -62,7 +62,7 @@ export function buildTimelineDays(
       pedido: pedido.text,
       organismo: row.organismo?.trim() || '—',
       closingLabel: formatClosingDateTime(row.closingDate),
-      tone: timelineUrgency(getBusinessDaysUntilClosing(row.closingDate)),
+      tone: timelineUrgency(getBusinessDaysUntilClosing(row.closingDate, now)),
     }
     const list = dotsByDay.get(key) ?? []
     list.push(dot)

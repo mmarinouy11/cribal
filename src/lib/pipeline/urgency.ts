@@ -1,6 +1,6 @@
 import { type Opportunity } from '@prisma/client'
 import { prisma } from '@/lib/db/prisma'
-import { startOfToday, addDays } from '@/lib/dates'
+import { montevideoToday, addCivilDays } from '@/lib/dates'
 import { OPEN_STATUSES } from '@/lib/opportunities/active'
 import { getBusinessDaysUntilClosing } from '@/lib/urgency-utils'
 
@@ -12,13 +12,14 @@ export { getBusinessDaysUntilClosing, getUrgencyLevel, type UrgencyLevel } from 
  * the next 5 business days, ordered by closing date ascending.
  */
 export async function getUrgentOpportunities(companyId: string): Promise<Opportunity[]> {
-  // Over-fetch by calendar days, then narrow to 5 business days precisely.
+  // Over-fetch by Montevideo calendar days, then narrow to 5 business days precisely.
+  const today = montevideoToday()
   const candidates = await prisma.opportunity.findMany({
     where: {
       companyId,
       source: { not: 'onboarding' },
       status: { in: OPEN_STATUSES },
-      closingDate: { gte: startOfToday(), lte: addDays(new Date(), 10) },
+      closingDate: { gte: today, lte: addCivilDays(today, 10) },
     },
     orderBy: { closingDate: 'asc' },
   })
