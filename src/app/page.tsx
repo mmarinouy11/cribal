@@ -17,6 +17,7 @@ import {
 } from '@/components/landing/sections'
 import { PricingTable } from '@/components/landing/pricing-table'
 import { NewsletterSection } from '@/components/landing/newsletter-section'
+import { LandingJsonLd } from '@/components/landing/json-ld'
 import { homeFaq } from '@/content/landing/copy'
 
 export const metadata: Metadata = {
@@ -43,6 +44,7 @@ export const metadata: Metadata = {
 export default function LandingPage() {
   return (
     <div className="min-h-screen bg-[#f0f9ff] text-[#475569]">
+      <LandingJsonLd />
       <LandingAnalytics />
       <LandingHeader />
       <main>

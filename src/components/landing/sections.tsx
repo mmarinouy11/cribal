@@ -137,6 +137,53 @@ export function Hero() {
   )
 }
 
+/** Simple page hero for /socios and /empresas: title + pain + promise + CTAs. */
+export function PageHero({
+  title,
+  pain,
+  promise,
+  primary,
+  secondary,
+  primaryEvent,
+}: {
+  title: string
+  pain: string
+  promise: string
+  primary: { label: string; href: string }
+  secondary?: { label: string; href: string }
+  primaryEvent: 'cta_partner_click' | 'cta_company_click'
+}) {
+  return (
+    <section className="bg-[#0c1e3c] px-4 py-16 text-white sm:py-20" aria-labelledby="page-hero-title">
+      <div className="mx-auto max-w-3xl">
+        <h1 id="page-hero-title" className="text-balance text-3xl font-semibold tracking-[-0.5px] sm:text-4xl">
+          {title}
+        </h1>
+        <p className="mt-4 text-pretty text-[#cbd5e1]">{pain}</p>
+        <p className="mt-2 text-pretty font-medium text-white">{promise}</p>
+        <div className="mt-7 flex flex-col gap-3 sm:flex-row">
+          <TrackedLink
+            href={primary.href}
+            event={primaryEvent}
+            eventProps={{ location: 'page_hero' }}
+            className={buttonClass('primary', 'md')}
+          >
+            {primary.label}
+          </TrackedLink>
+          {secondary && (
+            <TrackedLink
+              href={secondary.href}
+              className="inline-flex items-center justify-center rounded-lg border border-[#334e68] px-4 py-2 text-sm font-medium text-white transition-colors hover:bg-white/10"
+            >
+              {secondary.label}
+            </TrackedLink>
+          )}
+        </div>
+      </div>
+    </section>
+  )
+}
+
 export function ProblemFacts() {
   return (
     <Section labelledBy="problema" className="bg-white">

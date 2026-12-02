@@ -1,6 +1,9 @@
 import type { Metadata } from 'next'
 import localFont from 'next/font/local'
 import './globals.css'
+import { SITE_URL } from '@/content/landing/site'
+
+// TODO(content): future SEO guide "Licitaciones para contadores" — not created yet.
 
 const geistSans = localFont({
   src: './fonts/GeistVF.woff',
@@ -14,6 +17,7 @@ const geistMono = localFont({
 })
 
 export const metadata: Metadata = {
+  metadataBase: new URL(SITE_URL),
   title: 'Cribal — Inteligencia de oportunidades',
   description: 'Monitoreo y clasificación de oportunidades de compras estatales (ARCE).',
   icons: { icon: '/favicon.svg', shortcut: '/favicon.svg' },

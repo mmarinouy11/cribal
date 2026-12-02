@@ -10,8 +10,14 @@ export default auth((req) => {
   const isLoggedIn = !!req.auth
   const { pathname } = req.nextUrl
   const isAuthRoute =
-    // Public landing page.
+    // Public landing + marketing pages (free, no session).
     pathname === '/' ||
+    pathname === '/socios' ||
+    pathname === '/empresas' ||
+    pathname === '/precios' ||
+    pathname === '/boletin-de-nichos' ||
+    pathname === '/robots.txt' ||
+    pathname === '/sitemap.xml' ||
     pathname.startsWith('/login') ||
     pathname.startsWith('/register') ||
     pathname.startsWith('/api/auth') ||
