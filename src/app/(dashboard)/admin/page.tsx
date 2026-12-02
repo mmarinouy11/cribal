@@ -1,6 +1,7 @@
 import Link from 'next/link'
 import { redirect } from 'next/navigation'
-import { RegistrationStatus } from '@prisma/client'
+import { RegistrationStatus, LeadKind } from '@prisma/client'
+import { cn } from '@/lib/cn'
 import { auth } from '@/lib/auth'
 import { prisma } from '@/lib/db/prisma'
 import { Card, CardBody } from '@/components/ui/card'
@@ -23,10 +24,25 @@ const REGISTRATION_META: Record<RegistrationStatus, { label: string; className: 
   SUSPENDED: { label: 'Suspendida', className: 'bg-red-100 text-red-700' },
 }
 
-export default async function AdminPage() {
+type SearchParams = { [key: string]: string | string[] | undefined }
+
+export default async function AdminPage({ searchParams }: { searchParams: SearchParams }) {
   const session = await auth()
   if (!session) redirect('/login')
   if (session.user.role !== 'ADMIN') redirect('/tablero')
+
+  const leadKindParam = Array.isArray(searchParams.leadKind)
+    ? searchParams.leadKind[0]
+    : searchParams.leadKind
+  const leadKind =
+    leadKindParam === 'NICHOS_NEWSLETTER' || leadKindParam === 'CONTACT'
+      ? (leadKindParam as LeadKind)
+      : undefined
+  const leads = await prisma.landingLead.findMany({
+    where: leadKind ? { kind: leadKind } : undefined,
+    orderBy: { createdAt: 'desc' },
+    take: 500,
+  })
 
   // "Corridas hoy" counts by the Montevideo calendar day (startedAt is a real
   // instant), not the server's UTC day.
@@ -195,6 +211,92 @@ export default async function AdminPage() {
           </Card>
         </div>
         <RunAllButton />
+      </section>
+
+      {/* Section — Landing leads */}
+      <section className="space-y-3">
+        <div className="flex flex-wrap items-center justify-between gap-3">
+          <h2 className="text-lg font-semibold text-[#0c1e3c]">Leads</h2>
+          <div className="flex items-center gap-2 text-xs">
+            <Link
+              href="/admin"
+              className={cn(
+                'rounded-full px-3 py-1 font-medium',
+                !leadKind ? 'bg-[#0c1e3c] text-white' : 'bg-[#f1f5f9] text-[#6b7280] hover:bg-[#e0f2fe]'
+              )}
+            >
+              Todos
+            </Link>
+            <Link
+              href="/admin?leadKind=NICHOS_NEWSLETTER"
+              className={cn(
+                'rounded-full px-3 py-1 font-medium',
+                leadKind === 'NICHOS_NEWSLETTER'
+                  ? 'bg-[#0c1e3c] text-white'
+                  : 'bg-[#f1f5f9] text-[#6b7280] hover:bg-[#e0f2fe]'
+              )}
+            >
+              Boletín
+            </Link>
+            <Link
+              href="/admin?leadKind=CONTACT"
+              className={cn(
+                'rounded-full px-3 py-1 font-medium',
+                leadKind === 'CONTACT'
+                  ? 'bg-[#0c1e3c] text-white'
+                  : 'bg-[#f1f5f9] text-[#6b7280] hover:bg-[#e0f2fe]'
+              )}
+            >
+              Contacto
+            </Link>
+            <a
+              href={`/api/admin/leads${leadKind ? `?kind=${leadKind}` : ''}`}
+              className="rounded-full bg-[#06b6d4] px-3 py-1 font-medium text-white hover:bg-[#0891b2]"
+            >
+              Descargar CSV
+            </a>
+          </div>
+        </div>
+        <Card>
+          {leads.length === 0 ? (
+            <p className="px-5 py-8 text-center text-sm text-[#6b7280]">Todavía no hay leads.</p>
+          ) : (
+            <Table>
+              <THead>
+                <Tr>
+                  <Th>Fecha</Th>
+                  <Th>Tipo</Th>
+                  <Th>Email</Th>
+                  <Th>Nombre / Organización</Th>
+                  <Th>Rubro / Plan</Th>
+                  <Th>Mensaje</Th>
+                </Tr>
+              </THead>
+              <TBody>
+                {leads.map((lead) => (
+                  <Tr key={lead.id}>
+                    <Td className="whitespace-nowrap text-xs text-[#6b7280]">
+                      {formatDateDMY(lead.createdAt)}
+                    </Td>
+                    <Td className="whitespace-nowrap text-xs">
+                      {lead.kind === 'NICHOS_NEWSLETTER' ? 'Boletín' : 'Contacto'}
+                    </Td>
+                    <Td className="text-xs text-[#0c1e3c]">{lead.email}</Td>
+                    <Td className="text-xs text-[#6b7280]">
+                      {[lead.name, lead.organization].filter(Boolean).join(' · ') || '—'}
+                    </Td>
+                    <Td className="text-xs text-[#6b7280]">
+                      {[lead.rubro, lead.interestPlan].filter(Boolean).join(' · ') || '—'}
+                    </Td>
+                    <Td className="max-w-[320px] truncate text-xs text-[#6b7280]" title={lead.message ?? undefined}>
+                      {lead.message || '—'}
+                    </Td>
+                  </Tr>
+                ))}
+              </TBody>
+            </Table>
+          )}
+        </Card>
       </section>
     </div>
   )

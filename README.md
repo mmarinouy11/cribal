@@ -195,6 +195,12 @@ EMAIL_FROM=...
 NEXTAUTH_SECRET=...   # generar con `openssl rand -base64 32`
 NEXTAUTH_URL=https://cribal-production.up.railway.app
 CRON_SECRET=...       # generar con `openssl rand -base64 32`
+
+# Landing (marketing) — opcionales
+LEADS_NOTIFY_EMAIL=...               # recibe un aviso por cada lead del landing
+LANDING_OCDS_LIVE=false              # true = copy OCDS/tiempo real; default: "días hábiles"
+NEXT_PUBLIC_PLAUSIBLE_DOMAIN=...     # dominio para analítica Plausible (sin cookies); vacío = desactivado
+NEXT_PUBLIC_SITE_URL=https://cribal-production.up.railway.app  # origen público (canonical, sitemap, robots, JSON-LD)
 ```
 
 > El cliente de Prisma se genera automáticamente en `postinstall`. Recordá correr
