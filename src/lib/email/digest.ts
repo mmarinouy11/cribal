@@ -5,7 +5,7 @@ import { prisma } from '../db/prisma'
 import { getUrgentOpportunities, getBusinessDaysUntilClosing } from '../pipeline/urgency'
 import { NICHE_CATEGORY_LABELS } from '../niches/labels'
 import { categoryLabel } from '../categories'
-import { startOfToday, addDays, isClosingInPast, formatClosingDateTime } from '../dates'
+import { montevideoToday, addCivilDays, isClosingInPast, formatClosingDateTime } from '../dates'
 import { isOpportunityActive } from '../opportunities/active'
 
 // Statuses whose closing deserves a reminder: the user is actively working the
@@ -84,7 +84,7 @@ async function getDueClosingReminders(companyId: string): Promise<DueReminder[]>
       companyId,
       source: { not: 'onboarding' },
       status: { in: REMINDER_STATUSES },
-      closingDate: { gte: startOfToday(), lte: addDays(new Date(), 6) },
+      closingDate: { gte: montevideoToday(), lte: addCivilDays(montevideoToday(), 6) },
     },
   })
   const now = new Date()
@@ -92,7 +92,7 @@ async function getDueClosingReminders(companyId: string): Promise<DueReminder[]>
   for (const opp of opps) {
     if (!opp.closingDate) continue
     // Never remind about an opportunity that already closed (closingDate earlier
-    // today is still >= startOfToday but is in the past at send time).
+    // today is still >= montevideoToday but is in the past at send time).
     if (isClosingInPast(opp.closingDate, now)) continue
     const businessDays = getBusinessDaysUntilClosing(opp.closingDate)
     if (businessDays <= 1 && !opp.closeReminder1dSentAt) due.push({ opp, stage: '1d' })

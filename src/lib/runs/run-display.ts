@@ -94,12 +94,14 @@ export function runFunnelStages(
   const duplicates = extras.duplicates ?? 0
   return [
     { key: 'feeds', label: 'Feeds consultados', count: run.feedsChecked, tone: 'keep' },
-    { key: 'publicados', label: 'Publicados en el período', count: run.rawItemsFound, tone: 'keep' },
+    { key: 'leidos', label: 'Leídos de los feeds', count: run.rawItemsFound, tone: 'keep' },
     {
-      key: 'drop_fecha',
-      label: 'Descartados por fecha',
+      // Items published before the lookback window — not a discard, just out of
+      // the period — so it reads in a neutral colour.
+      key: 'anteriores',
+      label: 'Anteriores al período',
       count: nonNeg(run.rawItemsFound - run.itemsAfterDateFilter),
-      tone: 'drop',
+      tone: 'keep',
     },
     {
       key: 'drop_keywords',
@@ -113,7 +115,7 @@ export function runFunnelStages(
       count: nonNeg(run.itemsAfterKeyword - run.itemsAfterStageGate),
       tone: 'drop',
     },
-    { key: 'ya_conocidos', label: 'Ya conocidos (descartados)', count: duplicates, tone: 'drop' },
+    { key: 'ya_conocidos', label: 'Ya conocidos', count: duplicates, tone: 'drop' },
     {
       key: 'cerrados',
       label: 'Cerrados o adjudicados',

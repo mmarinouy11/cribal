@@ -35,9 +35,12 @@ Sé directo. Si el nicho no es atacable, decilo.`
 
 function formatDate(date: Date | null): string {
   if (!date) return 'sin fecha'
-  return new Intl.DateTimeFormat('es-UY', { day: 'numeric', month: 'long', year: 'numeric' }).format(
-    date
-  )
+  return new Intl.DateTimeFormat('es-UY', {
+    day: 'numeric',
+    month: 'long',
+    year: 'numeric',
+    timeZone: 'America/Montevideo',
+  }).format(date)
 }
 
 /**

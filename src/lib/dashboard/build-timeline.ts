@@ -1,8 +1,7 @@
 import { opportunityPedido } from '@/lib/opportunities/opportunity-labels'
 import { formatClosingDateTime } from '@/lib/dates'
-import { getBusinessDaysUntilClosing } from '@/lib/urgency-utils'
+import { urgencyLevel, type UrgencyKey } from '@/lib/urgency-utils'
 import { montevideoParts } from '@/lib/time-montevideo'
-import { timelineUrgency, type TimelineUrgency } from './timeline'
 
 // Builds the 14-day model for the dashboard closing timeline on the server, so the
 // client component only renders + handles interaction. Day bucketing uses the
@@ -24,7 +23,7 @@ export interface TimelineDot {
   pedido: string
   organismo: string
   closingLabel: string
-  tone: TimelineUrgency
+  tone: UrgencyKey
 }
 
 export interface TimelineDay {
@@ -62,7 +61,8 @@ export function buildTimelineDays(
       pedido: pedido.text,
       organismo: row.organismo?.trim() || '—',
       closingLabel: formatClosingDateTime(row.closingDate),
-      tone: timelineUrgency(getBusinessDaysUntilClosing(row.closingDate)),
+      // Rows are pre-filtered to still-open closings, so urgencyLevel is non-null.
+      tone: urgencyLevel(row.closingDate, now) ?? 'NORMAL',
     }
     const list = dotsByDay.get(key) ?? []
     list.push(dot)

@@ -1,5 +1,10 @@
 import { isClosingInPast } from '@/lib/dates'
-import { getBusinessDaysUntilClosing, getUrgencyLevel, type UrgencyLevel } from '@/lib/urgency-utils'
+import {
+  getBusinessDaysUntilClosing,
+  urgencyLevel,
+  URGENCY_META,
+  type UrgencyKey,
+} from '@/lib/urgency-utils'
 
 // How the "Cierra" column renders a closing date. Pure and network-free; the
 // caller turns the 'closed' kind into <ClosedBadge>. Closing dates are stored as
@@ -28,7 +33,7 @@ export function formatClosedShort(closing: Date): string {
 export type ClosingCell =
   | { kind: 'none' }
   | { kind: 'closed'; label: string }
-  | { kind: 'future'; primary: string; secondary: string; tone: UrgencyLevel }
+  | { kind: 'future'; primary: string; secondary: string; tone: UrgencyKey }
 
 function businessDaysPhrase(days: number): string {
   if (days <= 0) return 'hoy'
@@ -47,19 +52,19 @@ export function closingCellLabel(closingDate: Date | null, now: Date = new Date(
   if (isClosingInPast(closingDate, now)) {
     return { kind: 'closed', label: formatClosedShort(closingDate) }
   }
-  const businessDays = getBusinessDaysUntilClosing(closingDate)
+  const businessDays = getBusinessDaysUntilClosing(closingDate, now)
   return {
     kind: 'future',
     primary: formatClosingShort(closingDate),
     secondary: businessDaysPhrase(businessDays),
-    tone: getUrgencyLevel(businessDays),
+    // Not past (checked above), so urgencyLevel is non-null.
+    tone: urgencyLevel(closingDate, now) ?? 'NORMAL',
   }
 }
 
-/** Text colour per urgency tone for the muted "en N días" line. */
-export const CLOSING_TONE_CLASS: Record<UrgencyLevel, string> = {
-  critical: 'text-[#dc2626]',
-  urgent: 'text-[#d97706]',
-  soon: 'text-[#ca8a04]',
-  normal: 'text-[#94a3b8]',
+/** Text colour per urgency tone for the muted "en N días" line (shared scale). */
+export const CLOSING_TONE_CLASS: Record<UrgencyKey, string> = {
+  CRITICO: URGENCY_META.CRITICO.textClass,
+  URGENTE: URGENCY_META.URGENTE.textClass,
+  NORMAL: URGENCY_META.NORMAL.textClass,
 }

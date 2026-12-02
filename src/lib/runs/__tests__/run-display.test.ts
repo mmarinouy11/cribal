@@ -64,8 +64,8 @@ test('funnel stages are in pipeline order with correct deltas', () => {
   )
   const byKey = Object.fromEntries(stages.map((s) => [s.key, s.count]))
   assert.equal(byKey.feeds, 2)
-  assert.equal(byKey.publicados, 100)
-  assert.equal(byKey.drop_fecha, 20) // 100 - 80
+  assert.equal(byKey.leidos, 100)
+  assert.equal(byKey.anteriores, 20) // 100 - 80
   assert.equal(byKey.drop_keywords, 30) // 80 - 50
   assert.equal(byKey.drop_etapa, 20) // 50 - 30
   assert.equal(byKey.ya_conocidos, 7)

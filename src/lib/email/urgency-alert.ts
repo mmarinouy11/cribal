@@ -2,7 +2,7 @@ import { Resend } from 'resend'
 import type { CompanyConfig, Opportunity } from '@prisma/client'
 import { prisma } from '@/lib/db/prisma'
 import { getBusinessDaysUntilClosing } from '@/lib/pipeline/urgency'
-import { startOfDay, formatClosingDateTime } from '@/lib/dates'
+import { montevideoToday, formatClosingDateTime } from '@/lib/dates'
 import { APP_URL, emailShell, escapeHtml, renderFooter, renderHeader, shortDate } from './branding'
 
 let cachedResend: Resend | null = null
@@ -16,7 +16,8 @@ function getResend(): Resend {
 
 function alreadySentToday(sentAt: Date | null): boolean {
   if (!sentAt) return false
-  return startOfDay(sentAt).getTime() === startOfDay(new Date()).getTime()
+  // Same Montevideo calendar day, not the server's UTC day.
+  return montevideoToday(sentAt).getTime() === montevideoToday().getTime()
 }
 
 export function buildUrgencyHtml(

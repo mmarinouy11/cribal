@@ -28,20 +28,23 @@ export function escapeHtml(str: string): string {
     .replace(/'/g, '&#39;')
 }
 
-/** dd/mm — compact date for subjects. */
+/** dd/mm in Montevideo time — compact date for subjects. */
 export function shortDate(date: Date): string {
-  const dd = String(date.getDate()).padStart(2, '0')
-  const mm = String(date.getMonth() + 1).padStart(2, '0')
-  return `${dd}/${mm}`
+  return new Intl.DateTimeFormat('en-GB', {
+    day: '2-digit',
+    month: '2-digit',
+    timeZone: 'America/Montevideo',
+  }).format(date)
 }
 
-/** Long Spanish date, e.g. "sábado, 1 de agosto de 2026". */
+/** Long Spanish date in Montevideo time, e.g. "sábado, 1 de agosto de 2026". */
 export function longDate(date: Date): string {
   return new Intl.DateTimeFormat('es-UY', {
     weekday: 'long',
     day: 'numeric',
     month: 'long',
     year: 'numeric',
+    timeZone: 'America/Montevideo',
   }).format(date)
 }
 

@@ -14,7 +14,8 @@ import { OpportunitiesFilters } from '@/components/opportunities-filters'
 import { OpportunityTabs, type OpportunityTab } from '@/components/opportunity/opportunity-tabs'
 import { OpportunityRowActions } from '@/components/opportunity/opportunity-row-actions'
 import { getEffectiveCompanyId } from '@/lib/tenant'
-import { formatDateDMY, truncate } from '@/lib/format'
+import { truncate } from '@/lib/format'
+import { formatWallDate } from '@/lib/dates'
 import { opportunityPedido, opportunityCallLabel } from '@/lib/opportunities/opportunity-labels'
 import { loadPedidoItemNames } from '@/lib/opportunities/pedido-items'
 import { closingCellLabel, CLOSING_TONE_CLASS } from '@/lib/opportunities/closing-cell'
@@ -227,7 +228,7 @@ export default async function OpportunitiesPage({
                       className="whitespace-nowrap"
                       title={
                         opp.publicationDate
-                          ? `Publicada el ${formatDateDMY(opp.publicationDate)}`
+                          ? `Publicada el ${formatWallDate(opp.publicationDate)}`
                           : undefined
                       }
                     >

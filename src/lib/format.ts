@@ -1,29 +1,40 @@
-/** DD/MM/YYYY, or "—" when the date is null. */
+// These format REAL instants (publication/detection/run timestamps, "today") in
+// Montevideo local time, with an explicit timeZone so they never follow the
+// server's UTC day. Stored ARCE wall-time dates (closing/opening/prórrogas/
+// aclaraciones) must NOT go through here — use formatClosingDateTime / formatWallDate.
+const TIME_ZONE = 'America/Montevideo'
+
+/** DD/MM/YYYY in Montevideo time, or "—" when the date is null. */
 export function formatDateDMY(date: Date | null): string {
   if (!date) return '—'
-  const d = new Date(date)
-  const day = String(d.getDate()).padStart(2, '0')
-  const month = String(d.getMonth() + 1).padStart(2, '0')
-  return `${day}/${month}/${d.getFullYear()}`
+  return new Intl.DateTimeFormat('en-GB', {
+    day: '2-digit',
+    month: '2-digit',
+    year: 'numeric',
+    timeZone: TIME_ZONE,
+  }).format(new Date(date))
 }
 
-/** Long Spanish date, e.g. "viernes, 25 de julio de 2026". */
+/** Long Spanish date in Montevideo time, e.g. "viernes, 25 de julio de 2026". */
 export function formatSpanishDate(date: Date): string {
   return new Intl.DateTimeFormat('es-UY', {
     weekday: 'long',
     day: 'numeric',
     month: 'long',
     year: 'numeric',
+    timeZone: TIME_ZONE,
   }).format(date)
 }
 
-/** DD/MM/YYYY HH:mm, or "—" when null. */
+/** DD/MM/YYYY HH:mm (24h) in Montevideo time, or "—" when null. */
 export function formatDateTime(date: Date | null): string {
   if (!date) return '—'
   const d = new Date(date)
-  const time = new Intl.DateTimeFormat('es-UY', {
+  const time = new Intl.DateTimeFormat('en-GB', {
     hour: '2-digit',
     minute: '2-digit',
+    hour12: false,
+    timeZone: TIME_ZONE,
   }).format(d)
   return `${formatDateDMY(d)} ${time}`
 }

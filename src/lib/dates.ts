@@ -48,8 +48,52 @@ export function isClosingInPast(closing: Date, now: Date = new Date()): boolean 
   return closingInstantMs(closing) < now.getTime()
 }
 
+const MS_PER_DAY = 24 * 60 * 60 * 1000
+
+// A "civil day" is a calendar day encoded as a Date whose UTC fields are that day's
+// Y/M/D at 00:00:00Z — the same encoding stored closing dates use (UTC fields = the
+// Montevideo wall numbers). All day-level math below stays in this encoding so it is
+// independent of the runtime's own timezone.
+
+/**
+ * The current Montevideo calendar day as a civil day. Montevideo is UTC-3, so the
+ * wall date is the instant minus 3h (consistent with closingInstantMs). Use this
+ * wherever "today" matters — never the server's local/UTC date.
+ */
+export function montevideoToday(now: Date = new Date()): Date {
+  const shifted = new Date(now.getTime() - MONTEVIDEO_UTC_OFFSET_HOURS * 60 * 60 * 1000)
+  return new Date(Date.UTC(shifted.getUTCFullYear(), shifted.getUTCMonth(), shifted.getUTCDate()))
+}
+
+/** The true UTC instant of Montevideo 00:00 today — lower bound for REAL-instant columns. */
+export function montevideoStartOfTodayInstant(now: Date = new Date()): Date {
+  return new Date(montevideoToday(now).getTime() + MONTEVIDEO_UTC_OFFSET_HOURS * 60 * 60 * 1000)
+}
+
+/** The civil day of a stored wall-time date (its UTC fields are the wall numbers). */
+export function wallCivilDay(date: Date): Date {
+  return new Date(Date.UTC(date.getUTCFullYear(), date.getUTCMonth(), date.getUTCDate()))
+}
+
+/** A civil day `n` days after `day` (UTC-encoded, so no local-timezone drift). */
+export function addCivilDays(day: Date, n: number): Date {
+  return new Date(day.getTime() + n * MS_PER_DAY)
+}
+
+/** True for Saturday/Sunday of a civil day (read in UTC, matching the encoding). */
+export function isCivilWeekend(day: Date): boolean {
+  const wd = day.getUTCDay()
+  return wd === 0 || wd === 6
+}
+
 function pad2(value: number): string {
   return value.toString().padStart(2, '0')
+}
+
+/** "DD/MM/YYYY" of a stored wall-time date (UTC fields = wall numbers), or "—". */
+export function formatWallDate(date: Date | null): string {
+  if (!date) return '—'
+  return `${pad2(date.getUTCDate())}/${pad2(date.getUTCMonth() + 1)}/${date.getUTCFullYear()}`
 }
 
 /**

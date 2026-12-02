@@ -1,5 +1,7 @@
 import { truncate } from '../format'
 import { isGenericText } from '../pipeline/generic-text'
+// Sentence-case normalization for mostly-uppercase text (shared with niche titles).
+import { toDisplayCase as normalizeCase } from '../text/display-case'
 
 // Fields needed to render an opportunity's headline. The raw `title` is the call
 // name (e.g. "Concurso de Precios 79/2026 - Ministerio…") which says nothing about
@@ -202,24 +204,6 @@ function stripOrganismoPrefix(text: string, organismo: string | null): string {
   return text
 }
 
-/** Fraction of letters that are uppercase (0 when there are no letters). */
-function uppercaseRatio(text: string): number {
-  const letters = text.match(/\p{L}/gu)
-  if (!letters || letters.length === 0) return 0
-  const upper = text.match(/\p{Lu}/gu)
-  return (upper?.length ?? 0) / letters.length
-}
-
-/** Lowercase everything (es locale) and capitalize the first letter. */
-function toSentenceCase(text: string): string {
-  const lower = text.toLocaleLowerCase('es')
-  return lower.replace(/\p{L}/u, (c) => c.toLocaleUpperCase('es'))
-}
-
-/** Convert to sentence case only when the text is mostly uppercase (> 60%). */
-function normalizeCase(text: string): string {
-  return uppercaseRatio(text) > 0.6 ? toSentenceCase(text) : text
-}
 
 function truncateEllipsis(text: string, max: number): string {
   if (text.length <= max) return text

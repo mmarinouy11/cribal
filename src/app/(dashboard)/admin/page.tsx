@@ -15,6 +15,7 @@ import {
   RunAllButton,
 } from '@/components/admin/admin-actions'
 import { formatDateDMY, formatRelativeTime } from '@/lib/format'
+import { montevideoStartOfTodayInstant } from '@/lib/dates'
 
 const REGISTRATION_META: Record<RegistrationStatus, { label: string; className: string }> = {
   PENDING: { label: 'Pendiente', className: 'bg-amber-100 text-amber-700' },
@@ -27,8 +28,9 @@ export default async function AdminPage() {
   if (!session) redirect('/login')
   if (session.user.role !== 'ADMIN') redirect('/tablero')
 
-  const startOfToday = new Date()
-  startOfToday.setHours(0, 0, 0, 0)
+  // "Corridas hoy" counts by the Montevideo calendar day (startedAt is a real
+  // instant), not the server's UTC day.
+  const startOfTodayInstant = montevideoStartOfTodayInstant()
 
   const [companies, lastRunPerCompany, users, lastRun, totalOpportunities, runsToday] =
     await Promise.all([
@@ -46,7 +48,7 @@ export default async function AdminPage() {
       }),
       prisma.run.findFirst({ orderBy: { startedAt: 'desc' } }),
       prisma.opportunity.count(),
-      prisma.run.count({ where: { startedAt: { gte: startOfToday } } }),
+      prisma.run.count({ where: { startedAt: { gte: startOfTodayInstant } } }),
     ])
 
   const lastRunMap = new Map(

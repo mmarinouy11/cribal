@@ -1,6 +1,5 @@
 import { getBusinessDaysUntilClosing } from '@/lib/urgency-utils'
-import { isClosingInPast, formatClosingDateTime } from '@/lib/dates'
-import { formatDateDMY } from '@/lib/format'
+import { isClosingInPast, formatClosingDateTime, formatWallDate } from '@/lib/dates'
 import { cn } from '@/lib/cn'
 
 interface LicitacionTimelineProps {
@@ -11,6 +10,8 @@ interface LicitacionTimelineProps {
   openingDate: Date | null
 }
 
+// Every milestone here is an ARCE date stored as Montevideo wall time (UTC fields =
+// wall numbers), so they all format with formatWallDate / formatClosingDateTime.
 interface RawMilestone {
   key: string
   label: string
@@ -62,7 +63,7 @@ export function LicitacionTimeline(props: LicitacionTimelineProps) {
         const isLast = index === milestones.length - 1
 
         const accent = isUrgentClosing ? '#dc2626' : isPast ? '#94a3b8' : '#06b6d4'
-        const dateText = m.withTime ? `${formatClosingDateTime(m.date)}hs` : formatDateDMY(m.date)
+        const dateText = m.withTime ? `${formatClosingDateTime(m.date)}hs` : formatWallDate(m.date)
 
         return (
           <li key={m.key} className="flex gap-3">
