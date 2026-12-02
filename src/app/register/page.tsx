@@ -473,8 +473,9 @@ export default function RegisterPage() {
                 </div>
 
                 {config.reasoning && (
-                  <div className="rounded-lg border border-blue-100 bg-blue-50 p-4 text-sm text-[#0c1e3c]">
-                    💡 {config.reasoning}
+                  <div className="flex items-start gap-1.5 rounded-lg border border-blue-100 bg-blue-50 p-4 text-sm text-[#0c1e3c]">
+                    <i className="ti ti-bulb mt-0.5 shrink-0" aria-hidden />
+                    <span>{config.reasoning}</span>
                   </div>
                 )}
 

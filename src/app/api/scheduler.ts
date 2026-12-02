@@ -8,7 +8,7 @@ import { RUN_CRON, RUN_TIME_LABEL, TIME_ZONE } from '@/lib/schedule'
 cron.schedule(
   RUN_CRON,
   async () => {
-    await runPipelineAllCompanies()
+    await runPipelineAllCompanies('cron')
   },
   { timezone: TIME_ZONE }
 )

@@ -35,6 +35,7 @@ export async function saveOnboardingOpportunities(
     data: {
       companyId,
       kind: 'onboarding',
+      trigger: 'ONBOARDING',
       status: 'COMPLETED',
       startedAt: new Date(),
       finishedAt: new Date(),
