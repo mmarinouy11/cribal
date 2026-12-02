@@ -111,8 +111,11 @@ export function runFunnelStages(
       tone: 'drop',
     },
     {
-      key: 'rescatados',
-      label: 'Rescatados por texto genérico',
+      // itemsPromoted = onboarding-sample opportunities promoted to the live
+      // pipeline (they reappeared as a current, still-open tender and were marked
+      // relevant during onboarding). Nothing to do with the generic-text pass.
+      key: 'promovidas',
+      label: 'Promovidas del registro inicial',
       count: run.itemsPromoted,
       tone: 'keep',
     },

@@ -54,7 +54,7 @@ test('funnel stages are in pipeline order with correct deltas', () => {
   assert.equal(byKey.drop_etapa, 20) // 50 - 30
   assert.equal(byKey.ya_conocidos, 7)
   assert.equal(byKey.cerrados, 4)
-  assert.equal(byKey.rescatados, 1)
+  assert.equal(byKey.promovidas, 1)
   assert.equal(byKey.a_ia, 18)
   assert.equal(byKey.guardados, 5)
   // Order sanity: feeds first, guardados last.
