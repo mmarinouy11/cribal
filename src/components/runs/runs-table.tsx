@@ -16,7 +16,7 @@ export interface RunRowData {
   finishedAt: string | null // ISO
   status: RunStatus
   typeLabel: string
-  reviewed: number
+  newInPeriod: number
   saved: number
   funnel: FunnelStage[]
 }
@@ -65,7 +65,7 @@ function RunRow({ run }: { run: RunRowData }) {
           <div className="text-xs text-[#94a3b8]">{formatRelativeTime(started)}</div>
         </Td>
         <Td className="whitespace-nowrap text-[#334155]">{run.typeLabel}</Td>
-        <Td className="tabular-nums text-[#334155]">{run.reviewed}</Td>
+        <Td className="tabular-nums text-[#334155]">{run.newInPeriod}</Td>
         <Td className="tabular-nums font-medium text-[#0c1e3c]">{run.saved}</Td>
         <Td className="whitespace-nowrap text-[#6b7280]">{formatDuration(started, finished)}</Td>
         <Td>
@@ -106,8 +106,8 @@ export function RunsTable({ runs }: { runs: RunRowData[] }) {
           </Th>
           <Th>Fecha</Th>
           <Th>Tipo</Th>
-          <Th>Revisadas</Th>
-          <Th>Nuevas guardadas</Th>
+          <Th>Nuevas en el período</Th>
+          <Th>Guardadas</Th>
           <Th>Duración</Th>
           <Th>Estado</Th>
         </tr>

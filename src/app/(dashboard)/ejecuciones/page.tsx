@@ -57,7 +57,7 @@ export default async function RunsPage({
     finishedAt: run.finishedAt ? run.finishedAt.toISOString() : null,
     status: run.status,
     typeLabel: RUN_TYPE_LABEL[deriveRunType(run)],
-    reviewed: run.rawItemsFound,
+    newInPeriod: run.itemsAfterDateFilter,
     saved: run.opportunitiesSaved,
     funnel: runFunnelStages(run, { duplicates: duplicatesByRun.get(run.id) ?? 0 }),
   }))
