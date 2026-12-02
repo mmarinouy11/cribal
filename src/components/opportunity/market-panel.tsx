@@ -5,6 +5,7 @@ import { useRouter } from 'next/navigation'
 import { Button } from '@/components/ui/button'
 import { Toast, type ToastType } from '@/components/ui/toast'
 import { triggerMarketAnalysis } from '@/lib/actions/market'
+import { formatWallDate } from '@/lib/dates'
 import type {
   AdjudicationRecord,
   CompetitorProfile,
@@ -170,11 +171,7 @@ export function MarketPanel({ opportunityId, status, analysis }: MarketPanelProp
                       {adj.amount !== null ? formatMoney(adj.amount, adj.currency) : '—'}
                     </td>
                     <td className="py-2 pr-4 text-[#6b7280]">
-                      {adj.date
-                        ? new Date(adj.date).toLocaleDateString('es-UY', {
-                            timeZone: 'America/Montevideo',
-                          })
-                        : '—'}
+                      {adj.date ? formatWallDate(new Date(adj.date)) : '—'}
                     </td>
                     <td className="py-2">
                       <a
@@ -220,10 +217,7 @@ export function MarketPanel({ opportunityId, status, analysis }: MarketPanelProp
                 )}
                 {comp.lastSeen && (
                   <p className="text-xs text-[#9ca3af]">
-                    Última aparición:{' '}
-                    {new Date(comp.lastSeen).toLocaleDateString('es-UY', {
-                      timeZone: 'America/Montevideo',
-                    })}
+                    Última aparición: {formatWallDate(new Date(comp.lastSeen))}
                   </p>
                 )}
               </div>

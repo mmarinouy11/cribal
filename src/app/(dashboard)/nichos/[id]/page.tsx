@@ -14,6 +14,7 @@ import {
 } from '@/components/niche/niche-badges'
 import { computeNicheScore } from '@/lib/niche-score'
 import { formatDateDMY, formatRelativeTime } from '@/lib/format'
+import { formatWallDate } from '@/lib/dates'
 import { toDisplayCase } from '@/lib/text/display-case'
 
 /** Minimal markdown: **bold** inline + line breaks. */
@@ -109,7 +110,7 @@ export default async function NicheDetailPage({ params }: { params: { id: string
                     <div className="flex-1 pb-2">
                       <div className="flex flex-wrap items-center gap-2">
                         <span className="text-sm font-medium text-[#0c1e3c]">
-                          {formatDateDMY(failure.publicationDate)}
+                          {formatWallDate(failure.publicationDate)}
                         </span>
                         <FailureTypeTag type={failure.failureType} count={1} />
                       </div>

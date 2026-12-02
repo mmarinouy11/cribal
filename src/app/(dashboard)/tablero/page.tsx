@@ -29,7 +29,13 @@ import {
 import { closedRowStyle, CLOSED_TEXT } from '@/lib/opportunities/row-style'
 import { onboardingBannerState } from '@/lib/onboarding'
 import { computeNicheScore } from '@/lib/niche-score'
-import { montevideoToday, addCivilDays, isClosingInPast, formatClosingDateTime } from '@/lib/dates'
+import {
+  montevideoToday,
+  addCivilDays,
+  isClosingInPast,
+  formatClosingDateTime,
+  formatWallDate,
+} from '@/lib/dates'
 import { cn } from '@/lib/cn'
 import { formatDateDMY, formatSpanishDate, formatRelativeTime, formatDateTime, truncate } from '@/lib/format'
 import { opportunityPedido } from '@/lib/opportunities/opportunity-labels'
@@ -505,7 +511,11 @@ export default async function DashboardPage() {
                   <ClickableRow key={opp.id} href={`/oportunidades/${opp.id}`} className={rowStyle.row}>
                     <Td
                       className="whitespace-nowrap"
-                      title={`Publicada el ${formatDateDMY(opp.publicationDate ?? opp.createdAt)}`}
+                      title={`Publicada el ${
+                        opp.publicationDate
+                          ? formatWallDate(opp.publicationDate)
+                          : formatDateDMY(opp.createdAt)
+                      }`}
                     >
                       {cierra.kind === 'none' ? (
                         <span className="text-xs text-[#94a3b8]">Sin fecha</span>

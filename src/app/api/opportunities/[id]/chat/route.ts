@@ -5,7 +5,6 @@ import { auth } from '@/lib/auth'
 import { prisma } from '@/lib/db/prisma'
 import { logAiError } from '@/lib/ai/errors'
 import { extractPliegoText } from '@/lib/pliego/extractor'
-import { formatDateDMY } from '@/lib/format'
 import { formatClosingDateTime, formatWallDate } from '@/lib/dates'
 import type { TenderItem } from '@/lib/scraper/arce-parser'
 
@@ -77,7 +76,7 @@ Título: ${opportunity.title}
 Organismo: ${opportunity.organismo ?? 'No especificado'}
 Tipo: ${opportunity.tenderType ?? 'No especificado'}
 Descripción: ${opportunity.description ?? 'No disponible'}
-Fecha de publicación: ${formatDateDMY(opportunity.publicationDate)}
+Fecha de publicación: ${formatWallDate(opportunity.publicationDate)}
 Fecha de cierre: ${formatClosingDateTime(opportunity.closingDate)}
 Acto de apertura: ${formatClosingDateTime(opportunity.openingDate)}
 Prórrogas hasta: ${formatWallDate(opportunity.prorrogasDate)}

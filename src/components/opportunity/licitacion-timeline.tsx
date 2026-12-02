@@ -1,6 +1,5 @@
 import { getBusinessDaysUntilClosing } from '@/lib/urgency-utils'
 import { isClosingInPast, formatClosingDateTime, formatWallDate } from '@/lib/dates'
-import { formatDateDMY } from '@/lib/format'
 import { cn } from '@/lib/cn'
 
 interface LicitacionTimelineProps {
@@ -11,14 +10,14 @@ interface LicitacionTimelineProps {
   openingDate: Date | null
 }
 
+// Every milestone here is an ARCE date stored as Montevideo wall time (UTC fields =
+// wall numbers), so they all format with formatWallDate / formatClosingDateTime.
 interface RawMilestone {
   key: string
   label: string
   date: Date | null
   withTime: boolean
   isClosing: boolean
-  /** True for ARCE wall-time dates (UTC fields = wall numbers); false for real instants. */
-  wall: boolean
 }
 
 type Milestone = RawMilestone & { date: Date }
@@ -37,11 +36,11 @@ export function LicitacionTimeline(props: LicitacionTimelineProps) {
 
   const closingTime = props.closingDate?.getTime() ?? null
   const raw: RawMilestone[] = [
-    { key: 'pub', label: 'Publicación', date: props.publicationDate, withTime: false, isClosing: false, wall: false },
-    { key: 'aclar', label: 'Aclaraciones hasta', date: props.clarificationsDate, withTime: false, isClosing: false, wall: true },
-    { key: 'prorr', label: 'Prórrogas hasta', date: props.prorrogasDate, withTime: false, isClosing: false, wall: true },
-    { key: 'cierre', label: 'Cierre de ofertas', date: props.closingDate, withTime: true, isClosing: true, wall: true },
-    { key: 'apertura', label: 'Apertura', date: props.openingDate, withTime: false, isClosing: false, wall: true },
+    { key: 'pub', label: 'Publicación', date: props.publicationDate, withTime: false, isClosing: false },
+    { key: 'aclar', label: 'Aclaraciones hasta', date: props.clarificationsDate, withTime: false, isClosing: false },
+    { key: 'prorr', label: 'Prórrogas hasta', date: props.prorrogasDate, withTime: false, isClosing: false },
+    { key: 'cierre', label: 'Cierre de ofertas', date: props.closingDate, withTime: true, isClosing: true },
+    { key: 'apertura', label: 'Apertura', date: props.openingDate, withTime: false, isClosing: false },
   ]
   const milestones = raw.filter((m): m is Milestone => m.date !== null)
 
@@ -64,11 +63,7 @@ export function LicitacionTimeline(props: LicitacionTimelineProps) {
         const isLast = index === milestones.length - 1
 
         const accent = isUrgentClosing ? '#dc2626' : isPast ? '#94a3b8' : '#06b6d4'
-        const dateText = m.withTime
-          ? `${formatClosingDateTime(m.date)}hs`
-          : m.wall
-            ? formatWallDate(m.date)
-            : formatDateDMY(m.date)
+        const dateText = m.withTime ? `${formatClosingDateTime(m.date)}hs` : formatWallDate(m.date)
 
         return (
           <li key={m.key} className="flex gap-3">

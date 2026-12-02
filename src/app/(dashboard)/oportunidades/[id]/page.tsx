@@ -19,14 +19,14 @@ import { MarketPanel, type MarketAnalysisView } from '@/components/opportunity/m
 import { PliegoChat } from '@/components/opportunity/pliego-chat'
 import { scoreColorClass } from '@/components/ui/score-badge'
 import { getBusinessDaysUntilClosing, urgencyLevel, URGENCY_META } from '@/lib/urgency-utils'
-import { isClosingInPast, formatClosingDateTime } from '@/lib/dates'
+import { isClosingInPast, formatClosingDateTime, formatWallDate } from '@/lib/dates'
 import {
   fichaOpenState,
   receptionSuffix,
   fichaClosedBannerText,
   shouldDemotePrimaryCta,
 } from '@/lib/opportunities/ficha-closing'
-import { formatDateDMY, formatDateTime } from '@/lib/format'
+import { formatDateTime } from '@/lib/format'
 import { opportunityObjeto, opportunitySubtitle } from '@/lib/opportunities/opportunity-labels'
 import { closingCellLabel, CLOSING_TONE_CLASS } from '@/lib/opportunities/closing-cell'
 import { cn } from '@/lib/cn'
@@ -254,7 +254,7 @@ export default async function OpportunityDetailPage({
                 <div className="grid grid-cols-2 gap-4 border-t border-[#e0f2fe] pt-4">
                   <MetaItem
                     label="Fecha de publicación"
-                    value={formatDateDMY(opportunity.publicationDate)}
+                    value={formatWallDate(opportunity.publicationDate)}
                   />
                   <MetaItem label="Fuente" value={opportunity.sourceType} />
                 </div>
