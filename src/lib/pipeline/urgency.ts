@@ -5,7 +5,13 @@ import { OPEN_STATUSES } from '@/lib/opportunities/active'
 import { getBusinessDaysUntilClosing } from '@/lib/urgency-utils'
 
 // Re-export the client-safe helpers so server callers can keep importing them here.
-export { getBusinessDaysUntilClosing, getUrgencyLevel, type UrgencyLevel } from '@/lib/urgency-utils'
+export {
+  getBusinessDaysUntilClosing,
+  urgencyLevel,
+  URGENCY_META,
+  URGENCY_LEGEND,
+  type UrgencyKey,
+} from '@/lib/urgency-utils'
 
 /**
  * Opportunities that are still open (NUEVA/REVISANDO/RELEVANTE) and close within

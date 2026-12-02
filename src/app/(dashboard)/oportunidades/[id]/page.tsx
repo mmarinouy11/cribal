@@ -18,11 +18,10 @@ import { EnrichButton } from '@/components/opportunity/enrich-button'
 import { MarketPanel, type MarketAnalysisView } from '@/components/opportunity/market-panel'
 import { PliegoChat } from '@/components/opportunity/pliego-chat'
 import { scoreColorClass } from '@/components/ui/score-badge'
-import { getBusinessDaysUntilClosing, getUrgencyLevel } from '@/lib/urgency-utils'
+import { getBusinessDaysUntilClosing, urgencyLevel, URGENCY_META } from '@/lib/urgency-utils'
 import { isClosingInPast, formatClosingDateTime } from '@/lib/dates'
 import {
   fichaOpenState,
-  showUrgency,
   receptionSuffix,
   fichaClosedBannerText,
   shouldDemotePrimaryCta,
@@ -53,18 +52,6 @@ function MetaItem({ label, value }: { label: string; value: string }) {
       <div className="mt-0.5 text-sm text-[#0c1e3c]">{value}</div>
     </div>
   )
-}
-
-const URGENCY_BADGE: Record<
-  ReturnType<typeof getUrgencyLevel>,
-  { label: string; className: string }
-> = {
-  // A CSS dot (bg-current) replaces the emoji, inheriting each level's text colour
-  // (crítico red and urgente orange match the timeline legend).
-  critical: { label: 'CRÍTICO', className: 'bg-red-100 text-red-700' },
-  urgent: { label: 'URGENTE', className: 'bg-amber-100 text-amber-700' },
-  soon: { label: 'PRÓXIMO', className: 'bg-yellow-100 text-yellow-700' },
-  normal: { label: 'Normal', className: 'bg-[#d1fae5] text-[#065f46]' },
 }
 
 function tenderItemsFromJson(value: Prisma.JsonValue | null): TenderItem[] {
@@ -188,10 +175,8 @@ export default async function OpportunityDetailPage({
   // Open/closed badge and urgency derive from the closing date (not the stored
   // stage-gate reason, which stays "open signal" after the tender closes).
   const openState = fichaOpenState(opportunity.stageGatePassed, opportunity.closingDate)
-  const urgencyBadge =
-    businessDays !== null && showUrgency(opportunity.closingDate)
-      ? URGENCY_BADGE[getUrgencyLevel(businessDays)]
-      : null
+  // Single app-wide urgency scale; null when there is no date or it already closed.
+  const urgency = urgencyLevel(opportunity.closingDate, now)
   const receptionDaysSuffix = receptionSuffix(opportunity.closingDate, businessDays)
   const closedBanner = fichaClosedBannerText(
     openState,
@@ -336,14 +321,18 @@ export default async function OpportunityDetailPage({
                   <CardBody>
                     <div className="mb-3 flex items-center justify-between">
                       <h3 className="font-semibold text-[#0c1e3c]">Fechas clave</h3>
-                      {urgencyBadge && (
-                        <Badge className={urgencyBadge.className}>
+                      {urgency && (
+                        <span
+                          className="inline-flex items-center gap-1.5 rounded-full bg-[#f1f5f9] px-2.5 py-0.5 text-xs font-medium"
+                          style={{ color: URGENCY_META[urgency].color }}
+                        >
                           <span
-                            className="mr-1 inline-block h-1.5 w-1.5 rounded-full bg-current align-middle"
+                            className="inline-block h-1.5 w-1.5 rounded-full"
+                            style={{ backgroundColor: URGENCY_META[urgency].color }}
                             aria-hidden
                           />
-                          {urgencyBadge.label}
-                        </Badge>
+                          {URGENCY_META[urgency].label}
+                        </span>
                       )}
                     </div>
                     <DateRow

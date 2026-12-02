@@ -1,6 +1,10 @@
-import { montevideoToday, wallCivilDay, addCivilDays, isCivilWeekend } from '@/lib/dates'
-
-export type UrgencyLevel = 'critical' | 'urgent' | 'soon' | 'normal'
+import {
+  montevideoToday,
+  wallCivilDay,
+  addCivilDays,
+  isCivilWeekend,
+  isClosingInPast,
+} from '@/lib/dates'
 
 /**
  * Count business days (Mon–Fri) from tomorrow through the closing date, inclusive,
@@ -21,9 +25,54 @@ export function getBusinessDaysUntilClosing(closingDate: Date, now: Date = new D
   return count
 }
 
-export function getUrgencyLevel(businessDays: number): UrgencyLevel {
-  if (businessDays <= 1) return 'critical'
-  if (businessDays <= 3) return 'urgent'
-  if (businessDays <= 5) return 'soon'
-  return 'normal'
+// The single app-wide urgency scale (3 levels), shared by the ficha badge, the
+// timeline dots + legend, "Atención requerida" and the lists' "Cierra" tone.
+export type UrgencyKey = 'CRITICO' | 'URGENTE' | 'NORMAL'
+
+export interface UrgencyMeta {
+  /** Short label ("Crítico"). */
+  label: string
+  /** Hex colour for dots / inline styles. */
+  color: string
+  /** Tailwind text-colour class (same hex). */
+  textClass: string
+  /** Legend text with the business-day range. */
+  legend: string
+}
+
+export const URGENCY_META: Record<UrgencyKey, UrgencyMeta> = {
+  CRITICO: {
+    label: 'Crítico',
+    color: '#ef4444',
+    textClass: 'text-[#ef4444]',
+    legend: 'Crítico (≤1 día hábil)',
+  },
+  URGENTE: {
+    label: 'Urgente',
+    color: '#f59e0b',
+    textClass: 'text-[#f59e0b]',
+    legend: 'Urgente (2–3 días hábiles)',
+  },
+  NORMAL: {
+    label: 'Normal',
+    color: '#06b6d4',
+    textClass: 'text-[#06b6d4]',
+    legend: 'Normal (>3 días hábiles)',
+  },
+}
+
+/** Order for the legend. */
+export const URGENCY_LEGEND: UrgencyKey[] = ['CRITICO', 'URGENTE', 'NORMAL']
+
+/**
+ * Urgency of a closing date: Crítico ≤1 business day, Urgente 2–3, Normal >3.
+ * Returns null when there is no closing date or it is already past (nothing urgent
+ * to show). Built on the Montevideo-day business-day count.
+ */
+export function urgencyLevel(closingDate: Date | null, now: Date = new Date()): UrgencyKey | null {
+  if (closingDate === null || isClosingInPast(closingDate, now)) return null
+  const businessDays = getBusinessDaysUntilClosing(closingDate, now)
+  if (businessDays <= 1) return 'CRITICO'
+  if (businessDays <= 3) return 'URGENTE'
+  return 'NORMAL'
 }

@@ -3,7 +3,7 @@
 import { useState } from 'react'
 import Link from 'next/link'
 import { cn } from '@/lib/cn'
-import { TIMELINE_TONE_COLOR, TIMELINE_LEGEND } from '@/lib/dashboard/timeline'
+import { URGENCY_META, URGENCY_LEGEND } from '@/lib/urgency-utils'
 import type { TimelineDay, TimelineDot } from '@/lib/dashboard/build-timeline'
 
 const MAX_DOTS = 4
@@ -26,7 +26,7 @@ function Dot({ dot }: { dot: TimelineDot }) {
         href={`/oportunidades/${dot.id}?tab=detalle`}
         aria-label={`${dot.pedido} — cierra ${dot.closingLabel}`}
         className="block h-3 w-3 rounded-full outline-none ring-offset-1 transition-transform hover:scale-125 focus-visible:ring-2 focus-visible:ring-[#0c1e3c]"
-        style={{ backgroundColor: TIMELINE_TONE_COLOR[dot.tone] }}
+        style={{ backgroundColor: URGENCY_META[dot.tone].color }}
       />
       <div className="pointer-events-none absolute bottom-full left-1/2 z-20 mb-2 hidden w-56 -translate-x-1/2 rounded-lg border border-[#e0f2fe] bg-white p-3 text-xs shadow-lg group-hover:block group-focus-within:block">
         <DotCard dot={dot} />
@@ -58,7 +58,7 @@ function OverflowDots({ dots }: { dots: TimelineDot[] }) {
             >
               <span
                 className="mt-1 h-2 w-2 shrink-0 rounded-full"
-                style={{ backgroundColor: TIMELINE_TONE_COLOR[dot.tone] }}
+                style={{ backgroundColor: URGENCY_META[dot.tone].color }}
                 aria-hidden
               />
               <DotCard dot={dot} />
@@ -80,13 +80,13 @@ export function ClosingTimeline({ days }: { days: TimelineDay[] }) {
           Línea de tiempo de cierres
         </h2>
         <div className="flex flex-wrap gap-3">
-          {TIMELINE_LEGEND.map((item) => (
-            <span key={item.tone} className="flex items-center gap-1 text-[11px] text-[#94a3b8]">
+          {URGENCY_LEGEND.map((key) => (
+            <span key={key} className="flex items-center gap-1 text-[11px] text-[#94a3b8]">
               <span
                 className="inline-block h-2.5 w-2.5 rounded-full"
-                style={{ backgroundColor: TIMELINE_TONE_COLOR[item.tone] }}
+                style={{ backgroundColor: URGENCY_META[key].color }}
               />
-              {item.label}
+              {URGENCY_META[key].legend}
             </span>
           ))}
         </div>

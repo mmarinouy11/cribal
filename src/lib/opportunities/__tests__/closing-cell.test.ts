@@ -23,7 +23,7 @@ test('future closing → formatted primary + secondary + tone', () => {
   if (cell.kind !== 'future') return
   assert.equal(cell.primary, 'Vie 04/12 12:00')
   assert.ok(cell.secondary.length > 0)
-  assert.ok(['critical', 'urgent', 'soon', 'normal'].includes(cell.tone))
+  assert.ok(['CRITICO', 'URGENTE', 'NORMAL'].includes(cell.tone))
 })
 
 test('formatters read the Montevideo wall-time (UTC fields)', () => {
