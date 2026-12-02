@@ -76,8 +76,31 @@ const contactSchema = z.object({
   ...utm,
 })
 
-export type NewsletterInput = z.input<typeof newsletterSchema>
-export type ContactInput = z.input<typeof contactSchema>
+// External input types: consent is a plain boolean (zod enforces it must be true
+// at runtime, with a Spanish message). Using z.input here would force the literal
+// `true` on callers, which the form checkboxes can't satisfy at the type level.
+export interface LeadUtmInput {
+  utmSource?: string
+  utmMedium?: string
+  utmCampaign?: string
+  referrer?: string
+  website?: string
+}
+
+export interface NewsletterInput extends LeadUtmInput {
+  email: string
+  rubro?: string
+  consent: boolean
+}
+
+export interface ContactInput extends LeadUtmInput {
+  name: string
+  organization?: string
+  email: string
+  message?: string
+  interestPlan?: string
+  consent: boolean
+}
 
 function firstError(error: z.ZodError): string {
   return error.issues[0]?.message ?? 'Revisá los datos e intentá de nuevo.'
