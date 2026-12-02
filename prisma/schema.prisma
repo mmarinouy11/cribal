@@ -585,3 +585,31 @@ model GlobalIngestionRun {
 
   @@map("global_ingestion_runs")
 }
+
+// Marketing landing leads: newsletter sign-ups and contact requests. Lives apart
+// from the authenticated app (no company/user relation). Upserted on (kind, email).
+enum LeadKind {
+  NICHOS_NEWSLETTER
+  CONTACT
+}
+
+model LandingLead {
+  id           String   @id @default(uuid())
+  kind         LeadKind
+  email        String
+  name         String?
+  organization String?
+  rubro        String?
+  message      String?
+  interestPlan String?
+  consent      Boolean  @default(false)
+  utmSource    String?
+  utmMedium    String?
+  utmCampaign  String?
+  referrer     String?
+  createdAt    DateTime @default(now())
+  updatedAt    DateTime @updatedAt
+
+  @@unique([kind, email])
+  @@map("landing_leads")
+}
