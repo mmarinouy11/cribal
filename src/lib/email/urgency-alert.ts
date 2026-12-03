@@ -3,7 +3,8 @@ import type { CompanyConfig, Opportunity } from '@prisma/client'
 import { prisma } from '@/lib/db/prisma'
 import { getBusinessDaysUntilClosing } from '@/lib/pipeline/urgency'
 import { montevideoToday, formatClosingDateTime } from '@/lib/dates'
-import { APP_URL, emailShell, escapeHtml, renderFooter, renderHeader, shortDate } from './branding'
+import { emailShell, escapeHtml, renderFooter, renderHeader, shortDate } from './branding'
+import { getSiteUrl } from '@/lib/site-url'
 
 let cachedResend: Resend | null = null
 
@@ -25,7 +26,7 @@ export function buildUrgencyHtml(
   companyName: string,
   businessDays: number
 ): string {
-  const link = `${APP_URL}/oportunidades/${opportunity.id}?tab=detalle`
+  const link = `${getSiteUrl()}/oportunidades/${opportunity.id}?tab=detalle`
   const organismo = escapeHtml(opportunity.organismo ?? '—')
   const closing = escapeHtml(formatClosingDateTime(opportunity.closingDate as Date))
 

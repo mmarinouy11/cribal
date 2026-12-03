@@ -16,8 +16,8 @@ const REMINDER_STATUSES: OpportunityStatus[] = [
   OpportunityStatus.PENDIENTE_RESPUESTA,
 ]
 import { formatRelativeTime } from '../format'
+import { getSiteUrl } from '@/lib/site-url'
 import {
-  APP_URL,
   emailShell,
   escapeHtml,
   longDate,
@@ -184,7 +184,7 @@ function renderUrgentItem(opp: Opportunity): string {
   const businessDays = opp.closingDate ? getBusinessDaysUntilClosing(opp.closingDate) : 0
   const closing = opp.closingDate ? escapeHtml(formatClosingDateTime(opp.closingDate)) : ''
   const organismo = opp.organismo ? escapeHtml(opp.organismo) : '—'
-  const link = `${APP_URL}/oportunidades/${opp.id}?tab=detalle`
+  const link = `${getSiteUrl()}/oportunidades/${opp.id}?tab=detalle`
   return `
       <a href="${link}" target="_blank" style="font-size:15px;font-weight:700;color:#0c1e3c;text-decoration:none;">${escapeHtml(opp.title)}</a>
       <div style="font-size:13px;font-weight:700;color:#dc2626;margin-top:4px;">CIERRA EN ${businessDays} DÍA${businessDays === 1 ? '' : 'S'} HÁBIL${businessDays === 1 ? '' : 'ES'}</div>
@@ -271,7 +271,7 @@ function renderOtherSection(others: NormalizedTender[]): string {
   const rest = others.length - shown.length
   const more =
     rest > 0
-      ? `<div style="padding-top:12px;"><a href="${APP_URL}/oportunidades" target="_blank" style="font-size:13px;font-weight:600;color:#06b6d4;text-decoration:none;">y ${rest} llamado${rest === 1 ? '' : 's'} más — ver todos en Cribal →</a></div>`
+      ? `<div style="padding-top:12px;"><a href="${getSiteUrl()}/oportunidades" target="_blank" style="font-size:13px;font-weight:600;color:#06b6d4;text-decoration:none;">y ${rest} llamado${rest === 1 ? '' : 's'} más — ver todos en Cribal →</a></div>`
       : ''
   return `${heading}${shown.map(renderOtherItem).join('')}${more}`
 }
@@ -281,7 +281,7 @@ function nicheCategoryLabel(category: NicheCategory): string {
 }
 
 function renderNicheItem(niche: NicheDigestItem): string {
-  const link = `${APP_URL}/nichos/${niche.id}`
+  const link = `${getSiteUrl()}/nichos/${niche.id}`
   const category = escapeHtml(nicheCategoryLabel(niche.category))
   const relative = escapeHtml(formatRelativeTime(niche.lastFailureAt))
   return `

@@ -1,14 +1,46 @@
 import NextAuth from 'next-auth'
 import { NextResponse } from 'next/server'
 import { authConfig } from '@/lib/auth.config'
+import { getCanonicalHost } from '@/lib/site-url'
 
 // Edge-safe auth instance: uses only authConfig (no Prisma/bcrypt), so the
 // middleware can run in the Edge Runtime.
 const { auth } = NextAuth(authConfig)
 
+// Legacy Railway hosts that must 301 to the canonical domain. Keeping the old
+// hosts reachable (instead of only the canonical one) means any stale link —
+// a past email, a bookmark, an indexed page — lands on cribal.uy.
+function isLegacyHost(host: string): boolean {
+  return host.endsWith('.up.railway.app')
+}
+
 export default auth((req) => {
   const isLoggedIn = !!req.auth
   const { pathname } = req.nextUrl
+
+  // Canonical-host redirect: send any request on a legacy Railway host to the
+  // same path on the canonical host (from NEXT_PUBLIC_SITE_URL) with a 301.
+  // Skip NextAuth callbacks (an in-flight OAuth/callback must not change host
+  // mid-flow) and health checks, so uptime pingers and auth keep working.
+  const canonicalHost = getCanonicalHost()
+  const requestHost = req.headers.get('host') ?? req.nextUrl.host
+  const skipCanonical =
+    pathname.startsWith('/api/auth') ||
+    pathname.startsWith('/api/health') ||
+    pathname === '/healthz'
+  if (
+    canonicalHost &&
+    requestHost &&
+    isLegacyHost(requestHost) &&
+    requestHost !== canonicalHost &&
+    !skipCanonical
+  ) {
+    const target = req.nextUrl.clone()
+    target.host = canonicalHost
+    target.port = ''
+    target.protocol = 'https:'
+    return NextResponse.redirect(target, 301)
+  }
   const isAuthRoute =
     // Public landing + marketing pages (free, no session).
     pathname === '/' ||

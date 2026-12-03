@@ -1,6 +1,5 @@
 import { Resend } from 'resend'
-
-const APP_URL = 'https://cribal-production.up.railway.app'
+import { getSiteUrl } from '@/lib/site-url'
 
 let cachedResend: Resend | null = null
 
@@ -49,7 +48,7 @@ export async function sendPasswordResetEmail(data: PasswordResetEmailData): Prom
       <p style="margin:0 0 16px 0;font-size:14px;color:#334155;">
         Ingresá con esta contraseña y cambiala cuanto antes.
       </p>
-      <a href="${APP_URL}/login" style="display:inline-block;font-size:14px;font-weight:600;color:#ffffff;background:#0c1e3c;padding:10px 18px;border-radius:6px;text-decoration:none;">Iniciar sesión</a>
+      <a href="${getSiteUrl()}/login" style="display:inline-block;font-size:14px;font-weight:600;color:#ffffff;background:#0c1e3c;padding:10px 18px;border-radius:6px;text-decoration:none;">Iniciar sesión</a>
     </div>
     <div style="background:#e2e8f0;padding:16px 24px;border-radius:0 0 8px 8px;text-align:center;">
       <p style="margin:0;font-size:12px;color:#64748b;">Cribal · Inteligencia de oportunidades</p>
