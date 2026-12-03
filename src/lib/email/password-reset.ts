@@ -66,3 +66,54 @@ export async function sendPasswordResetEmail(data: PasswordResetEmailData): Prom
 
   console.log(`[CRIBAL][EMAIL] Email de reseteo de contraseña enviado a ${data.to}`)
 }
+
+interface PasswordResetLinkData {
+  to: string
+  userName: string
+  /** The absolute, single-use reset URL (built with getSiteUrl()). */
+  resetUrl: string
+}
+
+/**
+ * Self-service reset: email a single-use, time-limited link the user clicks to
+ * choose a new password. Distinct from the admin flow above (which emails a
+ * temporary password).
+ */
+export async function sendPasswordResetLinkEmail(data: PasswordResetLinkData): Promise<void> {
+  const html = `<!DOCTYPE html>
+<html lang="es">
+<head><meta charset="utf-8" /></head>
+<body style="margin:0;padding:0;background:#f1f5f9;font-family:Arial,Helvetica,sans-serif;">
+  <div style="max-width:600px;margin:0 auto;padding:24px;">
+    <div style="background:#0c1e3c;color:#ffffff;padding:24px;border-radius:8px 8px 0 0;">
+      <h1 style="margin:0;font-size:22px;">Cribal</h1>
+    </div>
+    <div style="background:#ffffff;padding:24px;">
+      <h2 style="margin:0 0 12px 0;font-size:18px;color:#0f172a;">Restablecé tu contraseña</h2>
+      <p style="margin:0 0 12px 0;font-size:14px;color:#334155;">Hola ${escapeHtml(data.userName)},</p>
+      <p style="margin:0 0 16px 0;font-size:14px;color:#334155;">
+        Recibimos un pedido para restablecer la contraseña de tu cuenta. Hacé clic en el botón
+        para elegir una nueva. El enlace vence en 1 hora y se puede usar una sola vez.
+      </p>
+      <a href="${escapeHtml(data.resetUrl)}" style="display:inline-block;font-size:14px;font-weight:600;color:#ffffff;background:#0c1e3c;padding:10px 18px;border-radius:6px;text-decoration:none;">Restablecer contraseña</a>
+      <p style="margin:16px 0 0 0;font-size:13px;color:#64748b;">
+        Si no pediste esto, podés ignorar este email: tu contraseña no cambia.
+      </p>
+    </div>
+    <div style="background:#e2e8f0;padding:16px 24px;border-radius:0 0 8px 8px;text-align:center;">
+      <p style="margin:0;font-size:12px;color:#64748b;">Cribal · Inteligencia de oportunidades</p>
+    </div>
+  </div>
+</body>
+</html>`
+
+  await getResend().emails.send({
+    from: getEmailFrom(),
+    to: data.to,
+    subject: 'Cribal — Restablecé tu contraseña',
+    html,
+    replyTo: getEmailReplyTo(),
+  })
+
+  console.log(`[CRIBAL][EMAIL] Enlace de reseteo enviado a ${data.to}`)
+}

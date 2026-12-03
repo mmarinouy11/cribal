@@ -1,12 +1,16 @@
 'use client'
 
-import { useState, type FormEvent } from 'react'
-import { useRouter } from 'next/navigation'
+import { Suspense, useState, type FormEvent } from 'react'
+import Link from 'next/link'
+import { useRouter, useSearchParams } from 'next/navigation'
 import { signIn } from 'next-auth/react'
 import { LogoMark } from '@/components/ui/logo'
 
-export default function LoginPage() {
+function LoginForm() {
   const router = useRouter()
+  const searchParams = useSearchParams()
+  // Set after a successful self-service password reset.
+  const justReset = searchParams.get('reset') === '1'
   const [email, setEmail] = useState('')
   const [password, setPassword] = useState('')
   const [error, setError] = useState<string | null>(null)
@@ -50,6 +54,12 @@ export default function LoginPage() {
           <p className="mt-2 text-sm text-[#64748b]">Inteligencia de oportunidades</p>
         </div>
 
+        {justReset && (
+          <p className="mb-4 rounded-lg bg-[#ecfeff] px-3 py-2 text-sm text-[#0c1e3c]">
+            Tu contraseña se actualizó. Ingresá con la nueva.
+          </p>
+        )}
+
         <form onSubmit={handleSubmit} className="space-y-4">
           <div>
             <label htmlFor="email" className="mb-1 block text-sm font-medium text-[#0c1e3c]">
@@ -82,6 +92,11 @@ export default function LoginPage() {
               onChange={(e) => setPassword(e.target.value)}
               className="w-full rounded-lg border border-[#e0f2fe] px-3 py-2 text-sm text-[#0c1e3c] outline-none focus:border-[#06b6d4] focus:ring-1 focus:ring-[#06b6d4]"
             />
+            <div className="mt-1.5 text-right">
+              <Link href="/recuperar" className="text-xs text-[#64748b] hover:text-[#06b6d4]">
+                ¿Olvidaste tu contraseña?
+              </Link>
+            </div>
           </div>
 
           {error && (
@@ -98,5 +113,13 @@ export default function LoginPage() {
         </form>
       </div>
     </div>
+  )
+}
+
+export default function LoginPage() {
+  return (
+    <Suspense>
+      <LoginForm />
+    </Suspense>
   )
 }
