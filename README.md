@@ -191,17 +191,24 @@ Variables de entorno a configurar en el dashboard de Railway:
 ```
 ANTHROPIC_API_KEY=...
 RESEND_API_KEY=...
-EMAIL_FROM=...
+EMAIL_FROM=Cribal <notificaciones@cribal.uy>   # remitente de todos los emails (dominio verificado en Resend)
+EMAIL_REPLY_TO=                      # opcional: Reply-To (ej. soporte@cribal.uy); vacío = ninguno
 NEXTAUTH_SECRET=...   # generar con `openssl rand -base64 32`
-NEXTAUTH_URL=https://cribal-production.up.railway.app
+NEXTAUTH_URL=https://cribal.uy       # DEBE ser igual a NEXT_PUBLIC_SITE_URL (mismo origen)
 CRON_SECRET=...       # generar con `openssl rand -base64 32`
 
 # Landing (marketing) — opcionales
 LEADS_NOTIFY_EMAIL=...               # recibe un aviso por cada lead del landing
 LANDING_OCDS_LIVE=false              # true = copy OCDS/tiempo real; default: "días hábiles"
 NEXT_PUBLIC_PLAUSIBLE_DOMAIN=...     # dominio para analítica Plausible (sin cookies); vacío = desactivado
-NEXT_PUBLIC_SITE_URL=https://cribal-production.up.railway.app  # origen público (canonical, sitemap, robots, JSON-LD)
+NEXT_PUBLIC_SITE_URL=https://cribal.uy  # origen público (canonical, sitemap, robots, JSON-LD, links de emails)
 ```
+
+> **Host canónico.** `NEXT_PUBLIC_SITE_URL` es el único origen público: todos los
+> links absolutos (emails, sitemap, robots, JSON-LD) se arman con `getSiteUrl()`.
+> `NEXTAUTH_URL` debe ser idéntico (mismo esquema + host). El middleware
+> redirige con 301 cualquier request que llegue al host viejo de Railway
+> (`*.up.railway.app`) al mismo path en el host canónico.
 
 > El cliente de Prisma se genera automáticamente en `postinstall`. Recordá correr
 > `npx prisma migrate deploy` contra la base de producción para aplicar las

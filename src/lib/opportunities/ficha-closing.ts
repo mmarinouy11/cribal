@@ -1,4 +1,5 @@
 import { isOpportunityClosed } from './active'
+import { isClosingToday } from '@/lib/urgency-utils'
 
 // Pure helpers for how the opportunity detail ("ficha") shows the open/closed state
 // and the key dates, so the badge and urgency are derived from the closing date
@@ -57,8 +58,9 @@ export function shouldDemotePrimaryCta(openState: FichaOpenState): boolean {
 
 /**
  * Suffix for the "Recepción de ofertas" row: "Cerrado" once the closing passed,
- * otherwise the business-days countdown (empty when unknown). The date itself is
- * rendered separately and always kept.
+ * "Cierra hoy" when it closes today (never "0 día(s) hábil(es)"), otherwise the
+ * business-days countdown (empty when unknown). The date itself is rendered
+ * separately and always kept.
  */
 export function receptionSuffix(
   closingDate: Date | null,
@@ -67,5 +69,9 @@ export function receptionSuffix(
 ): string {
   if (closingDate === null) return ''
   if (isOpportunityClosed(closingDate, now)) return 'Cerrado'
-  return businessDays !== null ? `${businessDays} día(s) hábil(es)` : ''
+  if (isClosingToday(closingDate, now)) return 'Cierra hoy'
+  if (businessDays === null) return ''
+  // 0 business days but not today → a non-business day (weekend) closing soon.
+  if (businessDays === 0) return 'Cierra pronto'
+  return `${businessDays} día(s) hábil(es)`
 }

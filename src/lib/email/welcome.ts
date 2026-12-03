@@ -1,5 +1,7 @@
 import { Resend } from 'resend'
-import { APP_URL, emailShell, escapeHtml, renderFooter, renderHeader } from './branding'
+import { emailShell, escapeHtml, renderFooter, renderHeader } from './branding'
+import { getSiteUrl } from '@/lib/site-url'
+import { getEmailFrom, getEmailReplyTo } from './sender'
 import { RUN_TIME_LABEL } from '@/lib/schedule'
 
 let cachedResend: Resend | null = null
@@ -35,7 +37,7 @@ export function buildWelcomeHtml(userName: string, companyName: string): string 
         <li style="margin-bottom:6px;">Podés correr el pipeline manualmente desde el dashboard.</li>
       </ol>
 
-      <a href="${APP_URL}/tablero" target="_blank" style="display:inline-block;font-size:14px;font-weight:600;color:#ffffff;background:#0c1e3c;padding:10px 18px;border-radius:6px;text-decoration:none;">Ir al tablero</a>
+      <a href="${getSiteUrl()}/tablero" target="_blank" style="display:inline-block;font-size:14px;font-weight:600;color:#ffffff;background:#0c1e3c;padding:10px 18px;border-radius:6px;text-decoration:none;">Ir al tablero</a>
 
       <p style="margin:20px 0 0 0;font-size:13px;color:#64748b;">
         Tip: completá tu perfil de empresa para obtener propuestas más personalizadas.
@@ -51,13 +53,12 @@ export function buildWelcomeHtml(userName: string, companyName: string): string 
 }
 
 export async function sendWelcomeEmail(data: WelcomeEmailData): Promise<void> {
-  const from = process.env.EMAIL_FROM ?? 'onboarding@resend.dev'
-
   await getResend().emails.send({
-    from,
+    from: getEmailFrom(),
     to: data.to,
     subject: `Cribal · ${data.companyName} — Cuenta creada`,
     html: buildWelcomeHtml(data.userName, data.companyName),
+    replyTo: getEmailReplyTo(),
   })
 
   console.log(`[CRIBAL][EMAIL] Email de bienvenida enviado a ${data.to}`)

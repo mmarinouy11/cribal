@@ -1,6 +1,7 @@
 import { Resend } from 'resend'
 import { Prisma } from '@prisma/client'
 import { prisma } from '../db/prisma'
+import { getEmailFrom, getEmailReplyTo } from './sender'
 
 let cachedResend: Resend | null = null
 
@@ -57,7 +58,6 @@ async function sendAdminAlertOncePerDay(alert: AdminAlert): Promise<void> {
     return
   }
 
-  const from = process.env.EMAIL_FROM ?? 'onboarding@resend.dev'
   const html = `
     <h2>${alert.title}</h2>
     <ul>
@@ -67,7 +67,13 @@ async function sendAdminAlertOncePerDay(alert: AdminAlert): Promise<void> {
     </ul>
     <p>Este aviso se envía como máximo una vez por día.</p>`
 
-  await getResend().emails.send({ from, to, subject: alert.subject, html })
+  await getResend().emails.send({
+    from: getEmailFrom(),
+    to,
+    subject: alert.subject,
+    html,
+    replyTo: getEmailReplyTo(),
+  })
   console.log(`${logMessage} — aviso enviado a ${to}`)
 }
 

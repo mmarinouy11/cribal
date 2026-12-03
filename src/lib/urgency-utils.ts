@@ -4,6 +4,8 @@ import {
   addCivilDays,
   isCivilWeekend,
   isClosingInPast,
+  formatClosingTime,
+  formatClosingDayMonth,
 } from '@/lib/dates'
 
 /**
@@ -75,4 +77,32 @@ export function urgencyLevel(closingDate: Date | null, now: Date = new Date()): 
   if (businessDays <= 1) return 'CRITICO'
   if (businessDays <= 3) return 'URGENTE'
   return 'NORMAL'
+}
+
+/** Whether a closing falls on today's Montevideo calendar day. */
+export function isClosingToday(closingDate: Date, now: Date = new Date()): boolean {
+  return wallCivilDay(closingDate).getTime() === montevideoToday(now).getTime()
+}
+
+/**
+ * The single uppercase "closing countdown" headline for emails, alerts and the
+ * dashboard's "Atención requerida" card. Montevideo business days. The rule that
+ * matters: a call closing TODAY reads "CIERRA HOY · HH:mm" — never
+ * "CIERRA EN 0 DÍAS HÁBILES". Cases:
+ *  - already closed            → "CERRADO" (defensive; these are filtered upstream)
+ *  - closes today (still open) → "CIERRA HOY · HH:mm"
+ *  - ≥1 business day away      → "CIERRA EN N DÍA(S) HÁBIL(ES)"
+ *  - 0 business days, not today (e.g. a weekend closing) → "CIERRA EL DD/MM · HH:mm"
+ */
+export function closingCountdownLabel(closingDate: Date, now: Date = new Date()): string {
+  if (isClosingInPast(closingDate, now)) return 'CERRADO'
+  if (isClosingToday(closingDate, now)) return `CIERRA HOY · ${formatClosingTime(closingDate)}`
+  const businessDays = getBusinessDaysUntilClosing(closingDate, now)
+  if (businessDays >= 1) {
+    return `CIERRA EN ${businessDays} DÍA${businessDays === 1 ? '' : 'S'} HÁBIL${
+      businessDays === 1 ? '' : 'ES'
+    }`
+  }
+  // 0 business days but not today: a non-business day (weekend/holiday) closing soon.
+  return `CIERRA EL ${formatClosingDayMonth(closingDate)} · ${formatClosingTime(closingDate)}`
 }

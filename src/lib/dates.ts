@@ -111,6 +111,18 @@ export function formatClosingDateTime(date: Date | null): string {
   )
 }
 
+/** "HH:mm" (24h) of a stored closing date (Montevideo wall time), or "" when null. */
+export function formatClosingTime(date: Date | null): string {
+  if (!date) return ''
+  return `${pad2(date.getUTCHours())}:${pad2(date.getUTCMinutes())}`
+}
+
+/** "DD/MM" of a stored closing date (Montevideo wall time), or "" when null. */
+export function formatClosingDayMonth(date: Date | null): string {
+  if (!date) return ''
+  return `${pad2(date.getUTCDate())}/${pad2(date.getUTCMonth() + 1)}`
+}
+
 /**
  * The lower bound to use in a Prisma filter `closingDate >= cutoff` to keep only
  * not-yet-closed opportunities, consistent with isClosingInPast (which the DB

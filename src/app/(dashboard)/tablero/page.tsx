@@ -19,7 +19,7 @@ import { ClosingTimeline } from '@/components/dashboard/closing-timeline'
 import { buildTimelineDays } from '@/lib/dashboard/build-timeline'
 import { formatLastReviewLabel, formatNextReviewLabel } from '@/lib/review-schedule'
 import { getUrgentOpportunities, getBusinessDaysUntilClosing } from '@/lib/pipeline/urgency'
-import { urgencyLevel, URGENCY_META } from '@/lib/urgency-utils'
+import { urgencyLevel, URGENCY_META, closingCountdownLabel } from '@/lib/urgency-utils'
 import {
   HIDDEN_STORED_STATUSES,
   activeOpportunityWhere,
@@ -396,11 +396,11 @@ export default async function DashboardPage() {
           </h2>
           <div className="grid grid-cols-1 gap-3 md:grid-cols-2">
             {urgentOpportunities.map((opp) => {
-              const businessDays = opp.closingDate
-                ? getBusinessDaysUntilClosing(opp.closingDate, now)
-                : 0
               const pedido = opportunityPedido(opp, pedidoItems.get(opp.id))
               const urgency = urgencyLevel(opp.closingDate, now) ?? 'CRITICO'
+              const countdown = opp.closingDate
+                ? closingCountdownLabel(opp.closingDate, now)
+                : ''
               return (
                 <div key={opp.id} className="rounded-xl border border-red-100 bg-red-50 p-4">
                   <div className="flex items-start justify-between gap-3">
@@ -415,8 +415,7 @@ export default async function DashboardPage() {
                         className="mt-0.5 text-[11px] font-semibold uppercase tracking-[0.4px]"
                         style={{ color: URGENCY_META[urgency].color }}
                       >
-                        CIERRA EN {businessDays} DÍA{businessDays === 1 ? '' : 'S'} HÁBIL
-                        {businessDays === 1 ? '' : 'ES'}
+                        {countdown}
                       </p>
                       <p className="mt-0.5 text-xs text-[#94a3b8]">
                         {opp.organismo ?? '—'} · {formatClosingDateTime(opp.closingDate)} · Puntaje{' '}

@@ -54,10 +54,13 @@ test('urgency-alert email renders the wall closing datetime', () => {
     id: 'opp1',
     title: 'Servicio de prueba',
     organismo: 'Organismo X',
+    url: 'https://www.gub.uy/arce/id/1',
     closingDate: closing,
     score: 7,
   } as unknown as Opportunity
-  const html = buildUrgencyHtml(opportunity, 'Empresa', 1)
+  // now before the closing so the countdown is a live label, not "CERRADO".
+  const now = new Date(Date.UTC(2026, 11, 1, 12, 0, 0))
+  const html = buildUrgencyHtml(opportunity, 'Empresa', 1, now)
   assert.ok(html.includes('02/12/2026 10:00'), 'closing datetime missing from email HTML')
 })
 

@@ -2,8 +2,7 @@
 // CSS, so everything here is table-based with inline styles only — no flexbox,
 // grid, <style> blocks, or emoji.
 
-export const APP_URL = 'https://cribal-production.up.railway.app'
-const LOGO_URL = `${APP_URL}/logo-email.png`
+import { getSiteUrl } from '@/lib/site-url'
 
 // Palette (kept in sync with the app design system).
 export const EMAIL_COLORS = {
@@ -68,7 +67,7 @@ export function renderHeader(bigLine: string, smallLine?: string): string {
       <table role="presentation" cellpadding="0" cellspacing="0" border="0">
         <tr>
           <td width="32" style="vertical-align:middle;">
-            <img src="${LOGO_URL}" width="32" height="32" alt="Cribal" style="display:block;border-radius:8px;" />
+            <img src="${getSiteUrl()}/logo-email.png" width="32" height="32" alt="Cribal" style="display:block;border-radius:8px;" />
           </td>
           <td style="padding-left:10px;vertical-align:middle;">
             <span style="font-size:17px;font-weight:600;color:${EMAIL_COLORS.onDarkPrimary};letter-spacing:-0.3px;">cribal</span>
@@ -90,7 +89,7 @@ export function renderFooter(): string {
   return `
   <tr>
     <td style="background-color:${EMAIL_COLORS.navy};padding:20px 28px;text-align:center;">
-      <a href="${APP_URL}/tablero" target="_blank" style="color:${EMAIL_COLORS.accent};font-size:13px;text-decoration:none;font-weight:500;">Abrir Cribal →</a>
+      <a href="${getSiteUrl()}/tablero" target="_blank" style="color:${EMAIL_COLORS.accent};font-size:13px;text-decoration:none;font-weight:500;">Abrir Cribal →</a>
       <div style="font-size:11px;color:${EMAIL_COLORS.textSecondary};margin-top:10px;">
         Inteligencia de oportunidades · Generado automáticamente
       </div>
