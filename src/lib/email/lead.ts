@@ -2,6 +2,7 @@ import { Resend } from 'resend'
 import { LeadKind } from '@prisma/client'
 import { emailShell, escapeHtml, renderFooter, renderHeader } from './branding'
 import { getSiteUrl } from '@/lib/site-url'
+import { getEmailFrom, getEmailReplyTo } from './sender'
 
 // Transactional emails for landing leads. Sending must never lose a stored lead,
 // so callers wrap these in try/catch and ignore failures.
@@ -11,10 +12,6 @@ let cachedResend: Resend | null = null
 function getResend(): Resend {
   if (!cachedResend) cachedResend = new Resend(process.env.RESEND_API_KEY)
   return cachedResend
-}
-
-function from(): string {
-  return process.env.EMAIL_FROM ?? 'onboarding@resend.dev'
 }
 
 const CONFIRMATION_COPY: Record<LeadKind, { subject: string; heading: string; body: string }> = {
@@ -43,7 +40,13 @@ export async function sendLeadConfirmation(kind: LeadKind, email: string): Promi
     </tr>
     ${renderFooter()}
   `)
-  await getResend().emails.send({ from: from(), to: email, subject: copy.subject, html })
+  await getResend().emails.send({
+    from: getEmailFrom(),
+    to: email,
+    subject: copy.subject,
+    html,
+    replyTo: getEmailReplyTo(),
+  })
 }
 
 /** Internal notification to LEADS_NOTIFY_EMAIL (no-op when unset). */
@@ -75,9 +78,10 @@ export async function notifyNewLead(fields: {
     .map(([k, v]) => `<li><strong>${escapeHtml(k)}:</strong> ${escapeHtml(String(v))}</li>`)
     .join('')}</ul>`
   await getResend().emails.send({
-    from: from(),
+    from: getEmailFrom(),
     to,
     subject: `Cribal · Nuevo lead (${fields.kind})`,
     html,
+    replyTo: getEmailReplyTo(),
   })
 }

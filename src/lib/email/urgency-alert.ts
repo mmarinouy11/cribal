@@ -5,6 +5,7 @@ import { getBusinessDaysUntilClosing } from '@/lib/pipeline/urgency'
 import { montevideoToday, formatClosingDateTime } from '@/lib/dates'
 import { emailShell, escapeHtml, renderFooter, renderHeader, shortDate } from './branding'
 import { getSiteUrl } from '@/lib/site-url'
+import { getEmailFrom, getEmailReplyTo } from './sender'
 
 let cachedResend: Resend | null = null
 
@@ -69,17 +70,17 @@ export async function sendUrgencyAlert(
   if (company.notificationEmails.length === 0) return
 
   const businessDays = getBusinessDaysUntilClosing(opportunity.closingDate)
-  const from = process.env.EMAIL_FROM ?? 'onboarding@resend.dev'
 
   const subject = `Cribal · ${company.companyName} — Cierra en ${businessDays} día${
     businessDays === 1 ? '' : 's'
   }: ${opportunity.title} · ${shortDate(new Date())}`
 
   await getResend().emails.send({
-    from,
+    from: getEmailFrom(),
     to: company.notificationEmails,
     subject,
     html: buildUrgencyHtml(opportunity, company.companyName, businessDays),
+    replyTo: getEmailReplyTo(),
   })
 
   await prisma.opportunity.update({

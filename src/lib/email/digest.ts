@@ -17,6 +17,7 @@ const REMINDER_STATUSES: OpportunityStatus[] = [
 ]
 import { formatRelativeTime } from '../format'
 import { getSiteUrl } from '@/lib/site-url'
+import { getEmailFrom, getEmailReplyTo } from './sender'
 import {
   emailShell,
   escapeHtml,
@@ -439,13 +440,12 @@ export async function sendDigest(
     newCount
   )
 
-  const from = process.env.EMAIL_FROM ?? 'onboarding@resend.dev'
-
   await getResend().emails.send({
-    from,
+    from: getEmailFrom(),
     to: company.notificationEmails,
     subject,
     html,
+    replyTo: getEmailReplyTo(),
   })
 
   // Mark the closing reminders included in this email so they are not repeated.

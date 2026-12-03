@@ -1,5 +1,6 @@
 import { Resend } from 'resend'
 import { getSiteUrl } from '@/lib/site-url'
+import { getEmailFrom, getEmailReplyTo } from './sender'
 
 let cachedResend: Resend | null = null
 
@@ -26,8 +27,6 @@ interface PasswordResetEmailData {
 }
 
 export async function sendPasswordResetEmail(data: PasswordResetEmailData): Promise<void> {
-  const from = process.env.EMAIL_FROM ?? 'onboarding@resend.dev'
-
   const html = `<!DOCTYPE html>
 <html lang="es">
 <head><meta charset="utf-8" /></head>
@@ -58,10 +57,11 @@ export async function sendPasswordResetEmail(data: PasswordResetEmailData): Prom
 </html>`
 
   await getResend().emails.send({
-    from,
+    from: getEmailFrom(),
     to: data.to,
     subject: 'Cribal — Restablecimiento de contraseña',
     html,
+    replyTo: getEmailReplyTo(),
   })
 
   console.log(`[CRIBAL][EMAIL] Email de reseteo de contraseña enviado a ${data.to}`)

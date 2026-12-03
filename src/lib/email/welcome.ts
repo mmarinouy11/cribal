@@ -1,6 +1,7 @@
 import { Resend } from 'resend'
 import { emailShell, escapeHtml, renderFooter, renderHeader } from './branding'
 import { getSiteUrl } from '@/lib/site-url'
+import { getEmailFrom, getEmailReplyTo } from './sender'
 import { RUN_TIME_LABEL } from '@/lib/schedule'
 
 let cachedResend: Resend | null = null
@@ -52,13 +53,12 @@ export function buildWelcomeHtml(userName: string, companyName: string): string 
 }
 
 export async function sendWelcomeEmail(data: WelcomeEmailData): Promise<void> {
-  const from = process.env.EMAIL_FROM ?? 'onboarding@resend.dev'
-
   await getResend().emails.send({
-    from,
+    from: getEmailFrom(),
     to: data.to,
     subject: `Cribal · ${data.companyName} — Cuenta creada`,
     html: buildWelcomeHtml(data.userName, data.companyName),
+    replyTo: getEmailReplyTo(),
   })
 
   console.log(`[CRIBAL][EMAIL] Email de bienvenida enviado a ${data.to}`)
