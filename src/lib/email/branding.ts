@@ -67,7 +67,7 @@ export function renderHeader(bigLine: string, smallLine?: string): string {
       <table role="presentation" cellpadding="0" cellspacing="0" border="0">
         <tr>
           <td width="32" style="vertical-align:middle;">
-            <img src="${getSiteUrl()}/logo-email.png" width="32" height="32" alt="Cribal" style="display:block;border-radius:8px;" />
+            <img src="${getSiteUrl()}/logo-email.png" width="32" height="32" alt="cribal" style="display:block;border-radius:8px;" />
           </td>
           <td style="padding-left:10px;vertical-align:middle;">
             <span style="font-size:17px;font-weight:600;color:${EMAIL_COLORS.onDarkPrimary};letter-spacing:-0.3px;">cribal</span>
@@ -84,8 +84,11 @@ export function renderHeader(bigLine: string, smallLine?: string): string {
   </tr>`
 }
 
-/** Navy footer row. */
-export function renderFooter(): string {
+/**
+ * Navy footer row. `noteHtml`, when given, adds a small muted line below the
+ * standard footer — used for the unsubscribe / "manage notifications" link.
+ */
+export function renderFooter(noteHtml?: string): string {
   return `
   <tr>
     <td style="background-color:${EMAIL_COLORS.navy};padding:20px 28px;text-align:center;">
@@ -93,6 +96,11 @@ export function renderFooter(): string {
       <div style="font-size:11px;color:${EMAIL_COLORS.textSecondary};margin-top:10px;">
         Inteligencia de oportunidades · Generado automáticamente
       </div>
+      ${
+        noteHtml
+          ? `<div style="font-size:11px;color:${EMAIL_COLORS.textSecondary};margin-top:8px;">${noteHtml}</div>`
+          : ''
+      }
     </td>
   </tr>`
 }

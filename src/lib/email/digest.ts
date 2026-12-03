@@ -21,6 +21,7 @@ const REMINDER_STATUSES: OpportunityStatus[] = [
 import { formatRelativeTime } from '../format'
 import { getSiteUrl } from '@/lib/site-url'
 import { getEmailFrom, getEmailReplyTo } from './sender'
+import { unsubscribeHeaders, unsubscribeUrl, type UnsubscribeTarget } from './unsubscribe'
 import {
   emailShell,
   escapeHtml,
@@ -463,6 +464,8 @@ export interface DigestRenderOptions {
   otherOpps?: Map<string, Opportunity>
   /** Reference instant for the closing countdown labels. */
   now?: Date
+  /** One-click link to manage/stop notifications (shown in the footer). */
+  unsubscribeUrl?: string
 }
 
 function renderContent(
@@ -500,6 +503,9 @@ export function buildDigestHtml(
   const itemNames = options.itemNames ?? new Map<string, string[]>()
   const otherOpps = options.otherOpps ?? new Map<string, Opportunity>()
   const now = options.now ?? new Date()
+  const footerNote = options.unsubscribeUrl
+    ? `<a href="${options.unsubscribeUrl}" target="_blank" style="color:#7dd3fc;text-decoration:underline;">Cambiar mis notificaciones</a>`
+    : undefined
 
   return emailShell(`
     ${renderHeader(company.companyName, dateLabel)}
@@ -513,8 +519,117 @@ export function buildDigestHtml(
       otherOpps,
       now
     )}
-    ${renderFooter()}
+    ${renderFooter(footerNote)}
   `)
+}
+
+// ---------------------------------------------------------------------------
+// Plain-text alternative (built from the same data, not stripped from the HTML)
+// ---------------------------------------------------------------------------
+
+function urgentTextLines(urgent: Opportunity[], itemNames: Map<string, string[]>, now: Date): string[] {
+  if (urgent.length === 0) return []
+  const lines = ['CIERRAN PRONTO']
+  for (const opp of [...urgent].sort(byClosingThenScore)) {
+    const closing = opp.closingDate ? formatClosingDateTime(opp.closingDate) : ''
+    const countdown = opp.closingDate ? closingCountdownLabel(opp.closingDate, now) : ''
+    const meta = [opp.organismo ?? '—', closing, `Puntaje ${opp.score}`].filter(Boolean).join(' · ')
+    lines.push(`- ${opportunityPedido(opp, itemNames.get(opp.id)).text}${countdown ? ` — ${countdown}` : ''}`)
+    lines.push(`  ${meta}`)
+    lines.push(`  Ver en Cribal: ${fichaHref(opp.id)}`)
+    lines.push(`  Ver en ARCE: ${opp.url}`)
+  }
+  return lines
+}
+
+function relevantTextLines(relevant: Opportunity[], itemNames: Map<string, string[]>, now: Date): string[] {
+  if (relevant.length === 0) {
+    return ['Sin oportunidades relevantes hoy. Abajo, los llamados nuevos del período.']
+  }
+  const lines = [`RELEVANTES PARA POSTULAR (${relevant.length})`]
+  for (const opp of [...relevant].sort(byClosingThenScore)) {
+    const countdown = opp.closingDate ? closingCountdownLabel(opp.closingDate, now) : ''
+    lines.push(`- ${opportunityPedido(opp, itemNames.get(opp.id)).text} — Puntaje ${opp.score}${countdown ? ` — ${countdown}` : ''}`)
+    if (opp.organismo) lines.push(`  ${opp.organismo}`)
+    lines.push(`  Ver en Cribal: ${fichaHref(opp.id)}`)
+    lines.push(`  Ver en ARCE: ${opp.url}`)
+  }
+  return lines
+}
+
+function otherTextLines(
+  others: NormalizedTender[],
+  otherOpps: Map<string, Opportunity>,
+  itemNames: Map<string, string[]>,
+  now: Date
+): string[] {
+  const lines = [`OTROS LLAMADOS NUEVOS (${others.length})`]
+  if (others.length === 0) {
+    lines.push('No hay otros llamados nuevos hoy.')
+    return lines
+  }
+  const cards = others.map((t) => toOtherCard(t, otherOpps, itemNames)).sort(byClosingThenScore)
+  const shown = cards.slice(0, MAX_OTHER_TENDERS)
+  for (const card of shown) {
+    const bits = [
+      card.closingDate ? closingCountdownLabel(card.closingDate, now) : '',
+      card.score !== null ? `Puntaje ${card.score}` : '',
+    ].filter(Boolean)
+    lines.push(`- ${opportunityPedido(card.pedidoFields, card.itemNames).text}${bits.length ? ` — ${bits.join(' · ')}` : ''}`)
+    if (card.organismo) lines.push(`  ${card.organismo}`)
+    lines.push(`  Ver en Cribal: ${card.fichaHref}`)
+    lines.push(`  Ver en ARCE: ${card.arceUrl}`)
+  }
+  const rest = cards.length - shown.length
+  if (rest > 0) lines.push(`y ${rest} llamado${rest === 1 ? '' : 's'} más: ${getSiteUrl()}/oportunidades`)
+  return lines
+}
+
+function nichesTextLines(niches: NicheDigestItem[]): string[] {
+  if (niches.length === 0) return []
+  const lines = [`NICHOS DETECTADOS (${niches.length})`]
+  for (const niche of niches) {
+    lines.push(
+      `- ${niche.label} — ${nicheCategoryLabel(niche.category)} · ${niche.failureCount} llamado${niche.failureCount === 1 ? '' : 's'} fallido${niche.failureCount === 1 ? '' : 's'}`
+    )
+    lines.push(`  Ver nicho: ${getSiteUrl()}/nichos/${niche.id}`)
+  }
+  return lines
+}
+
+/** Plain-text version of the digest, mirroring buildDigestHtml from the same data. */
+export function buildDigestText(
+  savedOpportunities: Opportunity[],
+  otherTenders: NormalizedTender[],
+  urgentOpportunities: Opportunity[],
+  niches: NicheDigestItem[],
+  company: CompanyConfig,
+  dateLabel: string,
+  totalFound: number,
+  options: DigestRenderOptions = {}
+): string {
+  const itemNames = options.itemNames ?? new Map<string, string[]>()
+  const otherOpps = options.otherOpps ?? new Map<string, Opportunity>()
+  const now = options.now ?? new Date()
+  const relevantCount = savedOpportunities.length
+  const newToday = relevantCount + otherTenders.length
+
+  const blocks: string[][] = [
+    [`Cribal — ${company.companyName}`, dateLabel],
+    [`${newToday} llamados nuevos · ${relevantCount} relevantes · ${totalFound} encontrados en total`],
+    urgentTextLines(urgentOpportunities, itemNames, now),
+    relevantTextLines(savedOpportunities, itemNames, now),
+    otherTextLines(otherTenders, otherOpps, itemNames, now),
+    nichesTextLines(niches),
+    ['—', `Abrir Cribal: ${getSiteUrl()}/tablero`, 'Inteligencia de oportunidades'],
+  ]
+  if (options.unsubscribeUrl) {
+    blocks.push([`Para cambiar tus notificaciones: ${options.unsubscribeUrl}`])
+  }
+  return blocks
+    .filter((b) => b.length > 0)
+    .map((b) => b.join('\n'))
+    .join('\n\n')
 }
 
 /**
@@ -618,24 +733,53 @@ export async function sendDigest(
   }
   const itemNames = await loadPedidoItemNames([...renderable.values()])
 
-  const html = buildDigestHtml(
-    relevant,
-    otherTenders,
-    urgentOpportunities,
-    niches,
-    company,
-    longDate(now),
-    newCount,
-    { itemNames, otherOpps, now }
-  )
+  // Send one message per recipient so each carries a one-click unsubscribe token
+  // scoped to THAT address. A single multi-recipient send would share one token,
+  // and a mailbox provider's one-click POST could then remove the wrong person.
+  // An empty list simply loops zero times (no send, no throw).
+  for (const recipient of company.notificationEmails) {
+    const unsubTarget: UnsubscribeTarget = {
+      t: 'digest',
+      companyId: company.id,
+      email: recipient,
+    }
+    const renderOptions = {
+      itemNames,
+      otherOpps,
+      now,
+      unsubscribeUrl: unsubscribeUrl(unsubTarget),
+    }
+    const html = buildDigestHtml(
+      relevant,
+      otherTenders,
+      urgentOpportunities,
+      niches,
+      company,
+      longDate(now),
+      newCount,
+      renderOptions
+    )
+    const text = buildDigestText(
+      relevant,
+      otherTenders,
+      urgentOpportunities,
+      niches,
+      company,
+      longDate(now),
+      newCount,
+      renderOptions
+    )
 
-  await getResend().emails.send({
-    from: getEmailFrom(),
-    to: company.notificationEmails,
-    subject,
-    html,
-    replyTo: getEmailReplyTo(),
-  })
+    await getResend().emails.send({
+      from: getEmailFrom(),
+      to: recipient,
+      subject,
+      html,
+      text,
+      replyTo: getEmailReplyTo(),
+      headers: unsubscribeHeaders(unsubTarget),
+    })
+  }
 
   // Mark the closing reminders included in this email so they are not repeated.
   for (const { opp, stage } of dueReminders) {

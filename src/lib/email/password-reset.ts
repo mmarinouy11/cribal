@@ -56,11 +56,24 @@ export async function sendPasswordResetEmail(data: PasswordResetEmailData): Prom
 </body>
 </html>`
 
+  const text = [
+    `Hola ${data.userName},`,
+    '',
+    'Un administrador restableció tu contraseña. Tu contraseña temporal es:',
+    data.tempPassword,
+    '',
+    'Ingresá con esta contraseña y cambiala cuanto antes.',
+    `Iniciar sesión: ${getSiteUrl()}/login`,
+    '',
+    'Cribal · Inteligencia de oportunidades',
+  ].join('\n')
+
   await getResend().emails.send({
     from: getEmailFrom(),
     to: data.to,
     subject: 'Cribal — Restablecimiento de contraseña',
     html,
+    text,
     replyTo: getEmailReplyTo(),
   })
 
@@ -72,6 +85,20 @@ interface PasswordResetLinkData {
   userName: string
   /** The absolute, single-use reset URL (built with getSiteUrl()). */
   resetUrl: string
+}
+
+/** Plain-text version of the self-service reset-link email. */
+export function buildResetLinkText(userName: string, resetUrl: string): string {
+  return [
+    `Hola ${userName},`,
+    '',
+    'Recibimos un pedido para restablecer la contraseña de tu cuenta. Abrí este enlace para elegir una nueva. Vence en 1 hora y se puede usar una sola vez.',
+    resetUrl,
+    '',
+    'Si no pediste esto, podés ignorar este email: tu contraseña no cambia.',
+    '',
+    'Cribal · Inteligencia de oportunidades',
+  ].join('\n')
 }
 
 /**
@@ -112,6 +139,7 @@ export async function sendPasswordResetLinkEmail(data: PasswordResetLinkData): P
     to: data.to,
     subject: 'Cribal — Restablecé tu contraseña',
     html,
+    text: buildResetLinkText(data.userName, data.resetUrl),
     replyTo: getEmailReplyTo(),
   })
 

@@ -66,6 +66,29 @@ export function buildUrgencyHtml(
   `)
 }
 
+/** Plain-text version of the urgency alert, from the same opportunity data. */
+export function buildUrgencyText(
+  opportunity: Opportunity,
+  companyName: string,
+  now: Date = new Date()
+): string {
+  const closingDate = opportunity.closingDate as Date
+  const closing = formatClosingDateTime(closingDate)
+  const countdown = closingCountdownLabel(closingDate, now)
+  const pedido = opportunityPedido(opportunity).text
+  return [
+    `Cribal — ${companyName}`,
+    'Cierre próximo',
+    '',
+    `CIERRAN PRONTO: ${pedido}`,
+    countdown,
+    `${opportunity.organismo ?? '—'} · ${closing} · Puntaje ${opportunity.score}`,
+    '',
+    `Ver en Cribal: ${getSiteUrl()}/oportunidades/${opportunity.id}?tab=detalle`,
+    `Ver en ARCE: ${opportunity.url}`,
+  ].join('\n')
+}
+
 /**
  * Send an immediate urgency alert for an opportunity closing soon. No-op if the
  * opportunity has no closing date or an alert was already sent today.
@@ -89,6 +112,7 @@ export async function sendUrgencyAlert(
     to: company.notificationEmails,
     subject,
     html: buildUrgencyHtml(opportunity, company.companyName, businessDays),
+    text: buildUrgencyText(opportunity, company.companyName),
     replyTo: getEmailReplyTo(),
   })
 
