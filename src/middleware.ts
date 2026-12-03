@@ -52,6 +52,8 @@ export default auth((req) => {
     pathname === '/sitemap.xml' ||
     pathname.startsWith('/login') ||
     pathname.startsWith('/register') ||
+    // Self-service password reset (request page + single-use token page).
+    pathname.startsWith('/recuperar') ||
     pathname.startsWith('/api/auth') ||
     // Public catalog search: used during registration, before a session exists.
     pathname.startsWith('/api/catalog')
