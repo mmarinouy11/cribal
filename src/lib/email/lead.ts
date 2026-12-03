@@ -27,6 +27,12 @@ const CONFIRMATION_COPY: Record<LeadKind, { subject: string; heading: string; bo
   },
 }
 
+/** Plain-text confirmation, from the same copy as the HTML. */
+export function buildLeadConfirmationText(kind: LeadKind): string {
+  const copy = CONFIRMATION_COPY[kind]
+  return [copy.heading, '', copy.body, '', `Abrir Cribal: ${getSiteUrl()}`].join('\n')
+}
+
 /** Short Spanish confirmation to the lead. */
 export async function sendLeadConfirmation(kind: LeadKind, email: string): Promise<void> {
   const copy = CONFIRMATION_COPY[kind]
@@ -45,6 +51,7 @@ export async function sendLeadConfirmation(kind: LeadKind, email: string): Promi
     to: email,
     subject: copy.subject,
     html,
+    text: buildLeadConfirmationText(kind),
     replyTo: getEmailReplyTo(),
   })
 }
@@ -73,15 +80,20 @@ export async function notifyNewLead(fields: {
     ['Plan de interés', fields.interestPlan],
     ['Mensaje', fields.message],
   ]
-  const html = `<h2>Nuevo lead (${escapeHtml(fields.kind)})</h2><ul>${rows
-    .filter(([, v]) => v)
+  const visibleRows = rows.filter(([, v]) => v)
+  const html = `<h2>Nuevo lead (${escapeHtml(fields.kind)})</h2><ul>${visibleRows
     .map(([k, v]) => `<li><strong>${escapeHtml(k)}:</strong> ${escapeHtml(String(v))}</li>`)
     .join('')}</ul>`
+  const text = [
+    `Nuevo lead (${fields.kind})`,
+    ...visibleRows.map(([k, v]) => `${k}: ${String(v)}`),
+  ].join('\n')
   await getResend().emails.send({
     from: getEmailFrom(),
     to,
     subject: `Cribal · Nuevo lead (${fields.kind})`,
     html,
+    text,
     replyTo: getEmailReplyTo(),
   })
 }

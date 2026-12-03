@@ -67,11 +67,21 @@ async function sendAdminAlertOncePerDay(alert: AdminAlert): Promise<void> {
     </ul>
     <p>Este aviso se envía como máximo una vez por día.</p>`
 
+  const text = [
+    alert.title,
+    `Fecha: ${day}`,
+    `Empresas afectadas: ${alert.companiesAffected}`,
+    `Detalle: ${detail}`,
+    '',
+    'Este aviso se envía como máximo una vez por día.',
+  ].join('\n')
+
   await getResend().emails.send({
     from: getEmailFrom(),
     to,
     subject: alert.subject,
     html,
+    text,
     replyTo: getEmailReplyTo(),
   })
   console.log(`${logMessage} — aviso enviado a ${to}`)

@@ -517,6 +517,115 @@ export function buildDigestHtml(
   `)
 }
 
+// ---------------------------------------------------------------------------
+// Plain-text alternative (built from the same data, not stripped from the HTML)
+// ---------------------------------------------------------------------------
+
+function urgentTextLines(urgent: Opportunity[], itemNames: Map<string, string[]>, now: Date): string[] {
+  if (urgent.length === 0) return []
+  const lines = ['CIERRAN PRONTO']
+  for (const opp of [...urgent].sort(byClosingThenScore)) {
+    const closing = opp.closingDate ? formatClosingDateTime(opp.closingDate) : ''
+    const countdown = opp.closingDate ? closingCountdownLabel(opp.closingDate, now) : ''
+    const meta = [opp.organismo ?? '—', closing, `Puntaje ${opp.score}`].filter(Boolean).join(' · ')
+    lines.push(`- ${opportunityPedido(opp, itemNames.get(opp.id)).text}${countdown ? ` — ${countdown}` : ''}`)
+    lines.push(`  ${meta}`)
+    lines.push(`  Ver en Cribal: ${fichaHref(opp.id)}`)
+    lines.push(`  Ver en ARCE: ${opp.url}`)
+  }
+  return lines
+}
+
+function relevantTextLines(relevant: Opportunity[], itemNames: Map<string, string[]>, now: Date): string[] {
+  if (relevant.length === 0) {
+    return ['Sin oportunidades relevantes hoy. Abajo, los llamados nuevos del período.']
+  }
+  const lines = [`RELEVANTES PARA POSTULAR (${relevant.length})`]
+  for (const opp of [...relevant].sort(byClosingThenScore)) {
+    const countdown = opp.closingDate ? closingCountdownLabel(opp.closingDate, now) : ''
+    lines.push(`- ${opportunityPedido(opp, itemNames.get(opp.id)).text} — Puntaje ${opp.score}${countdown ? ` — ${countdown}` : ''}`)
+    if (opp.organismo) lines.push(`  ${opp.organismo}`)
+    lines.push(`  Ver en Cribal: ${fichaHref(opp.id)}`)
+    lines.push(`  Ver en ARCE: ${opp.url}`)
+  }
+  return lines
+}
+
+function otherTextLines(
+  others: NormalizedTender[],
+  otherOpps: Map<string, Opportunity>,
+  itemNames: Map<string, string[]>,
+  now: Date
+): string[] {
+  const lines = [`OTROS LLAMADOS NUEVOS (${others.length})`]
+  if (others.length === 0) {
+    lines.push('No hay otros llamados nuevos hoy.')
+    return lines
+  }
+  const cards = others.map((t) => toOtherCard(t, otherOpps, itemNames)).sort(byClosingThenScore)
+  const shown = cards.slice(0, MAX_OTHER_TENDERS)
+  for (const card of shown) {
+    const bits = [
+      card.closingDate ? closingCountdownLabel(card.closingDate, now) : '',
+      card.score !== null ? `Puntaje ${card.score}` : '',
+    ].filter(Boolean)
+    lines.push(`- ${opportunityPedido(card.pedidoFields, card.itemNames).text}${bits.length ? ` — ${bits.join(' · ')}` : ''}`)
+    if (card.organismo) lines.push(`  ${card.organismo}`)
+    lines.push(`  Ver en Cribal: ${card.fichaHref}`)
+    lines.push(`  Ver en ARCE: ${card.arceUrl}`)
+  }
+  const rest = cards.length - shown.length
+  if (rest > 0) lines.push(`y ${rest} llamado${rest === 1 ? '' : 's'} más: ${getSiteUrl()}/oportunidades`)
+  return lines
+}
+
+function nichesTextLines(niches: NicheDigestItem[]): string[] {
+  if (niches.length === 0) return []
+  const lines = [`NICHOS DETECTADOS (${niches.length})`]
+  for (const niche of niches) {
+    lines.push(
+      `- ${niche.label} — ${nicheCategoryLabel(niche.category)} · ${niche.failureCount} llamado${niche.failureCount === 1 ? '' : 's'} fallido${niche.failureCount === 1 ? '' : 's'}`
+    )
+    lines.push(`  Ver nicho: ${getSiteUrl()}/nichos/${niche.id}`)
+  }
+  return lines
+}
+
+/** Plain-text version of the digest, mirroring buildDigestHtml from the same data. */
+export function buildDigestText(
+  savedOpportunities: Opportunity[],
+  otherTenders: NormalizedTender[],
+  urgentOpportunities: Opportunity[],
+  niches: NicheDigestItem[],
+  company: CompanyConfig,
+  dateLabel: string,
+  totalFound: number,
+  options: DigestRenderOptions & { unsubscribeUrl?: string } = {}
+): string {
+  const itemNames = options.itemNames ?? new Map<string, string[]>()
+  const otherOpps = options.otherOpps ?? new Map<string, Opportunity>()
+  const now = options.now ?? new Date()
+  const relevantCount = savedOpportunities.length
+  const newToday = relevantCount + otherTenders.length
+
+  const blocks: string[][] = [
+    [`Cribal — ${company.companyName}`, dateLabel],
+    [`${newToday} llamados nuevos · ${relevantCount} relevantes · ${totalFound} encontrados en total`],
+    urgentTextLines(urgentOpportunities, itemNames, now),
+    relevantTextLines(savedOpportunities, itemNames, now),
+    otherTextLines(otherTenders, otherOpps, itemNames, now),
+    nichesTextLines(niches),
+    ['—', `Abrir Cribal: ${getSiteUrl()}/tablero`, 'Inteligencia de oportunidades'],
+  ]
+  if (options.unsubscribeUrl) {
+    blocks.push([`Para cambiar tus notificaciones: ${options.unsubscribeUrl}`])
+  }
+  return blocks
+    .filter((b) => b.length > 0)
+    .map((b) => b.join('\n'))
+    .join('\n\n')
+}
+
 /**
  * Send the daily digest email via Resend. Relevant opportunities render as full
  * cards; other new tenders as a compact list; niches (high-signal, new) as their
@@ -618,6 +727,7 @@ export async function sendDigest(
   }
   const itemNames = await loadPedidoItemNames([...renderable.values()])
 
+  const renderOptions = { itemNames, otherOpps, now }
   const html = buildDigestHtml(
     relevant,
     otherTenders,
@@ -626,7 +736,17 @@ export async function sendDigest(
     company,
     longDate(now),
     newCount,
-    { itemNames, otherOpps, now }
+    renderOptions
+  )
+  const text = buildDigestText(
+    relevant,
+    otherTenders,
+    urgentOpportunities,
+    niches,
+    company,
+    longDate(now),
+    newCount,
+    renderOptions
   )
 
   await getResend().emails.send({
@@ -634,6 +754,7 @@ export async function sendDigest(
     to: company.notificationEmails,
     subject,
     html,
+    text,
     replyTo: getEmailReplyTo(),
   })
 

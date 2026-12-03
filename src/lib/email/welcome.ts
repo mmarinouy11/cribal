@@ -52,12 +52,29 @@ export function buildWelcomeHtml(userName: string, companyName: string): string 
   `)
 }
 
+export function buildWelcomeText(userName: string, companyName: string): string {
+  return [
+    `¡Bienvenido, ${userName}!`,
+    '',
+    `Tu cuenta para ${companyName} ya está creada. Cribal monitorea las publicaciones de compras estatales de Uruguay (ARCE), detecta oportunidades de negocio con IA y te avisa por email.`,
+    '',
+    'Qué sigue ahora:',
+    `- El pipeline corre automáticamente en días hábiles a las ${RUN_TIME_LABEL} (hora de Uruguay).`,
+    '- Recibirás un email con las oportunidades detectadas.',
+    '- Podés correr el pipeline manualmente desde el tablero.',
+    '',
+    `Ir al tablero: ${getSiteUrl()}/tablero`,
+    'Tip: completá tu perfil de empresa para obtener propuestas más personalizadas.',
+  ].join('\n')
+}
+
 export async function sendWelcomeEmail(data: WelcomeEmailData): Promise<void> {
   await getResend().emails.send({
     from: getEmailFrom(),
     to: data.to,
     subject: `Cribal · ${data.companyName} — Cuenta creada`,
     html: buildWelcomeHtml(data.userName, data.companyName),
+    text: buildWelcomeText(data.userName, data.companyName),
     replyTo: getEmailReplyTo(),
   })
 
