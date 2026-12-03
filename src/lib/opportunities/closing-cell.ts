@@ -1,6 +1,7 @@
 import { isClosingInPast } from '@/lib/dates'
 import {
   getBusinessDaysUntilClosing,
+  isClosingToday,
   urgencyLevel,
   URGENCY_META,
   type UrgencyKey,
@@ -35,8 +36,9 @@ export type ClosingCell =
   | { kind: 'closed'; label: string }
   | { kind: 'future'; primary: string; secondary: string; tone: UrgencyKey }
 
-function businessDaysPhrase(days: number): string {
-  if (days <= 0) return 'hoy'
+function businessDaysPhrase(closingDate: Date, days: number, now: Date): string {
+  if (isClosingToday(closingDate, now)) return 'hoy'
+  if (days <= 0) return 'pronto' // 0 business days but not today (weekend/holiday)
   if (days === 1) return 'mañana'
   return `en ${days} días hábiles`
 }
@@ -56,7 +58,7 @@ export function closingCellLabel(closingDate: Date | null, now: Date = new Date(
   return {
     kind: 'future',
     primary: formatClosingShort(closingDate),
-    secondary: businessDaysPhrase(businessDays),
+    secondary: businessDaysPhrase(closingDate, businessDays, now),
     // Not past (checked above), so urgencyLevel is non-null.
     tone: urgencyLevel(closingDate, now) ?? 'NORMAL',
   }

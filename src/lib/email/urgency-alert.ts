@@ -2,7 +2,9 @@ import { Resend } from 'resend'
 import type { CompanyConfig, Opportunity } from '@prisma/client'
 import { prisma } from '@/lib/db/prisma'
 import { getBusinessDaysUntilClosing } from '@/lib/pipeline/urgency'
+import { closingCountdownLabel } from '@/lib/urgency-utils'
 import { montevideoToday, formatClosingDateTime } from '@/lib/dates'
+import { opportunityPedido } from '@/lib/opportunities/opportunity-labels'
 import { emailShell, escapeHtml, renderFooter, renderHeader, shortDate } from './branding'
 import { getSiteUrl } from '@/lib/site-url'
 import { getEmailFrom, getEmailReplyTo } from './sender'
@@ -25,11 +27,15 @@ function alreadySentToday(sentAt: Date | null): boolean {
 export function buildUrgencyHtml(
   opportunity: Opportunity,
   companyName: string,
-  businessDays: number
+  _businessDays: number,
+  now: Date = new Date()
 ): string {
   const link = `${getSiteUrl()}/oportunidades/${opportunity.id}?tab=detalle`
   const organismo = escapeHtml(opportunity.organismo ?? '—')
-  const closing = escapeHtml(formatClosingDateTime(opportunity.closingDate as Date))
+  const closingDate = opportunity.closingDate as Date
+  const closing = escapeHtml(formatClosingDateTime(closingDate))
+  const countdown = escapeHtml(closingCountdownLabel(closingDate, now))
+  const pedido = escapeHtml(opportunityPedido(opportunity).text)
 
   const content = `
   <tr>
@@ -38,11 +44,14 @@ export function buildUrgencyHtml(
         <tr>
           <td style="background:#fef2f2;border-left:4px solid #dc2626;border-radius:8px;padding:16px;">
             <div style="font-size:12px;font-weight:700;letter-spacing:0.5px;color:#dc2626;margin-bottom:12px;">CIERRAN PRONTO</div>
-            <div style="font-size:16px;font-weight:700;color:#0c1e3c;">${escapeHtml(opportunity.title)}</div>
-            <div style="font-size:13px;font-weight:700;color:#dc2626;margin-top:6px;">CIERRA EN ${businessDays} DÍA${businessDays === 1 ? '' : 'S'} HÁBIL${businessDays === 1 ? '' : 'ES'} — ${closing}</div>
-            <div style="font-size:13px;color:#64748b;margin-top:4px;">${organismo} · Score ${opportunity.score}</div>
+            <div style="font-size:16px;font-weight:700;color:#0c1e3c;">${pedido}</div>
+            <div style="font-size:13px;font-weight:700;color:#dc2626;margin-top:6px;">${countdown}</div>
+            <div style="font-size:13px;color:#64748b;margin-top:4px;">${organismo} · ${closing} · Puntaje ${opportunity.score}</div>
             <div style="margin-top:14px;">
-              <a href="${link}" target="_blank" style="display:inline-block;font-size:14px;font-weight:600;color:#ffffff;background:#0c1e3c;padding:9px 16px;border-radius:6px;text-decoration:none;">Ver oportunidad →</a>
+              <a href="${link}" target="_blank" style="display:inline-block;font-size:14px;font-weight:600;color:#ffffff;background:#0c1e3c;padding:9px 16px;border-radius:6px;text-decoration:none;">Ver en Cribal →</a>
+            </div>
+            <div style="margin-top:8px;">
+              <a href="${escapeHtml(opportunity.url)}" target="_blank" style="font-size:12px;color:#64748b;text-decoration:underline;">Ver en ARCE</a>
             </div>
           </td>
         </tr>

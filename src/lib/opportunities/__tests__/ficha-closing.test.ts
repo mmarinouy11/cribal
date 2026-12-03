@@ -22,10 +22,11 @@ test('closing 13:00 evaluated at 19:00 → "Llamado cerrado", no urgency, "Cerra
   assert.equal(receptionSuffix(closed13, 0, now), 'Cerrado')
 })
 
-test('closing 20:00 evaluated at 19:00 → "Llamado abierto" and urgency as before', () => {
+test('closing 20:00 evaluated at 19:00 → "Llamado abierto", closes today → "Cierra hoy"', () => {
   assert.equal(fichaOpenState(true, open20, now), 'abierto')
   assert.equal(showUrgency(open20, now), true)
-  assert.equal(receptionSuffix(open20, 0, now), '0 día(s) hábil(es)')
+  // Closes today (never "0 día(s) hábil(es)").
+  assert.equal(receptionSuffix(open20, 0, now), 'Cierra hoy')
 })
 
 test('null closing → unchanged (open, no urgency, no suffix)', () => {

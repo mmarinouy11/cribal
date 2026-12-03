@@ -7,6 +7,9 @@ import { NICHE_CATEGORY_LABELS } from '../niches/labels'
 import { categoryLabel } from '../categories'
 import { montevideoToday, addCivilDays, isClosingInPast, formatClosingDateTime } from '../dates'
 import { isOpportunityActive } from '../opportunities/active'
+import { opportunityPedido, type PedidoFields } from '../opportunities/opportunity-labels'
+import { loadPedidoItemNames } from '../opportunities/pedido-items'
+import { closingCountdownLabel } from '@/lib/urgency-utils'
 
 // Statuses whose closing deserves a reminder: the user is actively working the
 // opportunity but has not bid yet. OFERTADA is excluded (already bid) and NUEVA is
@@ -181,22 +184,88 @@ function renderStats(totalFound: number, newToday: number, relevantCount: number
 // Content sections
 // ---------------------------------------------------------------------------
 
-function renderUrgentItem(opp: Opportunity): string {
-  const businessDays = opp.closingDate ? getBusinessDaysUntilClosing(opp.closingDate) : 0
-  const closing = opp.closingDate ? escapeHtml(formatClosingDateTime(opp.closingDate)) : ''
-  const organismo = opp.organismo ? escapeHtml(opp.organismo) : '—'
-  const link = `${getSiteUrl()}/oportunidades/${opp.id}?tab=detalle`
-  return `
-      <a href="${link}" target="_blank" style="font-size:15px;font-weight:700;color:#0c1e3c;text-decoration:none;">${escapeHtml(opp.title)}</a>
-      <div style="font-size:13px;font-weight:700;color:#dc2626;margin-top:4px;">CIERRA EN ${businessDays} DÍA${businessDays === 1 ? '' : 'S'} HÁBIL${businessDays === 1 ? '' : 'ES'}</div>
-      <div style="font-size:12px;color:#64748b;margin-top:2px;">${organismo} · ${closing} · Score ${opp.score}</div>
-      <div style="margin-top:6px;"><a href="${link}" target="_blank" style="font-size:13px;font-weight:600;color:#06b6d4;text-decoration:none;">Ver oportunidad →</a></div>`
+// --- Shared card pieces -----------------------------------------------------
+
+const CATEGORY_CHIP_MAX = 28
+
+/**
+ * Keep the category chip on one line without cutting a word in half: truncate at
+ * the last word boundary that fits and add "…". A single over-long word is cut
+ * hard (nothing else fits), still with the ellipsis.
+ */
+function truncateCategoryChip(label: string): string {
+  if (label.length <= CATEGORY_CHIP_MAX) return label
+  const slice = label.slice(0, CATEGORY_CHIP_MAX - 1)
+  const lastSpace = slice.lastIndexOf(' ')
+  const base = lastSpace > 0 ? slice.slice(0, lastSpace) : slice
+  return `${base.trimEnd()}…`
 }
 
-function renderUrgentSection(urgent: Opportunity[]): string {
+/** The pedido (what is being requested) used as every card's title. */
+function pedidoTitle(fields: PedidoFields, itemNames: string[] | undefined): string {
+  return escapeHtml(opportunityPedido(fields, itemNames).text)
+}
+
+/** Primary CTA present on every card: opens the ficha inside Cribal. */
+function primaryButton(href: string): string {
+  return `<a href="${href}" target="_blank" style="display:inline-block;font-size:14px;font-weight:600;color:#ffffff;background:#0c1e3c;padding:9px 16px;border-radius:6px;text-decoration:none;">Ver en Cribal →</a>`
+}
+
+/** Secondary, low-emphasis link to the original ARCE listing. */
+function arceLink(url: string): string {
+  return `<a href="${escapeHtml(url)}" target="_blank" style="font-size:12px;color:#64748b;text-decoration:underline;">Ver en ARCE</a>`
+}
+
+function fichaHref(oppId: string): string {
+  return `${getSiteUrl()}/oportunidades/${oppId}?tab=detalle`
+}
+
+/**
+ * Order used for "Relevantes" and "Otros nuevos": soonest closing first, nulls
+ * last; ties broken by higher puntaje. Stored closings share one wall-time
+ * encoding, so comparing getTime() orders them correctly.
+ */
+function byClosingThenScore(
+  a: { closingDate: Date | null; score: number | null },
+  b: { closingDate: Date | null; score: number | null }
+): number {
+  const ca = a.closingDate ? a.closingDate.getTime() : Number.POSITIVE_INFINITY
+  const cb = b.closingDate ? b.closingDate.getTime() : Number.POSITIVE_INFINITY
+  if (ca !== cb) return ca - cb
+  return (b.score ?? 0) - (a.score ?? 0)
+}
+
+// --- "Cierran pronto" --------------------------------------------------------
+
+function renderUrgentItem(opp: Opportunity, itemNames: Map<string, string[]>, now: Date): string {
+  const closing = opp.closingDate ? escapeHtml(formatClosingDateTime(opp.closingDate)) : ''
+  const organismo = opp.organismo ? escapeHtml(opp.organismo) : '—'
+  const countdown = opp.closingDate ? escapeHtml(closingCountdownLabel(opp.closingDate, now)) : ''
+  const meta = [organismo, closing, `Puntaje ${opp.score}`].filter(Boolean).join(' · ')
+  return `
+      <a href="${fichaHref(opp.id)}" target="_blank" style="font-size:15px;font-weight:700;color:#0c1e3c;text-decoration:none;">${pedidoTitle(
+        opp,
+        itemNames.get(opp.id)
+      )}</a>
+      ${
+        countdown
+          ? `<div style="font-size:13px;font-weight:700;color:#dc2626;margin-top:4px;">${countdown}</div>`
+          : ''
+      }
+      <div style="font-size:12px;color:#64748b;margin-top:2px;">${meta}</div>
+      <div style="margin-top:10px;">${primaryButton(fichaHref(opp.id))}</div>
+      <div style="margin-top:8px;">${arceLink(opp.url)}</div>`
+}
+
+function renderUrgentSection(
+  urgent: Opportunity[],
+  itemNames: Map<string, string[]>,
+  now: Date
+): string {
   if (urgent.length === 0) return ''
-  const items = urgent
-    .map(renderUrgentItem)
+  const items = [...urgent]
+    .sort(byClosingThenScore)
+    .map((opp) => renderUrgentItem(opp, itemNames, now))
     .join('<div style="height:1px;background:#fecaca;margin:14px 0;"></div>')
   return `
       <table role="presentation" width="100%" cellpadding="0" cellspacing="0" border="0" style="margin-bottom:24px;">
@@ -209,72 +278,154 @@ function renderUrgentSection(urgent: Opportunity[]): string {
       </table>`
 }
 
-function renderRelevantCard(opp: Opportunity): string {
+// --- "Relevantes para postular" ---------------------------------------------
+
+function renderRelevantCard(opp: Opportunity, itemNames: Map<string, string[]>, now: Date): string {
   const badge = scoreBadgeColors(opp.score)
   const categoryText = categoryLabel(opp.category)
-  const category = categoryText ? escapeHtml(categoryText) : ''
+  const category = categoryText ? escapeHtml(truncateCategoryChip(categoryText)) : ''
   const summary = opp.summary ? escapeHtml(opp.summary) : ''
   const play = opp.recommendedPlay ? escapeHtml(opp.recommendedPlay) : ''
   const organismo = opp.organismo ? escapeHtml(opp.organismo) : ''
+  const countdown = opp.closingDate ? escapeHtml(closingCountdownLabel(opp.closingDate, now)) : ''
   return `
       <table role="presentation" width="100%" cellpadding="0" cellspacing="0" border="0" style="margin-bottom:16px;">
         <tr>
           <td style="border:1px solid #e0f2fe;border-radius:8px;padding:16px;background:#ffffff;">
-            <span style="display:inline-block;font-weight:700;font-size:13px;padding:3px 10px;border-radius:9999px;color:${badge.color};background:${badge.background};">Score ${opp.score}</span>
+            <span style="display:inline-block;font-weight:700;font-size:13px;padding:3px 10px;border-radius:9999px;color:${badge.color};background:${badge.background};">Puntaje ${opp.score}</span>
             ${
               category
-                ? `<span style="display:inline-block;margin-left:6px;font-size:12px;padding:3px 10px;border-radius:9999px;color:#0e7490;background:#e0f2fe;">${category}</span>`
+                ? `<span style="display:inline-block;margin-left:6px;font-size:12px;padding:3px 10px;border-radius:9999px;white-space:nowrap;color:#0e7490;background:#e0f2fe;">${category}</span>`
                 : ''
             }
-            <div style="font-size:16px;font-weight:600;color:#0c1e3c;margin-top:10px;">${escapeHtml(opp.title)}</div>
+            <div style="font-size:16px;font-weight:600;color:#0c1e3c;margin-top:10px;">${pedidoTitle(
+              opp,
+              itemNames.get(opp.id)
+            )}</div>
             ${organismo ? `<div style="font-size:13px;color:#64748b;margin-top:4px;">${organismo}</div>` : ''}
+            ${
+              countdown
+                ? `<div style="font-size:13px;font-weight:600;color:#dc2626;margin-top:4px;">${countdown}</div>`
+                : ''
+            }
             ${summary ? `<div style="font-size:14px;color:#0c1e3c;margin-top:8px;">${summary}</div>` : ''}
             ${
               play
                 ? `<div style="font-size:14px;color:#0c1e3c;margin-top:8px;"><strong>Ángulo comercial:</strong> ${play}</div>`
                 : ''
             }
-            <div style="margin-top:14px;">
-              <a href="${escapeHtml(opp.url)}" target="_blank" style="display:inline-block;font-size:14px;font-weight:600;color:#ffffff;background:#0c1e3c;padding:9px 16px;border-radius:6px;text-decoration:none;">Ver licitación →</a>
-            </div>
+            <div style="margin-top:14px;">${primaryButton(fichaHref(opp.id))}</div>
+            <div style="margin-top:8px;">${arceLink(opp.url)}</div>
           </td>
         </tr>
       </table>`
 }
 
-function renderRelevantSection(relevant: Opportunity[]): string {
+function renderRelevantSection(
+  relevant: Opportunity[],
+  itemNames: Map<string, string[]>,
+  now: Date
+): string {
   if (relevant.length === 0) {
     // No empty block — just one explanatory line.
     return `<div style="font-size:14px;color:#64748b;margin-bottom:8px;">Sin oportunidades relevantes hoy. Abajo, los llamados nuevos del período.</div>`
   }
+  const ordered = [...relevant].sort(byClosingThenScore)
   return `
       <div style="font-size:18px;font-weight:700;color:#0c1e3c;margin:0 0 16px 0;">Relevantes para postular (${relevant.length})</div>
-      ${relevant.map(renderRelevantCard).join('')}`
+      ${ordered.map((opp) => renderRelevantCard(opp, itemNames, now)).join('')}`
 }
 
-function renderOtherItem(tender: NormalizedTender): string {
-  const description = tender.description ? escapeHtml(tender.description.slice(0, 100)) : ''
-  const organismo = tender.organismo ? escapeHtml(tender.organismo) : ''
+// --- "Otros llamados nuevos" -------------------------------------------------
+
+// A compact row for a new tender. When a saved opportunity exists we use its
+// pedido, closing date, puntaje and ficha link; otherwise we fall back to the
+// tender text and the opportunities list, so the primary CTA always stays inside
+// Cribal.
+interface OtherCard {
+  pedidoFields: PedidoFields
+  itemNames: string[] | undefined
+  organismo: string | null
+  closingDate: Date | null
+  score: number | null
+  fichaHref: string
+  arceUrl: string
+}
+
+function toOtherCard(
+  tender: NormalizedTender,
+  otherOpps: Map<string, Opportunity>,
+  itemNames: Map<string, string[]>
+): OtherCard {
+  const opp = otherOpps.get(tender.opportunityId)
+  if (opp) {
+    return {
+      pedidoFields: opp,
+      itemNames: itemNames.get(opp.id),
+      organismo: opp.organismo,
+      closingDate: opp.closingDate,
+      score: opp.score,
+      fichaHref: fichaHref(opp.id),
+      arceUrl: opp.url,
+    }
+  }
+  return {
+    pedidoFields: {
+      title: tender.title,
+      organismo: tender.organismo || null,
+      description: tender.description || null,
+      objectDescription: null,
+    },
+    itemNames: undefined,
+    organismo: tender.organismo || null,
+    closingDate: null,
+    score: null,
+    fichaHref: `${getSiteUrl()}/oportunidades`,
+    arceUrl: tender.url,
+  }
+}
+
+function renderOtherCard(card: OtherCard, now: Date): string {
+  const organismo = card.organismo ? escapeHtml(card.organismo) : ''
+  const metaBits = [
+    card.closingDate ? escapeHtml(closingCountdownLabel(card.closingDate, now)) : '',
+    card.score !== null ? `Puntaje ${card.score}` : '',
+  ].filter(Boolean)
   return `
-      <div style="padding:10px 0;border-top:1px solid #e0f2fe;">
-        <a href="${escapeHtml(tender.url)}" target="_blank" style="font-size:14px;font-weight:600;color:#0c1e3c;text-decoration:none;">${escapeHtml(tender.title)}</a>
-        ${description ? `<div style="font-size:13px;color:#64748b;margin-top:2px;">${description}</div>` : ''}
+      <div style="padding:12px 0;border-top:1px solid #e0f2fe;">
+        <div style="font-size:14px;font-weight:600;color:#0c1e3c;">${pedidoTitle(
+          card.pedidoFields,
+          card.itemNames
+        )}</div>
         ${organismo ? `<div style="font-size:12px;color:#94a3b8;margin-top:2px;">${organismo}</div>` : ''}
+        ${
+          metaBits.length > 0
+            ? `<div style="font-size:12px;color:#64748b;margin-top:2px;">${metaBits.join(' · ')}</div>`
+            : ''
+        }
+        <div style="margin-top:8px;">${primaryButton(card.fichaHref)}</div>
+        <div style="margin-top:6px;">${arceLink(card.arceUrl)}</div>
       </div>`
 }
 
-function renderOtherSection(others: NormalizedTender[]): string {
+function renderOtherSection(
+  others: NormalizedTender[],
+  otherOpps: Map<string, Opportunity>,
+  itemNames: Map<string, string[]>,
+  now: Date
+): string {
   const heading = `<div style="font-size:18px;font-weight:700;color:#0c1e3c;margin:24px 0 8px 0;">Otros llamados nuevos (${others.length})</div>`
   if (others.length === 0) {
     return `${heading}<div style="font-size:14px;color:#64748b;">No hay otros llamados nuevos hoy.</div>`
   }
-  const shown = others.slice(0, MAX_OTHER_TENDERS)
-  const rest = others.length - shown.length
+  const cards = others.map((t) => toOtherCard(t, otherOpps, itemNames)).sort(byClosingThenScore)
+  const shown = cards.slice(0, MAX_OTHER_TENDERS)
+  const rest = cards.length - shown.length
   const more =
     rest > 0
       ? `<div style="padding-top:12px;"><a href="${getSiteUrl()}/oportunidades" target="_blank" style="font-size:13px;font-weight:600;color:#06b6d4;text-decoration:none;">y ${rest} llamado${rest === 1 ? '' : 's'} más — ver todos en Cribal →</a></div>`
       : ''
-  return `${heading}${shown.map(renderOtherItem).join('')}${more}`
+  return `${heading}${shown.map((card) => renderOtherCard(card, now)).join('')}${more}`
 }
 
 function nicheCategoryLabel(category: NicheCategory): string {
@@ -304,18 +455,31 @@ function renderNichesSection(niches: NicheDigestItem[]): string {
       ${niches.map(renderNicheItem).join('')}`
 }
 
+/** Extra data the content needs to render pedido titles and link to fichas. */
+export interface DigestRenderOptions {
+  /** Item names per opportunity id, for the pedido (same grouping as the lists). */
+  itemNames?: Map<string, string[]>
+  /** Saved opportunity per external opportunityId, for the "otros nuevos" rows. */
+  otherOpps?: Map<string, Opportunity>
+  /** Reference instant for the closing countdown labels. */
+  now?: Date
+}
+
 function renderContent(
   relevant: Opportunity[],
   others: NormalizedTender[],
   urgent: Opportunity[],
-  niches: NicheDigestItem[]
+  niches: NicheDigestItem[],
+  itemNames: Map<string, string[]>,
+  otherOpps: Map<string, Opportunity>,
+  now: Date
 ): string {
   return `
   <tr>
     <td style="background:#ffffff;padding:24px 28px;">
-      ${renderUrgentSection(urgent)}
-      ${renderRelevantSection(relevant)}
-      ${renderOtherSection(others)}
+      ${renderUrgentSection(urgent, itemNames, now)}
+      ${renderRelevantSection(relevant, itemNames, now)}
+      ${renderOtherSection(others, otherOpps, itemNames, now)}
       ${renderNichesSection(niches)}
     </td>
   </tr>`
@@ -328,15 +492,27 @@ export function buildDigestHtml(
   niches: NicheDigestItem[],
   company: CompanyConfig,
   dateLabel: string,
-  totalFound: number
+  totalFound: number,
+  options: DigestRenderOptions = {}
 ): string {
   const relevantCount = savedOpportunities.length
   const newToday = relevantCount + otherTenders.length
+  const itemNames = options.itemNames ?? new Map<string, string[]>()
+  const otherOpps = options.otherOpps ?? new Map<string, Opportunity>()
+  const now = options.now ?? new Date()
 
   return emailShell(`
     ${renderHeader(company.companyName, dateLabel)}
     ${renderStats(totalFound, newToday, relevantCount)}
-    ${renderContent(savedOpportunities, otherTenders, urgentOpportunities, niches)}
+    ${renderContent(
+      savedOpportunities,
+      otherTenders,
+      urgentOpportunities,
+      niches,
+      itemNames,
+      otherOpps,
+      now
+    )}
     ${renderFooter()}
   `)
 }
@@ -370,16 +546,19 @@ export async function sendDigest(
   const candidateIds = allNewTenders
     .map((t) => t.opportunityId)
     .filter((id) => !savedIds.has(id))
+  // Full rows (not a narrow select): besides the status/closing guard, the
+  // "otros nuevos" rows reuse the saved opportunity's pedido, puntaje, closing
+  // date and ficha link when one exists.
   const savedRows =
     candidateIds.length > 0
       ? await prisma.opportunity.findMany({
           where: { companyId: company.id, opportunityId: { in: candidateIds } },
-          select: { opportunityId: true, status: true, closingDate: true },
         })
       : []
   const savedStatusMap = new Map<string, DigestOpportunityStatus>(
     savedRows.map((r) => [r.opportunityId, r])
   )
+  const otherOpps = new Map<string, Opportunity>(savedRows.map((r) => [r.opportunityId, r]))
   const { others: otherTenders, dropped: othersDropped } = selectOtherTenders(
     allNewTenders,
     savedIds,
@@ -430,6 +609,15 @@ export async function sendDigest(
   const newCount = relevantCount + otherTenders.length
   const subject = buildSubject(company.companyName, relevantCount, newCount, niches.length, now)
 
+  // Item names for the pedido titles (same grouping as the lists), loaded once
+  // for every opportunity we render: relevant + urgent + the saved opps behind
+  // the "otros nuevos" rows. Deduped by id.
+  const renderable = new Map<string, Opportunity>()
+  for (const opp of [...relevant, ...urgentOpportunities, ...otherOpps.values()]) {
+    renderable.set(opp.id, opp)
+  }
+  const itemNames = await loadPedidoItemNames([...renderable.values()])
+
   const html = buildDigestHtml(
     relevant,
     otherTenders,
@@ -437,7 +625,8 @@ export async function sendDigest(
     niches,
     company,
     longDate(now),
-    newCount
+    newCount,
+    { itemNames, otherOpps, now }
   )
 
   await getResend().emails.send({
