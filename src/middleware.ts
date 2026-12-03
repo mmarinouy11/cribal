@@ -2,6 +2,7 @@ import NextAuth from 'next-auth'
 import { NextResponse } from 'next/server'
 import { authConfig } from '@/lib/auth.config'
 import { getCanonicalHost } from '@/lib/site-url'
+import { isPublicPath } from '@/lib/middleware-paths'
 
 // Edge-safe auth instance: uses only authConfig (no Prisma/bcrypt), so the
 // middleware can run in the Edge Runtime.
@@ -41,22 +42,11 @@ export default auth((req) => {
     target.protocol = 'https:'
     return NextResponse.redirect(target, 301)
   }
-  const isAuthRoute =
-    // Public landing + marketing pages (free, no session).
-    pathname === '/' ||
-    pathname === '/socios' ||
-    pathname === '/empresas' ||
-    pathname === '/precios' ||
-    pathname === '/boletin-de-nichos' ||
-    pathname === '/robots.txt' ||
-    pathname === '/sitemap.xml' ||
-    pathname.startsWith('/login') ||
-    pathname.startsWith('/register') ||
-    // Self-service password reset (request page + single-use token page).
-    pathname.startsWith('/recuperar') ||
-    pathname.startsWith('/api/auth') ||
-    // Public catalog search: used during registration, before a session exists.
-    pathname.startsWith('/api/catalog')
+  // Public pages, auth/reset flows and every static asset served from /public
+  // (classified by isPublicPath) are reachable without a session. The canonical
+  // 301 above still runs first, so a legacy-host asset request is redirected to
+  // cribal.uy before this point rather than served from the old domain.
+  const isAuthRoute = isPublicPath(pathname)
 
   // Let Bearer-token requests to /api/runs through so the route handler can
   // validate the CRON_SECRET itself (the middleware can't, and has no session
