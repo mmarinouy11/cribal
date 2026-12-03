@@ -75,6 +75,15 @@ test('lead confirmation text carries the Cribal link for both kinds', () => {
   }
 })
 
+test('newsletter confirmation has enough real text: cadence, link, unsubscribe/reply', () => {
+  const text = buildLeadConfirmationText(LeadKind.NICHOS_NEWSLETTER)
+  // Several sentences worth of body, not a one-liner.
+  assert.ok(text.length > 220, 'newsletter copy too short')
+  assert.ok(text.includes('semana'), 'should state how often')
+  assert.ok(text.includes('cribal.uy'))
+  assert.ok(/baja|respond/i.test(text), 'should explain unsubscribe/reply')
+})
+
 test('reset-link text carries the single-use URL', () => {
   const url = 'https://cribal.uy/recuperar/abc123'
   const text = buildResetLinkText('Ana', url)

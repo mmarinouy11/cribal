@@ -14,34 +14,50 @@ function getResend(): Resend {
   return cachedResend
 }
 
-const CONFIRMATION_COPY: Record<LeadKind, { subject: string; heading: string; body: string }> = {
+const CONFIRMATION_COPY: Record<
+  LeadKind,
+  { subject: string; heading: string; paragraphs: string[] }
+> = {
   NICHOS_NEWSLETTER: {
     subject: 'Cribal · Te suscribiste al Boletín de Nichos',
     heading: 'Listo, estás suscripto',
-    body: 'Te vamos a mandar los nichos de tu rubro: licitaciones que quedaron desiertas o con ofertas rechazadas, o sea demanda del Estado que nadie cubrió. Podés darte de baja cuando quieras.',
+    paragraphs: [
+      'Cada semana te mandamos los nichos de tu rubro: licitaciones del Estado uruguayo que quedaron desiertas o con todas las ofertas rechazadas, es decir demanda real que nadie llegó a cubrir.',
+      'Vas a recibir un email por semana, sin spam. Podés conocer más y registrar tu empresa en cribal.uy.',
+      'Si en algún momento no lo querés más, te podés dar de baja con un clic desde el pie de cada email, o simplemente respondé a este correo y lo hacemos nosotros.',
+    ],
   },
   CONTACT: {
     subject: 'Cribal · Recibimos tu mensaje',
     heading: 'Recibimos tu mensaje',
-    body: 'Gracias por escribirnos. Te vamos a responder por este mismo email a la brevedad.',
+    paragraphs: [
+      'Gracias por escribirnos. Un integrante del equipo te va a responder por este mismo email dentro de las próximas 24 a 48 horas hábiles.',
+      'Mientras tanto, podés conocer más sobre cómo Cribal detecta oportunidades de compras estatales en cribal.uy.',
+    ],
   },
 }
 
 /** Plain-text confirmation, from the same copy as the HTML. */
 export function buildLeadConfirmationText(kind: LeadKind): string {
   const copy = CONFIRMATION_COPY[kind]
-  return [copy.heading, '', copy.body, '', `Abrir Cribal: ${getSiteUrl()}`].join('\n')
+  return [copy.heading, '', ...copy.paragraphs, '', `Abrir Cribal: ${getSiteUrl()}`].join('\n')
 }
 
 /** Short Spanish confirmation to the lead. */
 export async function sendLeadConfirmation(kind: LeadKind, email: string): Promise<void> {
   const copy = CONFIRMATION_COPY[kind]
+  const paragraphs = copy.paragraphs
+    .map(
+      (p) =>
+        `<p style="margin:0 0 12px 0;font-size:14px;color:#334155;line-height:1.5;">${escapeHtml(p)}</p>`
+    )
+    .join('')
   const html = emailShell(`
     ${renderHeader(copy.heading)}
     <tr>
       <td style="background:#ffffff;padding:24px 28px;">
-        <p style="margin:0;font-size:14px;color:#334155;line-height:1.5;">${escapeHtml(copy.body)}</p>
-        <p style="margin:16px 0 0;"><a href="${getSiteUrl()}" target="_blank" style="font-size:14px;font-weight:600;color:#06b6d4;text-decoration:none;">Abrir Cribal →</a></p>
+        ${paragraphs}
+        <p style="margin:4px 0 0;"><a href="${getSiteUrl()}" target="_blank" style="font-size:14px;font-weight:600;color:#06b6d4;text-decoration:none;">Abrir Cribal →</a></p>
       </td>
     </tr>
     ${renderFooter()}
