@@ -34,6 +34,8 @@ export function isPublicPath(pathname: string): boolean {
     pathname.startsWith('/register') ||
     // Self-service password reset (request page + single-use token page).
     pathname.startsWith('/recuperar') ||
+    // Public one-click email unsubscribe endpoint.
+    pathname.startsWith('/baja') ||
     pathname.startsWith('/api/auth') ||
     // Public catalog search: used during registration, before a session exists.
     pathname.startsWith('/api/catalog')

@@ -21,6 +21,7 @@ const REMINDER_STATUSES: OpportunityStatus[] = [
 import { formatRelativeTime } from '../format'
 import { getSiteUrl } from '@/lib/site-url'
 import { getEmailFrom, getEmailReplyTo } from './sender'
+import { unsubscribeHeaders, unsubscribeUrl, type UnsubscribeTarget } from './unsubscribe'
 import {
   emailShell,
   escapeHtml,
@@ -463,6 +464,8 @@ export interface DigestRenderOptions {
   otherOpps?: Map<string, Opportunity>
   /** Reference instant for the closing countdown labels. */
   now?: Date
+  /** One-click link to manage/stop notifications (shown in the footer). */
+  unsubscribeUrl?: string
 }
 
 function renderContent(
@@ -500,6 +503,9 @@ export function buildDigestHtml(
   const itemNames = options.itemNames ?? new Map<string, string[]>()
   const otherOpps = options.otherOpps ?? new Map<string, Opportunity>()
   const now = options.now ?? new Date()
+  const footerNote = options.unsubscribeUrl
+    ? `<a href="${options.unsubscribeUrl}" target="_blank" style="color:#7dd3fc;text-decoration:underline;">Cambiar mis notificaciones</a>`
+    : undefined
 
   return emailShell(`
     ${renderHeader(company.companyName, dateLabel)}
@@ -513,7 +519,7 @@ export function buildDigestHtml(
       otherOpps,
       now
     )}
-    ${renderFooter()}
+    ${renderFooter(footerNote)}
   `)
 }
 
@@ -600,7 +606,7 @@ export function buildDigestText(
   company: CompanyConfig,
   dateLabel: string,
   totalFound: number,
-  options: DigestRenderOptions & { unsubscribeUrl?: string } = {}
+  options: DigestRenderOptions = {}
 ): string {
   const itemNames = options.itemNames ?? new Map<string, string[]>()
   const otherOpps = options.otherOpps ?? new Map<string, Opportunity>()
@@ -727,7 +733,15 @@ export async function sendDigest(
   }
   const itemNames = await loadPedidoItemNames([...renderable.values()])
 
-  const renderOptions = { itemNames, otherOpps, now }
+  // One-click "manage notifications" for the digest. For a company this does NOT
+  // silently disable emails — /baja explains how to change them in Configuración.
+  const unsubTarget: UnsubscribeTarget = { t: 'digest', companyId: company.id }
+  const renderOptions = {
+    itemNames,
+    otherOpps,
+    now,
+    unsubscribeUrl: unsubscribeUrl(unsubTarget),
+  }
   const html = buildDigestHtml(
     relevant,
     otherTenders,
@@ -756,6 +770,7 @@ export async function sendDigest(
     html,
     text,
     replyTo: getEmailReplyTo(),
+    headers: unsubscribeHeaders(unsubTarget),
   })
 
   // Mark the closing reminders included in this email so they are not repeated.

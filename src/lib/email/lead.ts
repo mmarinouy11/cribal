@@ -3,6 +3,7 @@ import { LeadKind } from '@prisma/client'
 import { emailShell, escapeHtml, renderFooter, renderHeader } from './branding'
 import { getSiteUrl } from '@/lib/site-url'
 import { getEmailFrom, getEmailReplyTo } from './sender'
+import { unsubscribeHeaders, unsubscribeUrl, type UnsubscribeTarget } from './unsubscribe'
 
 // Transactional emails for landing leads. Sending must never lose a stored lead,
 // so callers wrap these in try/catch and ignore failures.
@@ -38,9 +39,13 @@ const CONFIRMATION_COPY: Record<
 }
 
 /** Plain-text confirmation, from the same copy as the HTML. */
-export function buildLeadConfirmationText(kind: LeadKind): string {
+export function buildLeadConfirmationText(kind: LeadKind, email?: string): string {
   const copy = CONFIRMATION_COPY[kind]
-  return [copy.heading, '', ...copy.paragraphs, '', `Abrir Cribal: ${getSiteUrl()}`].join('\n')
+  const lines = [copy.heading, '', ...copy.paragraphs, '', `Abrir Cribal: ${getSiteUrl()}`]
+  if (kind === LeadKind.NICHOS_NEWSLETTER && email) {
+    lines.push('', `Darte de baja: ${unsubscribeUrl({ t: 'newsletter', email })}`)
+  }
+  return lines.join('\n')
 }
 
 /** Short Spanish confirmation to the lead. */
@@ -52,6 +57,15 @@ export async function sendLeadConfirmation(kind: LeadKind, email: string): Promi
         `<p style="margin:0 0 12px 0;font-size:14px;color:#334155;line-height:1.5;">${escapeHtml(p)}</p>`
     )
     .join('')
+
+  // The Boletín de Nichos is bulk mail: give it a one-click unsubscribe (body
+  // link + List-Unsubscribe headers). The contact reply is transactional.
+  const isNewsletter = kind === LeadKind.NICHOS_NEWSLETTER
+  const target: UnsubscribeTarget = { t: 'newsletter', email }
+  const footerNote = isNewsletter
+    ? `<a href="${escapeHtml(unsubscribeUrl(target))}" target="_blank" style="color:${'#7dd3fc'};text-decoration:underline;">Darme de baja del Boletín de Nichos</a>`
+    : undefined
+
   const html = emailShell(`
     ${renderHeader(copy.heading)}
     <tr>
@@ -60,15 +74,16 @@ export async function sendLeadConfirmation(kind: LeadKind, email: string): Promi
         <p style="margin:4px 0 0;"><a href="${getSiteUrl()}" target="_blank" style="font-size:14px;font-weight:600;color:#06b6d4;text-decoration:none;">Abrir Cribal →</a></p>
       </td>
     </tr>
-    ${renderFooter()}
+    ${renderFooter(footerNote)}
   `)
   await getResend().emails.send({
     from: getEmailFrom(),
     to: email,
     subject: copy.subject,
     html,
-    text: buildLeadConfirmationText(kind),
+    text: buildLeadConfirmationText(kind, email),
     replyTo: getEmailReplyTo(),
+    ...(isNewsletter ? { headers: unsubscribeHeaders(target) } : {}),
   })
 }
 

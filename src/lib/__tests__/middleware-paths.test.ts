@@ -43,6 +43,7 @@ test('public marketing and auth pages need no session', () => {
     '/register',
     '/recuperar',
     '/recuperar/abc123',
+    '/baja',
     '/api/auth/session',
     '/api/catalog/search',
   ]) {

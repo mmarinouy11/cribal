@@ -624,6 +624,8 @@ model LandingLead {
   utmMedium    String?
   utmCampaign  String?
   referrer     String?
+  // Set when a NICHOS_NEWSLETTER lead unsubscribes via the one-click /baja link.
+  unsubscribedAt DateTime?
   createdAt    DateTime @default(now())
   updatedAt    DateTime @updatedAt
 
