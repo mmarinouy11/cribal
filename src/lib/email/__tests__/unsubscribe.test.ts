@@ -11,11 +11,16 @@ import {
   verifyUnsubscribeToken,
   unsubscribeUrl,
   unsubscribeHeaders,
+  removeEmailFromList,
   type UnsubscribeTarget,
 } from '../unsubscribe'
 
 const newsletter: UnsubscribeTarget = { t: 'newsletter', email: 'ana@example.com' }
-const digest: UnsubscribeTarget = { t: 'digest', companyId: 'company-123' }
+const digest: UnsubscribeTarget = {
+  t: 'digest',
+  companyId: 'company-123',
+  email: 'ana@example.com',
+}
 
 test('a signed token round-trips back to its target', () => {
   assert.deepEqual(verifyUnsubscribeToken(signUnsubscribeToken(newsletter)), newsletter)
@@ -64,4 +69,33 @@ test('one-click headers carry the https URL and One-Click post', () => {
   const headers = unsubscribeHeaders(digest)
   assert.ok(headers['List-Unsubscribe'].includes('https://cribal.uy/baja?token='))
   assert.equal(headers['List-Unsubscribe-Post'], 'List-Unsubscribe=One-Click')
+})
+
+test('a digest token round-trips with both companyId and recipient email', () => {
+  const back = verifyUnsubscribeToken(signUnsubscribeToken(digest))
+  assert.deepEqual(back, digest)
+})
+
+test('a digest payload without the email fails the shape check', () => {
+  // A digest token must carry companyId AND email; a payload missing email is
+  // rejected regardless of signature (the signature is wrong here too).
+  const payloadLess = Buffer.from(JSON.stringify({ t: 'digest', companyId: 'c1' }), 'utf8').toString(
+    'base64url'
+  )
+  assert.equal(verifyUnsubscribeToken(`${payloadLess}.whatever`), null)
+})
+
+test('removeEmailFromList removes only the target address and is idempotent', () => {
+  const list = ['ana@example.com', 'ceo@example.com', 'ops@example.com']
+  const after = removeEmailFromList(list, 'ana@example.com')
+  assert.deepEqual(after, ['ceo@example.com', 'ops@example.com'])
+  // Idempotent: removing an address already gone leaves the list unchanged.
+  assert.deepEqual(removeEmailFromList(after, 'ana@example.com'), after)
+  // Case-insensitive match.
+  assert.deepEqual(removeEmailFromList(list, 'ANA@Example.com'), [
+    'ceo@example.com',
+    'ops@example.com',
+  ])
+  // Unknown address: no change.
+  assert.deepEqual(removeEmailFromList(list, 'nobody@example.com'), list)
 })

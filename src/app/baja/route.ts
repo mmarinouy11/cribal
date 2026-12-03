@@ -1,23 +1,57 @@
 import type { NextRequest } from 'next/server'
 import { prisma } from '@/lib/db/prisma'
 import { getSiteUrl } from '@/lib/site-url'
-import { verifyUnsubscribeToken, type UnsubscribeTarget } from '@/lib/email/unsubscribe'
+import {
+  removeEmailFromList,
+  verifyUnsubscribeToken,
+  type UnsubscribeTarget,
+} from '@/lib/email/unsubscribe'
 
 // Public one-click unsubscribe endpoint. The token is HMAC-signed (no DB token
 // table). GET renders a human page; POST handles RFC 8058 one-click (mail
 // clients POST to the List-Unsubscribe URL). For the newsletter we mark the
-// lead unsubscribed; for the company digest we never silently disable emails —
-// we explain how to change them in Configuración.
+// lead unsubscribed; for the daily digest we remove only the clicking recipient
+// from the company's notification list (mailbox providers expect the one-click
+// POST to actually take effect, or users mark us as spam).
+
+interface UnsubscribeResult {
+  /** Company display name, for the digest confirmation page. */
+  companyName?: string
+}
 
 /** Apply the effect of a verified token. Idempotent. */
-async function applyUnsubscribe(target: UnsubscribeTarget): Promise<void> {
+async function applyUnsubscribe(target: UnsubscribeTarget): Promise<UnsubscribeResult> {
   if (target.t === 'newsletter') {
     await prisma.landingLead.updateMany({
       where: { kind: 'NICHOS_NEWSLETTER', email: target.email },
       data: { unsubscribedAt: new Date() },
     })
+    return {}
   }
-  // 'digest': no mutation — the page explains how to manage notifications.
+
+  // Digest: remove ONLY this recipient from the company's notificationEmails;
+  // the other recipients keep getting it. Idempotent — if the address is already
+  // gone, the list is unchanged and nothing is logged.
+  const company = await prisma.companyConfig.findUnique({ where: { id: target.companyId } })
+  if (!company) return {}
+  const next = removeEmailFromList(company.notificationEmails, target.email)
+  if (next.length !== company.notificationEmails.length) {
+    await prisma.companyConfig.update({
+      where: { id: company.id },
+      data: { notificationEmails: next },
+    })
+    console.log(`[CRIBAL][EMAIL] baja empresa=${company.companyName} email=${target.email}`)
+  }
+  return { companyName: company.companyName }
+}
+
+function escapeHtml(str: string): string {
+  return str
+    .replace(/&/g, '&amp;')
+    .replace(/</g, '&lt;')
+    .replace(/>/g, '&gt;')
+    .replace(/"/g, '&quot;')
+    .replace(/'/g, '&#39;')
 }
 
 function tokenFromRequest(req: NextRequest): string {
@@ -58,7 +92,7 @@ export async function GET(req: NextRequest): Promise<Response> {
     )
   }
 
-  await applyUnsubscribe(target)
+  const result = await applyUnsubscribe(target)
 
   if (target.t === 'newsletter') {
     return htmlPage(
@@ -69,11 +103,14 @@ export async function GET(req: NextRequest): Promise<Response> {
     )
   }
 
-  // Digest: do not disable company emails silently — point to Configuración.
+  // Digest: this recipient was removed from the company's notification list.
+  const empresa = escapeHtml(result.companyName ?? 'tu empresa')
+  const email = escapeHtml(target.email)
   return htmlPage(
-    'Gestionar notificaciones',
-    `<h1 style="font-size:18px;color:#0c1e3c;margin:16px 0 8px;">Gestioná tus notificaciones</h1>
-     <p style="font-size:14px;color:#334155;line-height:1.5;margin:0;">Los emails del resumen diario llegan a toda tu empresa, así que no los desactivamos desde este enlace. Entrá a Configuración en Cribal para cambiar la frecuencia, elegir "solo cuando hay algo relevante" o ajustar los destinatarios.</p>
+    'Te diste de baja del resumen',
+    `<h1 style="font-size:18px;color:#0c1e3c;margin:16px 0 8px;">Listo, te diste de baja</h1>
+     <p style="font-size:14px;color:#334155;line-height:1.5;margin:0;">No vas a recibir más el resumen diario de ${empresa} en ${email}. Los demás destinatarios de tu empresa lo siguen recibiendo.</p>
+     <p style="font-size:14px;color:#334155;line-height:1.5;margin:12px 0 0;">¿Fue un error? Podés volver a agregar tu email desde Configuración (necesitás iniciar sesión).</p>
      <p style="margin:16px 0 0;"><a href="${getSiteUrl()}/configuracion" style="font-size:14px;font-weight:600;color:#06b6d4;text-decoration:none;">Abrir Configuración →</a></p>`
   )
 }

@@ -8,7 +8,16 @@ import { getEmailReplyTo } from './sender'
 
 export type UnsubscribeTarget =
   | { t: 'newsletter'; email: string }
-  | { t: 'digest'; companyId: string }
+  | { t: 'digest'; companyId: string; email: string }
+
+/**
+ * Remove one recipient from a notification list, case-insensitively. Pure and
+ * idempotent: an address that is not present leaves the list unchanged.
+ */
+export function removeEmailFromList(list: string[], email: string): string[] {
+  const target = email.trim().toLowerCase()
+  return list.filter((e) => e.trim().toLowerCase() !== target)
+}
 
 function secret(): string {
   // NEXTAUTH_SECRET is always set in production (NextAuth needs it); fall back to
@@ -35,7 +44,14 @@ function isTarget(value: unknown): value is UnsubscribeTarget {
   if (typeof value !== 'object' || value === null) return false
   const v = value as Record<string, unknown>
   if (v.t === 'newsletter') return typeof v.email === 'string' && v.email.length > 0
-  if (v.t === 'digest') return typeof v.companyId === 'string' && v.companyId.length > 0
+  if (v.t === 'digest') {
+    return (
+      typeof v.companyId === 'string' &&
+      v.companyId.length > 0 &&
+      typeof v.email === 'string' &&
+      v.email.length > 0
+    )
+  }
   return false
 }
 

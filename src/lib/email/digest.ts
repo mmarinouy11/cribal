@@ -733,45 +733,53 @@ export async function sendDigest(
   }
   const itemNames = await loadPedidoItemNames([...renderable.values()])
 
-  // One-click "manage notifications" for the digest. For a company this does NOT
-  // silently disable emails — /baja explains how to change them in Configuración.
-  const unsubTarget: UnsubscribeTarget = { t: 'digest', companyId: company.id }
-  const renderOptions = {
-    itemNames,
-    otherOpps,
-    now,
-    unsubscribeUrl: unsubscribeUrl(unsubTarget),
-  }
-  const html = buildDigestHtml(
-    relevant,
-    otherTenders,
-    urgentOpportunities,
-    niches,
-    company,
-    longDate(now),
-    newCount,
-    renderOptions
-  )
-  const text = buildDigestText(
-    relevant,
-    otherTenders,
-    urgentOpportunities,
-    niches,
-    company,
-    longDate(now),
-    newCount,
-    renderOptions
-  )
+  // Send one message per recipient so each carries a one-click unsubscribe token
+  // scoped to THAT address. A single multi-recipient send would share one token,
+  // and a mailbox provider's one-click POST could then remove the wrong person.
+  // An empty list simply loops zero times (no send, no throw).
+  for (const recipient of company.notificationEmails) {
+    const unsubTarget: UnsubscribeTarget = {
+      t: 'digest',
+      companyId: company.id,
+      email: recipient,
+    }
+    const renderOptions = {
+      itemNames,
+      otherOpps,
+      now,
+      unsubscribeUrl: unsubscribeUrl(unsubTarget),
+    }
+    const html = buildDigestHtml(
+      relevant,
+      otherTenders,
+      urgentOpportunities,
+      niches,
+      company,
+      longDate(now),
+      newCount,
+      renderOptions
+    )
+    const text = buildDigestText(
+      relevant,
+      otherTenders,
+      urgentOpportunities,
+      niches,
+      company,
+      longDate(now),
+      newCount,
+      renderOptions
+    )
 
-  await getResend().emails.send({
-    from: getEmailFrom(),
-    to: company.notificationEmails,
-    subject,
-    html,
-    text,
-    replyTo: getEmailReplyTo(),
-    headers: unsubscribeHeaders(unsubTarget),
-  })
+    await getResend().emails.send({
+      from: getEmailFrom(),
+      to: recipient,
+      subject,
+      html,
+      text,
+      replyTo: getEmailReplyTo(),
+      headers: unsubscribeHeaders(unsubTarget),
+    })
+  }
 
   // Mark the closing reminders included in this email so they are not repeated.
   for (const { opp, stage } of dueReminders) {
