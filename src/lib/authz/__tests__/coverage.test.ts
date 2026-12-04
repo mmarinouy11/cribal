@@ -46,6 +46,7 @@ const ALLOW_LIST: Record<string, { kind: Kind; why: string }> = {
   'src/lib/actions/admin.ts#resetUserPassword': { kind: 'platform-admin', why: '/admin panel' },
   'src/lib/actions/admin.ts#triggerCompanyPipeline': { kind: 'platform-admin', why: '/admin panel' },
   'src/lib/actions/admin.ts#triggerAllPipelines': { kind: 'platform-admin', why: '/admin panel' },
+  'src/lib/actions/admin.ts#manageSubscription': { kind: 'platform-admin', why: '/admin panel: manual subscription management (M5)' },
   'src/app/api/admin/leads/route.ts#GET': { kind: 'platform-admin', why: 'leads CSV export for staff' },
   'src/lib/actions/company-selection.ts#enterAdminView': { kind: 'platform-admin', why: 'read-only "ver como" cookie; re-verified per request' },
   // --- no data access --------------------------------------------------------
@@ -130,6 +131,25 @@ test('every guarded server action returns a typed result (runAction), never thro
     })
     .map((e) => e.key)
   assert.deepEqual(missing, [])
+})
+
+test('M4 organization actions are guarded (never allow-listed)', () => {
+  const orgActions = [
+    'src/lib/actions/organization.ts#createCompanyForOrganization',
+    'src/lib/actions/organization.ts#renameOrganization',
+    'src/lib/actions/organization.ts#upgradeToSocio',
+    'src/lib/actions/company-lookup.ts#lookupCompanyForOrganization',
+    'src/lib/actions/config.ts#generateCompanyConfigForOrganization',
+    'src/lib/actions/register.ts#fetchAndClassifyValidationSampleForOrganization',
+    'src/lib/actions/register.ts#reclassifyValidationItemsForOrganization',
+    'src/lib/actions/onboarding-suggestions.ts#suggestAdjustmentsFromMarksForOrganization',
+  ]
+  for (const key of orgActions) {
+    const found = actions.find((e) => e.key === key)
+    assert.ok(found, `${key} not found`)
+    assert.ok(found.hasContext && found.hasGuard, `${key} must call getRequestContext + a guard`)
+    assert.equal(ALLOW_LIST[key], undefined, `${key} must not be allow-listed`)
+  }
 })
 
 test('the allow-list has no stale entries', () => {

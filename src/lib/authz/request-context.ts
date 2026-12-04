@@ -5,8 +5,16 @@ import { redirect } from 'next/navigation'
 import { auth } from '@/lib/auth'
 import { prisma } from '@/lib/db/prisma'
 import type { Capability, CompanyRef } from './decide-access'
-import { ForbiddenError, UnauthorizedError } from './errors'
-import { authorizeCompany, platformAdminViewCompany, type CompanyScope } from './guards'
+import { ForbiddenError, ReadOnlyError, UnauthorizedError } from './errors'
+import { getAccessLevel, type AccessLevel } from '../subscriptions/rules'
+import {
+  authorizeCompany,
+  platformAdminViewCompany,
+  requireOrgRole,
+  type CompanyScope,
+} from './guards'
+import type { MembershipFact } from './decide-access'
+import type { OrgKind, OrgRole, PlanCode, SubscriptionStatus } from '@prisma/client'
 import {
   accessibleCompanies,
   buildRequestContext,
@@ -108,6 +116,18 @@ function toOption(row: { id: string; companyName: string; organizationId: string
 }
 
 /**
+ * The access level of an organization's subscription right now (FULL or
+ * READ_ONLY). Cached per request. Missing subscription (legacy) → FULL.
+ */
+export const loadOrgAccessLevel = requestCache(async (organizationId: string): Promise<AccessLevel> => {
+  const sub = await prisma.subscription.findUnique({
+    where: { organizationId },
+    select: { status: true, trialEndsAt: true },
+  })
+  return getAccessLevel(sub, new Date())
+})
+
+/**
  * Every company the caller can access (org companies per role/scope, plus
  * CompanyAccess), verified with decideCompanyAccess, in the selector's order.
  * Cached per request.
@@ -139,7 +159,14 @@ export const getActiveCompany = requestCache(
         ? prisma.companyConfig.findUnique({ where: { id: adminViewId }, select: companyOptionSelect })
         : Promise.resolve(null),
     ])
-    return resolveActiveCompany(ctx, accessible, adminRow ? toOption(adminRow) : null)
+    const active = resolveActiveCompany(ctx, accessible, adminRow ? toOption(adminRow) : null)
+    if (!active || active.mode !== 'MEMBER') return active
+    // A read-only subscription keeps READ only, so the UI hides every mutation.
+    const company = accessible.find((c) => c.id === active.companyId)
+    if (company && (await loadOrgAccessLevel(company.organizationId)) === 'READ_ONLY') {
+      return { ...active, capabilities: new Set(['READ'] as const), readOnlyPlan: true }
+    }
+    return active
   }
 )
 
@@ -171,7 +198,12 @@ export async function requireCompanyAccess(
     }
   }
   const company = companyId ? await loadCompanyRef(companyId) : null
-  return authorizeCompany(ctx, company, capability)
+  const scope = authorizeCompany(ctx, company, capability)
+  // Writes need an active plan (trial running or activated).
+  if (capability !== 'READ' && company && (await loadOrgAccessLevel(company.organizationId)) === 'READ_ONLY') {
+    throw new ReadOnlyError()
+  }
+  return scope
 }
 
 /** Like requireCompanyAccess, but returns null instead of throwing ForbiddenError. */
@@ -236,6 +268,70 @@ export async function recordPageAccess(
   const accessible = await listAccessibleCompanies(ctx)
   return accessible.some((c) => c.id === ownerCompanyId) ? { kind: 'other-company' } : { kind: 'no-access' }
 }
+
+/**
+ * Require OWNER/ADMIN (MANAGE_ORG) on `organizationId`. Never in the
+ * read-only admin "ver como" view. Throws ForbiddenError otherwise.
+ */
+export async function requireOrgManager(
+  ctx: RequestContext,
+  organizationId: string,
+  roles: readonly OrgRole[] = ['OWNER', 'ADMIN']
+): Promise<MembershipFact> {
+  if ((await getActiveCompany(ctx))?.mode === 'ADMIN_VIEW') throw new ForbiddenError()
+  const membership = requireOrgRole(ctx, organizationId, roles)
+  if ((await loadOrgAccessLevel(organizationId)) === 'READ_ONLY') throw new ReadOnlyError()
+  return membership
+}
+
+export interface OrganizationSubscription {
+  plan: PlanCode
+  status: SubscriptionStatus
+  trialEndsAt: Date | null
+  courtesy: boolean
+}
+
+export interface ActiveOrganization {
+  id: string
+  name: string
+  kind: OrgKind
+  /** Null only for legacy data (migration 33 backfills every organization). */
+  subscription: OrganizationSubscription | null
+  /** The caller's role in it. */
+  role: OrgRole
+  /** OWNER or ADMIN: may administer it ("Mi organización", add companies). */
+  canManage: boolean
+}
+
+/**
+ * The organization of the active company, when the caller is a member of it
+ * (null in the admin view, for a VIEWER, or without an active company).
+ */
+export const getActiveOrganization = requestCache(
+  async (ctx: RequestContext): Promise<ActiveOrganization | null> => {
+    const active = await getActiveCompany(ctx)
+    if (!active || active.mode !== 'MEMBER') return null
+    const company = await loadCompanyRef(active.companyId)
+    if (!company) return null
+    const membership = ctx.memberships.find((m) => m.organizationId === company.organizationId)
+    if (!membership) return null
+    const org = await prisma.organization.findUnique({
+      where: { id: company.organizationId },
+      select: {
+        id: true,
+        name: true,
+        kind: true,
+        subscription: { select: { plan: true, status: true, trialEndsAt: true, courtesy: true } },
+      },
+    })
+    if (!org) return null
+    return {
+      ...org,
+      role: membership.role,
+      canManage: membership.role === 'OWNER' || membership.role === 'ADMIN',
+    }
+  }
+)
 
 /** For server components: the context, or a redirect to /login (as before). */
 export async function getPageContext(): Promise<RequestContext> {

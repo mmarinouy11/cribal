@@ -10,6 +10,13 @@ import { prisma } from '@/lib/db/prisma'
 import { runPipeline, runPipelineAllCompanies } from '@/lib/pipeline'
 import { sendPasswordResetEmail } from '@/lib/email/password-reset'
 import {
+  applyAdminOperation,
+  operationLabel,
+  parseOperation,
+  type SubscriptionOperation,
+} from '@/lib/subscriptions/admin-ops'
+import { initialSubscription, kindForPlan, planForKind } from '@/lib/subscriptions/rules'
+import {
   ActionError,
   NotFoundError,
   runAction,
@@ -17,8 +24,10 @@ import {
 } from '@/lib/authz/action-result'
 
 /** Platform staff only — role reloaded from the database on every call. */
-async function requireAdmin(): Promise<void> {
-  requirePlatformAdmin(await getRequestContext())
+async function requireAdmin(): Promise<string> {
+  const ctx = await getRequestContext()
+  requirePlatformAdmin(ctx)
+  return ctx.userId
 }
 
 function isValidRegistrationStatus(value: string): value is RegistrationStatus {
@@ -107,5 +116,45 @@ export async function triggerAllPipelines(): Promise<ActionResult> {
       const message = error instanceof Error ? error.message : String(error)
       console.error(`[CRIBAL][ADMIN] Error en pipeline de todas las empresas: ${message}`)
   })
+  })
+}
+
+/**
+ * Manage an organization's subscription by hand (no payments yet): activate,
+ * extend / edit the trial, courtesy flag, plan, cancel, reactivate. Platform
+ * ADMIN only (DB role re-checked on every call). Logged [CRIBAL][SUBS].
+ */
+export async function manageSubscription(
+  organizationId: string,
+  rawOperation: SubscriptionOperation
+): Promise<ActionResult> {
+  return runAction(async () => {
+    const adminId = await requireAdmin()
+    const operation = parseOperation(rawOperation)
+    if (!operation) throw new ActionError('INVALID', 'Operación inválida')
+    const org = await prisma.organization.findUnique({
+      where: { id: organizationId },
+      select: { id: true, kind: true, subscription: true },
+    })
+    if (!org) throw new NotFoundError('No encontramos esa organización.')
+    const now = new Date()
+    // Legacy organization without subscription: start from a trial for its kind.
+    const sub =
+      org.subscription ??
+      (await prisma.subscription.create({
+        data: { organizationId: org.id, ...initialSubscription(planForKind(org.kind), now) },
+      }))
+    const result = applyAdminOperation(sub, operation, now)
+    if (!result.ok) throw new ActionError('INVALID', result.message)
+
+    await prisma.$transaction(async (tx) => {
+      await tx.subscription.update({ where: { id: sub.id }, data: result.patch })
+      // The organization kind follows the plan (EMPRESA / SOCIO / RED).
+      if (operation.op === 'changePlan') {
+        await tx.organization.update({ where: { id: org.id }, data: { kind: kindForPlan(operation.plan) } })
+      }
+    })
+    console.log(`[CRIBAL][SUBS] admin=${adminId} org=${org.id} ${operationLabel(operation)}`)
+    revalidatePath('/admin')
   })
 }

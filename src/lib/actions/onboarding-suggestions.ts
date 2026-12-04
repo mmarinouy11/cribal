@@ -8,6 +8,8 @@
 import Anthropic from '@anthropic-ai/sdk'
 import { logAiError } from '@/lib/ai/errors'
 import { publicAiCallLimited, RATE_LIMIT_MESSAGE } from '@/lib/public-limits'
+import { getRequestContext, requireOrgManager } from '@/lib/authz/request-context'
+import { runAction, type ActionResult } from '@/lib/authz/action-result'
 import { getTenderObjectText, buyerTokensFromTitles } from '@/lib/tenders/object-text'
 import {
   validateAddPhrases,
@@ -79,6 +81,26 @@ export async function suggestAdjustmentsFromMarks(
   company: SuggestionCompanyInput,
   marked: MarkedTenderInput[]
 ): Promise<SuggestResult> {
+  return suggestCore(company, marked, () => publicAiCallLimited('suggestAdjustmentsFromMarks'))
+}
+
+/** Same suggestions from the app ("Agregar cliente"): OWNER/ADMIN of the organization. */
+export async function suggestAdjustmentsFromMarksForOrganization(
+  organizationId: string,
+  company: SuggestionCompanyInput,
+  marked: MarkedTenderInput[]
+): Promise<ActionResult<SuggestResult>> {
+  return runAction(async () => {
+    await requireOrgManager(await getRequestContext(), organizationId)
+    return suggestCore(company, marked, () => false)
+  })
+}
+
+async function suggestCore(
+  company: SuggestionCompanyInput,
+  marked: MarkedTenderInput[],
+  rateLimited: () => boolean
+): Promise<SuggestResult> {
   // Reduce to clean object text; only items with a usable object are evidence.
   const withObject: MarkedObject[] = marked
     .map((m) => ({
@@ -91,7 +113,7 @@ export async function suggestAdjustmentsFromMarks(
   const relevant = withObject.filter((m) => m.relevant).slice(0, MAX_PER_SIDE)
   const notRelevant = withObject.filter((m) => !m.relevant).slice(0, MAX_PER_SIDE)
   if (relevant.length === 0 && notRelevant.length === 0) return { status: 'empty' }
-  if (publicAiCallLimited('suggestAdjustmentsFromMarks')) {
+  if (rateLimited()) {
     return { status: 'error', message: RATE_LIMIT_MESSAGE }
   }
 

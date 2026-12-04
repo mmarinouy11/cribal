@@ -1,4 +1,5 @@
 import 'dotenv/config'
+import { initialSubscription } from './subscriptions/rules'
 import { prisma } from './db/prisma'
 
 /**
@@ -57,7 +58,16 @@ async function seed(): Promise<void> {
   } else {
     // Every company belongs to an organization: the seed company gets its own EMPRESA one.
     const created = await prisma.companyConfig.create({
-      data: { ...tenarai, organization: { create: { name: tenarai.companyName, kind: 'EMPRESA' } } },
+      data: {
+        ...tenarai,
+        organization: {
+          create: {
+            name: tenarai.companyName,
+            kind: 'EMPRESA',
+            subscription: { create: initialSubscription('EMPRESA', new Date()) },
+          },
+        },
+      },
     })
     companyId = created.id
     console.log(`[CRIBAL][SEED] Empresa creada: ${tenarai.companyName}`)

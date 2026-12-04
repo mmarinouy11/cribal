@@ -18,3 +18,17 @@ export class ForbiddenError extends Error {
     this.name = 'ForbiddenError'
   }
 }
+
+export const READ_ONLY_MESSAGE = 'Tu prueba terminó. Activá tu plan para seguir.'
+
+/**
+ * The organization's subscription is read-only (trial over, EXPIRED,
+ * CANCELED): reads keep working, every write is refused. A ForbiddenError, so
+ * every existing "no access" path also stops it.
+ */
+export class ReadOnlyError extends ForbiddenError {
+  constructor(message = READ_ONLY_MESSAGE) {
+    super(message)
+    this.name = 'ReadOnlyError'
+  }
+}

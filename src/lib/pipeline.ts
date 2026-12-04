@@ -17,6 +17,7 @@ import { filterDuplicates } from './pipeline/deduplicator'
 import { classifyTenders, type ClassificationOutcome } from './pipeline/classifier'
 import { getOnboardingExamples } from './actions/onboarding-opportunities'
 import { ingestFailedTenders } from './pipeline/failed-tenders'
+import { getAccessLevel } from './subscriptions/rules'
 import { sendDigest, isOpportunityStillOpen, type NicheDigestItem } from './email/digest'
 import { sendAdminFeedsDownAlert, sendAdminAiBillingAlert } from './email/admin-alert'
 import { enrichOpportunity, fetchTenderClosing } from './scraper/enricher'
@@ -903,7 +904,12 @@ async function runAllCompanies(triggeredBy: 'cron' | 'manual'): Promise<void> {
     where: { isActive: true },
     include: {
       _count: { select: { users: true, accesses: true } },
-      organization: { select: { _count: { select: { memberships: true } } } },
+      organization: {
+        select: {
+          _count: { select: { memberships: true } },
+          subscription: { select: { status: true, trialEndsAt: true } },
+        },
+      },
     },
   })
 
@@ -925,6 +931,13 @@ async function runAllCompanies(triggeredBy: 'cron' | 'manual'): Promise<void> {
     })
     if (!reachable) {
       console.log(`[CRIBAL] Omitiendo ${company.companyName} — sin usuarios asociados`)
+      skipped++
+      return false
+    }
+    // Read-only plan (trial over, not activated): no criba, so no digest or
+    // urgency emails either.
+    if (getAccessLevel(company.organization?.subscription ?? null, now) === 'READ_ONLY') {
+      console.log(`[CRIBAL][SUBS] Omitiendo ${company.companyName} — plan en solo lectura`)
       skipped++
       return false
     }

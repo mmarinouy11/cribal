@@ -147,7 +147,7 @@ async function authorizeOpportunity(id: string, capability: Capability): Promise
       return { response: NextResponse.json({ error: 'No autorizado' }, { status: 401 }) }
     }
     if (error instanceof ForbiddenError) {
-      return { response: NextResponse.json({ error: NO_ACCESS_MESSAGE }, { status: 403 }) }
+      return { response: NextResponse.json({ error: error.message || NO_ACCESS_MESSAGE }, { status: 403 }) }
     }
     throw error
   }

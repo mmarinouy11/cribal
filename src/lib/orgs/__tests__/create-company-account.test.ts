@@ -34,6 +34,7 @@ function fakeTx(existingEmail?: string): { tx: DbTransaction; calls: Call[] } {
     companyConfig: delegate('companyConfig'),
     membership: delegate('membership'),
     companyProfile: delegate('companyProfile'),
+    subscription: delegate('subscription'),
   }
   return { tx: tx as unknown as DbTransaction, calls }
 }
@@ -51,9 +52,11 @@ test('registration creates org EMPRESA, linked company, USER, OWNER membership a
 
   assert.deepEqual(
     calls.map((c) => c.model),
-    ['organization', 'companyConfig', 'user', 'membership', 'companyProfile']
+    ['organization', 'subscription', 'companyConfig', 'user', 'membership', 'companyProfile']
   )
-  const [org, company, user, membership, profile] = calls
+  const [org, subscription, company, user, membership, profile] = calls
+  assert.equal(subscription.data.plan, 'EMPRESA') // 14-day trial (rules.test.ts)
+  assert.equal(subscription.data.status, 'TRIALING')
   assert.deepEqual(org.data, { name: 'RR Etiquetas', kind: 'EMPRESA' })
   assert.equal(company.data.organizationId, 'organization-id')
   assert.equal(company.data.companyName, 'RR Etiquetas')
@@ -116,8 +119,10 @@ test('plan=empresa or no plan: EMPRESA organization named after the company', ()
 test('createCompanyAccount creates the chosen SOCIO organization, company as its first client', async () => {
   const { tx, calls } = fakeTx()
   await createCompanyAccount(tx, { ...input, organization: { kind: 'SOCIO', name: 'Estudio Pérez' } })
-  const [org, company, , membership] = calls
+  const [org, subscription, company, , membership] = calls
   assert.deepEqual(org.data, { name: 'Estudio Pérez', kind: 'SOCIO' })
+  assert.equal(subscription.data.plan, 'SOCIO')
+  assert.equal(subscription.data.status, 'TRIALING')
   assert.equal(company.data.companyName, 'RR Etiquetas')
   assert.equal(company.data.organizationId, 'organization-id')
   assert.equal(membership.data.role, 'OWNER')

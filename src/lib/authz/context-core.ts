@@ -102,6 +102,8 @@ export interface ActiveCompany {
   mode: ActiveCompanyMode
   /** What the caller may do on it. ADMIN_VIEW is always exactly { READ }. */
   capabilities: ReadonlySet<Capability>
+  /** The organization's plan is read-only (trial over): capabilities are { READ }. */
+  readOnlyPlan?: boolean
 }
 
 /**

@@ -2,7 +2,7 @@
 
 import assert from 'node:assert/strict'
 import test from 'node:test'
-import { COMPANY_NAV_ITEMS, selectorCompanies, sidebarNavItems } from '../sidebar-nav'
+import { COMPANY_NAV_ITEMS, selectorCompanies, sidebarNavItems, sidebarOrgView } from '../sidebar-nav'
 import { leavesAdminView } from '../../middleware-paths'
 
 const hrefs = (mode: { isPlatformAdmin: boolean; adminView: boolean }) => sidebarNavItems(mode).map((i) => i.href)
@@ -47,4 +47,32 @@ test('opening /admin ends the view; other paths do not', () => {
   assert.equal(leavesAdminView('/administracion'), false)
   assert.equal(leavesAdminView('/tablero'), false)
   assert.equal(leavesAdminView('/api/admin/leads'), false)
+})
+
+test('"Mi organización" only for org OWNER/ADMIN, never in the admin view', () => {
+  assert.deepEqual(hrefs({ isPlatformAdmin: false, adminView: false }), COMPANY)
+  assert.deepEqual(
+    sidebarNavItems({ isPlatformAdmin: false, canManageOrg: true, adminView: false }).map((i) => i.href),
+    [...COMPANY, '/organizacion']
+  )
+  assert.deepEqual(
+    sidebarNavItems({ isPlatformAdmin: true, canManageOrg: true, adminView: false }).map((i) => i.href),
+    [...COMPANY, '/organizacion', '/admin']
+  )
+  assert.deepEqual(
+    sidebarNavItems({ isPlatformAdmin: true, canManageOrg: true, adminView: true }).map((i) => i.href),
+    COMPANY
+  )
+})
+
+test('org heading and "＋ Agregar cliente": SOCIO managers only; EMPRESA unchanged', () => {
+  const socio = { name: 'Estudio Pérez', kind: 'SOCIO' as const, canManage: true }
+  assert.deepEqual(sidebarOrgView(socio, false), { heading: 'Estudio Pérez', addClientHref: '/organizacion/agregar' })
+  assert.deepEqual(sidebarOrgView({ ...socio, canManage: false }, false), { heading: 'Estudio Pérez', addClientHref: null })
+  assert.deepEqual(sidebarOrgView({ name: 'RR', kind: 'EMPRESA', canManage: true }, false), {
+    heading: null,
+    addClientHref: null,
+  })
+  assert.deepEqual(sidebarOrgView(socio, true), { heading: null, addClientHref: null })
+  assert.deepEqual(sidebarOrgView(null, false), { heading: null, addClientHref: null })
 })

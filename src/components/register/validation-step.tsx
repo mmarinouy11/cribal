@@ -1,8 +1,7 @@
 'use client'
 
 import { useEffect, useMemo, useRef, useState } from 'react'
-import { fetchAndClassifyValidationSample, reclassifyValidationItems } from '@/lib/actions/register'
-import { suggestAdjustmentsFromMarks } from '@/lib/actions/onboarding-suggestions'
+import { PUBLIC_WIZARD_AI, type WizardAi } from '@/components/register/wizard-ai'
 import {
   categoriesToDrop,
   type ValidationItem,
@@ -35,6 +34,8 @@ interface ValidationStepProps {
   // Reports the reviewed sample with the effective relevance (user mark wins),
   // so the wizard can persist relevant + open items as opportunities on submit.
   onValidatedItemsChange: (items: ClassifiedValidationItem[]) => void
+  /** AI calls: the public ones (/register) or the organization ones (app). */
+  ai?: WizardAi
 }
 
 export function ValidationStep({
@@ -51,6 +52,7 @@ export function ValidationStep({
   appliedExclusions,
   onAppliedExclusionsChange,
   onValidatedItemsChange,
+  ai = PUBLIC_WIZARD_AI,
 }: ValidationStepProps) {
   const [sample, setSample] = useState<ValidationItem[]>([])
   const [loading, setLoading] = useState(true)
@@ -120,7 +122,7 @@ export function ValidationStep({
           .map((i) => ({ object: getTenderObjectText(i) || i.object, relevant: curMarks[i.id] === 'relevant' }))
           .slice(0, 10)
 
-        const result = await fetchAndClassifyValidationSample(
+        const result = await ai.fetchSample(
           curFeeds,
           curKeywords,
           { name: companyName, description, capabilities },
@@ -226,7 +228,7 @@ export function ValidationStep({
       const marked = sample
         .filter((i) => marks[i.id] === 'relevant' || marks[i.id] === 'not_relevant')
         .map((i) => ({ id: i.id, title: i.title, object: i.object, relevant: marks[i.id] === 'relevant' }))
-      const result = await suggestAdjustmentsFromMarks(
+      const result = await ai.suggest(
         { name: companyName, description, keywords: relevantKeywords, exclusions: appliedExclusions },
         marked
       )
@@ -301,7 +303,7 @@ export function ValidationStep({
         .filter((i) => marks[i.id] === 'relevant' || marks[i.id] === 'not_relevant')
         .map((i) => ({ object: getTenderObjectText(i) || i.object, relevant: marks[i.id] === 'relevant' }))
         .slice(0, 10)
-      const res = await reclassifyValidationItems(
+      const res = await ai.reclassify(
         [item],
         { name: companyName, description, capabilities },
         { keywords: relevantKeywords, exclusions: appliedExclusions, userExamples }

@@ -6,7 +6,12 @@ import { signOut } from 'next-auth/react'
 import { LogoMark } from '@/components/ui/logo'
 import { CompanySwitcher, type CompanyChoice } from '@/components/company/company-switcher'
 import { cn } from '@/lib/cn'
-import { selectorCompanies, sidebarNavItems } from '@/lib/navigation/sidebar-nav'
+import {
+  selectorCompanies,
+  sidebarNavItems,
+  sidebarOrgView,
+  type SidebarOrganization,
+} from '@/lib/navigation/sidebar-nav'
 
 interface SidebarProps {
   /** Verified active company (null when the user can access none). */
@@ -20,6 +25,8 @@ interface SidebarProps {
   userName: string
   userEmail: string
   isAdmin: boolean
+  /** The active company's organization (null without membership / admin view). */
+  organization: SidebarOrganization | null
 }
 
 function isActive(pathname: string, href: string): boolean {
@@ -41,10 +48,13 @@ export function Sidebar({
   userName,
   userEmail,
   isAdmin,
+  organization,
 }: SidebarProps) {
+  const canManageOrg = organization?.canManage ?? false
+  const orgView = sidebarOrgView(organization, adminView)
   const pathname = usePathname()
   // In the "ver como" view: exactly what the company's own user sees.
-  const mode = { isPlatformAdmin: isAdmin, adminView }
+  const mode = { isPlatformAdmin: isAdmin, canManageOrg, adminView }
   const navItems = sidebarNavItems(mode)
   const selector = selectorCompanies(mode, activeCompany, companies, allCompanies)
 
@@ -64,6 +74,8 @@ export function Sidebar({
         activeId={activeCompany?.id ?? null}
         activeName={activeCompany?.name ?? 'Sin empresa'}
         allCompanies={selector.allCompanies}
+        orgName={orgView.heading}
+        addClientHref={orgView.addClientHref}
         adminView={adminView}
       />
 

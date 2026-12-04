@@ -1,6 +1,7 @@
 'use client'
 
 import { useEffect, useMemo, useRef, useState, useTransition } from 'react'
+import Link from 'next/link'
 import { usePathname, useRouter } from 'next/navigation'
 import { enterAdminView, selectCompany } from '@/lib/actions/company-selection'
 import { cn } from '@/lib/cn'
@@ -21,6 +22,10 @@ interface CompanySwitcherProps {
   allCompanies: CompanyChoice[]
   /** The active company is a read-only admin view. */
   adminView: boolean
+  /** Organization name shown above the selector (SOCIO/RED). */
+  orgName?: string | null
+  /** "＋ Agregar cliente" link at the bottom of the list (org OWNER/ADMIN). */
+  addClientHref?: string | null
 }
 
 function normalize(text: string): string {
@@ -31,7 +36,15 @@ function normalize(text: string): string {
  * Active-company selector at the top of the sidebar. With a single accessible
  * company (and no admin list) it is just the company name.
  */
-export function CompanySwitcher({ companies, activeId, activeName, allCompanies, adminView }: CompanySwitcherProps) {
+export function CompanySwitcher({
+  companies,
+  activeId,
+  activeName,
+  allCompanies,
+  adminView,
+  orgName = null,
+  addClientHref = null,
+}: CompanySwitcherProps) {
   const router = useRouter()
   const pathname = usePathname()
   const [open, setOpen] = useState(false)
@@ -61,9 +74,18 @@ export function CompanySwitcher({ companies, activeId, activeName, allCompanies,
     return q ? allCompanies.filter((c) => normalize(c.name).includes(q)) : allCompanies
   }, [allCompanies, query])
 
-  if (companies.length <= 1 && allCompanies.length === 0) {
+  const orgHeading = orgName ? (
+    <div className="truncate px-4 pt-2 text-[10px] font-semibold uppercase tracking-[0.4px] text-[#94a3b8]">
+      {orgName}
+    </div>
+  ) : null
+
+  if (companies.length <= 1 && allCompanies.length === 0 && !addClientHref) {
     return (
-      <div className="truncate px-4 pt-1 text-[11px] tracking-[0.2px] text-[#4b8fa8]">{activeName}</div>
+      <>
+        {orgHeading}
+        <div className="truncate px-4 pt-1 text-[11px] tracking-[0.2px] text-[#4b8fa8]">{activeName}</div>
+      </>
     )
   }
 
@@ -110,6 +132,8 @@ export function CompanySwitcher({ companies, activeId, activeName, allCompanies,
     )
 
   return (
+    <>
+    {orgHeading}
     <div ref={rootRef} className="relative px-3 pt-2">
       <button
         type="button"
@@ -152,6 +176,15 @@ export function CompanySwitcher({ companies, activeId, activeName, allCompanies,
                   )
                 })}
               </ul>
+              {addClientHref && (
+                <Link
+                  href={addClientHref}
+                  onClick={() => setOpen(false)}
+                  className="mt-1 flex items-center gap-2 border-t border-[#1e3a5f] px-3 pb-1 pt-2 text-[12px] font-medium text-[#06b6d4] hover:bg-[#162d52]"
+                >
+                  ＋ Agregar cliente
+                </Link>
+              )}
             </>
           )}
           {allCompanies.length > 0 && (
@@ -191,5 +224,6 @@ export function CompanySwitcher({ companies, activeId, activeName, allCompanies,
         </div>
       )}
     </div>
+    </>
   )
 }

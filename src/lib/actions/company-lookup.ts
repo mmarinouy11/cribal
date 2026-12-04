@@ -3,6 +3,8 @@
 import Anthropic from '@anthropic-ai/sdk'
 import { logAiError } from '@/lib/ai/errors'
 import { publicAiCallLimited, RATE_LIMIT_MESSAGE } from '@/lib/public-limits'
+import { getRequestContext, requireOrgManager } from '@/lib/authz/request-context'
+import { runAction, type ActionResult } from '@/lib/authz/action-result'
 
 export interface CompanyLookupResult {
   description: string
@@ -54,6 +56,25 @@ export async function lookupCompany(
   country: string
 ): Promise<CompanyLookupResult> {
   if (publicAiCallLimited('lookupCompany')) return { ...ERROR_RESULT, message: RATE_LIMIT_MESSAGE }
+  return lookupCompanyCore(companyName, country)
+}
+
+/**
+ * Same lookup from the app ("Agregar cliente"): requires a session with
+ * OWNER/ADMIN on the organization; not rate limited per IP.
+ */
+export async function lookupCompanyForOrganization(
+  organizationId: string,
+  companyName: string,
+  country: string
+): Promise<ActionResult<CompanyLookupResult>> {
+  return runAction(async () => {
+    await requireOrgManager(await getRequestContext(), organizationId)
+    return lookupCompanyCore(companyName, country)
+  })
+}
+
+async function lookupCompanyCore(companyName: string, country: string): Promise<CompanyLookupResult> {
   try {
     const client = new Anthropic()
 

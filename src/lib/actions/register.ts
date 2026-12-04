@@ -15,6 +15,8 @@ import { getTenderObjectText } from '@/lib/tenders/object-text'
 import { fetchFeedWithRetries, type RssItem } from '@/lib/pipeline/fetcher'
 import { getCachedFeedItems } from '@/lib/pipeline/global-ingestion'
 import { publicAiCallLimited, RATE_LIMIT_MESSAGE } from '@/lib/public-limits'
+import { getRequestContext, requireOrgManager } from '@/lib/authz/request-context'
+import { runAction, type ActionResult } from '@/lib/authz/action-result'
 import type {
   ValidationItem,
   ClassifiedValidationItem,
@@ -318,14 +320,40 @@ ${itemsBlock}`
  * clasificación" button for items the first pass left unclassified. Returns a
  * plain, serializable payload the client merges into its state.
  */
+type ReclassifyExtra = { keywords: string[]; exclusions?: string[]; userExamples?: UserExample[] }
+export type ReclassifyResult = { classifications: AiClassification[]; unclassifiedIds: string[] }
+type SampleExtra = { exclusions?: string[]; userExamples?: UserExample[] }
+
 export async function reclassifyValidationItems(
   items: ValidationItem[],
   companyProfile: CompanyProfileInput,
-  extra: { keywords: string[]; exclusions?: string[]; userExamples?: UserExample[] }
-): Promise<{ classifications: AiClassification[]; unclassifiedIds: string[] }> {
+  extra: ReclassifyExtra
+): Promise<ReclassifyResult> {
+  return reclassifyCore(items, companyProfile, extra, () => publicAiCallLimited('reclassifyValidationItems'))
+}
+
+/** Same re-classification from the app: OWNER/ADMIN of the organization. */
+export async function reclassifyValidationItemsForOrganization(
+  organizationId: string,
+  items: ValidationItem[],
+  companyProfile: CompanyProfileInput,
+  extra: ReclassifyExtra
+): Promise<ActionResult<ReclassifyResult>> {
+  return runAction(async () => {
+    await requireOrgManager(await getRequestContext(), organizationId)
+    return reclassifyCore(items, companyProfile, extra, () => false)
+  })
+}
+
+async function reclassifyCore(
+  items: ValidationItem[],
+  companyProfile: CompanyProfileInput,
+  extra: ReclassifyExtra,
+  rateLimited: () => boolean
+): Promise<ReclassifyResult> {
   if (items.length === 0) return { classifications: [], unclassifiedIds: [] }
   // Rate limited: leave the items unclassified (the UI keeps its retry button).
-  if (publicAiCallLimited('reclassifyValidationItems')) {
+  if (rateLimited()) {
     return { classifications: [], unclassifiedIds: items.map((i) => i.id) }
   }
   try {
@@ -353,7 +381,33 @@ export async function fetchAndClassifyValidationSample(
   feeds: string[],
   relevantKeywords: string[],
   companyProfile: CompanyProfileInput,
-  extra: { exclusions?: string[]; userExamples?: UserExample[] } = {}
+  extra: SampleExtra = {}
+): Promise<ValidationSampleResult> {
+  return fetchAndClassifyCore(feeds, relevantKeywords, companyProfile, extra, () =>
+    publicAiCallLimited('fetchAndClassifyValidationSample')
+  )
+}
+
+/** Same sample from the app ("Agregar cliente"): OWNER/ADMIN of the organization. */
+export async function fetchAndClassifyValidationSampleForOrganization(
+  organizationId: string,
+  feeds: string[],
+  relevantKeywords: string[],
+  companyProfile: CompanyProfileInput,
+  extra: SampleExtra = {}
+): Promise<ActionResult<ValidationSampleResult>> {
+  return runAction(async () => {
+    await requireOrgManager(await getRequestContext(), organizationId)
+    return fetchAndClassifyCore(feeds, relevantKeywords, companyProfile, extra, () => false)
+  })
+}
+
+async function fetchAndClassifyCore(
+  feeds: string[],
+  relevantKeywords: string[],
+  companyProfile: CompanyProfileInput,
+  extra: SampleExtra,
+  rateLimited: () => boolean
 ): Promise<ValidationSampleResult> {
   // 1. Normalize to family-level feeds only (dedupe, drop non-family feeds).
   const familyFeeds = [
@@ -372,7 +426,7 @@ export async function fetchAndClassifyValidationSample(
 
   // Rate limited: reuse the read-error state, which the wizard already renders
   // with the message and a "Reintentar" button (no new UI).
-  if (publicAiCallLimited('fetchAndClassifyValidationSample')) {
+  if (rateLimited()) {
     return {
       status: 'arce_error',
       items: [],
