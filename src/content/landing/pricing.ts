@@ -59,7 +59,28 @@ export function monthlyEquivalent(annualUsd: number): number {
 export const IVA_PERCENT = 22
 export const ANNUAL_MONTHS = 10 // billed months in the annual plan (2 free)
 
+// Card order: Empresa, Socio (highlighted, "Para estudios"), Socio Red.
 export const PLANS: Plan[] = [
+  {
+    id: 'empresa',
+    name: 'Empresa',
+    audience: 'empresa',
+    tagline: 'Para una empresa que vende al Estado.',
+    priceKind: 'fixed',
+    monthlyUsd: 29,
+    annualUsd: annualFromMonthly(29), // 290
+    launchAnnualUsd: 249,
+    empresas: '1 empresa',
+    usuarios: '3 usuarios',
+    trialDays: 14,
+    cta: { label: 'Probá 14 días gratis', href: '/register?plan=empresa' },
+    ctaNote: '14 días gratis, sin tarjeta.',
+    features: [
+      'Solo los llamados relevantes para vos',
+      'Nichos que otros no ven',
+      'Precios de referencia y chat con el pliego',
+    ],
+  },
   {
     id: 'socio',
     name: 'Socio',
@@ -103,26 +124,6 @@ export const PLANS: Plan[] = [
       'Informe sectorial para tu red',
     ],
   },
-  {
-    id: 'empresa',
-    name: 'Empresa',
-    audience: 'empresa',
-    tagline: 'Para una empresa que vende al Estado.',
-    priceKind: 'fixed',
-    monthlyUsd: 29,
-    annualUsd: annualFromMonthly(29), // 290
-    launchAnnualUsd: 249,
-    empresas: '1 empresa',
-    usuarios: '3 usuarios',
-    trialDays: 14,
-    cta: { label: 'Probá 14 días gratis', href: '/register?plan=empresa' },
-    ctaNote: '14 días gratis, sin tarjeta.',
-    features: [
-      'Solo los llamados relevantes para vos',
-      'Nichos que otros no ven',
-      'Precios de referencia y chat con el pliego',
-    ],
-  },
 ]
 
 export function getPlan(id: PlanId): Plan {
@@ -140,6 +141,8 @@ export const LAUNCH_MONTHLY_EQUIVALENT = monthlyEquivalent(249) // 20.75
 export const PRICING_COPY = {
   headline: `Desde USD ${formatUsd(LAUNCH_MONTHLY_EQUIVALENT, { decimals: 2 })}/mes en el anual de lanzamiento.`,
   foundersBadge: 'Precio de lanzamiento',
+  /** Label of the highlighted plan (Socio). */
+  highlightLabel: 'Para estudios',
   toggleMonthly: 'Mensual',
   toggleAnnual: 'Anual (2 meses gratis)',
   footnote: `Precios en dólares. No incluyen IVA (${IVA_PERCENT}%).`,

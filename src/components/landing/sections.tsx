@@ -26,6 +26,7 @@ import {
   footerContact,
   trustLines,
   visibleFacts,
+  type FaqGroup,
   type FaqItem,
 } from '@/content/landing/copy'
 import { ContactForm } from '@/components/landing/contact-form'
@@ -117,7 +118,7 @@ export function HeroIllustration({ selectorOpen = false }: { selectorOpen?: bool
 
 const CTA_SIZE = 'w-full justify-center px-5 py-2.5 text-sm sm:w-auto'
 /** Solid cyan and solid white (with border): same size, same weight. */
-const CTA_SOLID_CYAN = cn(buttonClass('primary', 'md'), CTA_SIZE)
+const CTA_SOLID_CYAN = cn(buttonClass('primary', 'md'), 'border border-[#06b6d4]', CTA_SIZE)
 const CTA_SOLID_WHITE = cn(
   'inline-flex items-center gap-2 rounded-lg border border-[#e0f2fe] bg-white font-medium text-[#0c1e3c] transition-colors hover:bg-[#f0f9ff]',
   CTA_SIZE
@@ -480,20 +481,46 @@ export function TrustSection() {
   )
 }
 
-export function Faq({ items, id = 'faq' }: { items: FaqItem[]; id?: string }) {
+function FaqList({ items }: { items: readonly FaqItem[] }) {
+  return (
+    <div className="divide-y divide-[#e0f2fe] rounded-2xl border border-[#e0f2fe] bg-white">
+      {items.map((item) => (
+        <details key={item.q} className="group px-5 py-4">
+          <summary className="cursor-pointer list-none font-medium text-[#0c1e3c]">{item.q}</summary>
+          <p className="mt-2 text-sm text-[#475569]">{item.a}</p>
+        </details>
+      ))}
+    </div>
+  )
+}
+
+/** FAQ: a flat list (`items`) or audience groups (`groups`), same <details>. */
+export function Faq({
+  items,
+  groups,
+  id = 'faq',
+}: {
+  items?: readonly FaqItem[]
+  groups?: readonly FaqGroup[]
+  id?: string
+}) {
   return (
     <Section labelledBy={id}>
       <SectionHeading id={id}>Preguntas frecuentes</SectionHeading>
-      <div className="mt-6 divide-y divide-[#e0f2fe] rounded-2xl border border-[#e0f2fe] bg-white">
-        {items.map((item) => (
-          <details key={item.q} className="group px-5 py-4">
-            <summary className="cursor-pointer list-none font-medium text-[#0c1e3c]">
-              {item.q}
-            </summary>
-            <p className="mt-2 text-sm text-[#475569]">{item.a}</p>
-          </details>
-        ))}
-      </div>
+      {groups ? (
+        <div className="mt-6 grid gap-6 lg:grid-cols-2">
+          {groups.map((group) => (
+            <div key={group.heading}>
+              <h3 className="mb-3 text-lg font-semibold text-[#0c1e3c]">{group.heading}</h3>
+              <FaqList items={group.items} />
+            </div>
+          ))}
+        </div>
+      ) : (
+        <div className="mt-6">
+          <FaqList items={items ?? []} />
+        </div>
+      )}
     </Section>
   )
 }

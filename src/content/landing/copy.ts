@@ -304,24 +304,46 @@ function dataSourceAnswer(): string {
     : 'De las publicaciones oficiales de ARCE (comprasestatales.gub.uy).'
 }
 
-export function homeFaq(): FaqItem[] {
+export interface FaqGroup {
+  heading: string
+  items: FaqItem[]
+}
+
+const MANAGE_CLIENTS_FAQ: FaqItem = {
+  q: '¿Puedo gestionar las empresas de mis clientes?',
+  a: 'Sí: el plan Socio incluye 5 clientes y cada uno extra cuesta USD 15/mes. Probalo 30 días gratis.',
+}
+const CLIENT_SEES_FAQ: FaqItem = {
+  q: '¿Mi cliente ve lo que hago?',
+  a: 'Solo si lo invitás, como lector, y ve únicamente su empresa.',
+}
+const BRANDED_REPORT_FAQ: FaqItem = {
+  q: '¿El informe lleva mi marca?',
+  a: 'Sí: el informe mensual sale con tu logo y tus colores.',
+}
+const ARCE_CHANGE_FAQ: FaqItem = {
+  q: '¿Qué pasa cuando ARCE cambie de sistema?',
+  a: 'Cribal se adapta y vos seguís usando el mismo tablero.',
+}
+const IVA_FAQ: FaqItem = { q: '¿Los precios incluyen IVA?', a: 'No, se suma el 22%.' }
+const CARD_FAQ: FaqItem = { q: '¿Necesito tarjeta para probar?', a: 'No.' }
+
+/** Home FAQ, grouped by audience. */
+export function homeFaqGroups(): FaqGroup[] {
   return [
     {
-      q: '¿Puedo gestionar las empresas de mis clientes?',
-      a: 'Sí: el plan Socio incluye 5 clientes y cada uno extra cuesta USD 15/mes. Probalo 30 días gratis.',
+      heading: 'Si sos empresa',
+      items: [
+        CARD_FAQ,
+        ...billingFaq(),
+        { q: '¿De dónde salen los datos?', a: dataSourceAnswer() },
+        IVA_FAQ,
+      ],
     },
     {
-      q: '¿Mi cliente ve lo que hago?',
-      a: 'Solo si lo invitás, como lector, y ve únicamente su empresa.',
+      heading: 'Si gestionás clientes',
+      items: [MANAGE_CLIENTS_FAQ, CLIENT_SEES_FAQ, BRANDED_REPORT_FAQ, ARCE_CHANGE_FAQ],
     },
-    { q: '¿De dónde salen los datos?', a: dataSourceAnswer() },
-    {
-      q: '¿Qué pasa cuando ARCE cambie de sistema?',
-      a: 'Cribal se adapta y vos seguís usando el mismo tablero.',
-    },
-    { q: '¿Los precios incluyen IVA?', a: 'No, se suma el 22%.' },
-    { q: '¿Necesito tarjeta para probar?', a: 'No.' },
-    ...billingFaq(),
   ]
 }
 
@@ -342,8 +364,8 @@ export function billingFaq(): FaqItem[] {
 
 export function ivaFaq(): FaqItem[] {
   return [
-    { q: '¿Los precios incluyen IVA?', a: 'No, se suma el 22%.' },
-    { q: '¿Necesito tarjeta para probar?', a: 'No.' },
+    IVA_FAQ,
+    CARD_FAQ,
     ...billingFaq(),
     { q: '¿De dónde salen los datos?', a: dataSourceAnswer() },
   ]
@@ -404,20 +426,11 @@ export const EMPRESAS_PAGE = {
 
 export function socioFaq(): FaqItem[] {
   return [
-    {
-      q: '¿Puedo gestionar las empresas de mis clientes?',
-      a: 'Sí: el plan Socio incluye 5 clientes y cada uno extra cuesta USD 15/mes. Probalo 30 días gratis.',
-    },
-    {
-      q: '¿Mi cliente ve lo que hago?',
-      a: 'Solo si lo invitás, como lector, y ve únicamente su empresa.',
-    },
-    {
-      q: '¿El informe lleva mi marca?',
-      a: 'Sí: el informe mensual sale con tu logo y tus colores.',
-    },
+    MANAGE_CLIENTS_FAQ,
+    CLIENT_SEES_FAQ,
+    BRANDED_REPORT_FAQ,
     { q: '¿De dónde salen los datos?', a: dataSourceAnswer() },
-    { q: '¿Los precios incluyen IVA?', a: 'No, se suma el 22%.' },
+    IVA_FAQ,
   ]
 }
 

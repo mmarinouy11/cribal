@@ -35,7 +35,7 @@ function PlanCard({ plan, period, persona }: { plan: Plan; period: Period; perso
         <h3 className="text-lg font-semibold text-[#0c1e3c]">{plan.name}</h3>
         {plan.highlight && (
           <span className="rounded-full bg-[#e0f2fe] px-2 py-0.5 text-[11px] font-medium text-[#0e7490]">
-            Recomendado
+            {PRICING_COPY.highlightLabel}
           </span>
         )}
       </div>

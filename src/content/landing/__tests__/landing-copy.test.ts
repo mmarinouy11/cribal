@@ -15,7 +15,7 @@ import {
   PERSONA_CARDS,
   SEO,
   SOCIO_TRIAL_CTA,
-  homeFaq,
+  homeFaqGroups,
   socioFaq,
 } from '../copy'
 import { orderByPersona, resolvePersona } from '../persona'
@@ -123,7 +123,7 @@ test('home keeps canonical "/" for every variant', () => {
 
 test('FAQ: managing client companies', () => {
   const answer = 'Sí: el plan Socio incluye 5 clientes y cada uno extra cuesta USD 15/mes. Probalo 30 días gratis.'
-  for (const faq of [homeFaq(), socioFaq()]) {
+  for (const faq of [homeFaqGroups().flatMap((g) => g.items), socioFaq()]) {
     assert.equal(faq.find((f) => f.q === '¿Puedo gestionar las empresas de mis clientes?')?.a, answer)
   }
 })

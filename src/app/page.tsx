@@ -19,7 +19,7 @@ import {
 import { PricingTable } from '@/components/landing/pricing-table'
 import { NewsletterSection } from '@/components/landing/newsletter-section'
 import { LandingJsonLd } from '@/components/landing/json-ld'
-import { homeFaq, SEO, sharedDifferentiators } from '@/content/landing/copy'
+import { homeFaqGroups, SEO, sharedDifferentiators } from '@/content/landing/copy'
 import { resolvePersona, type SearchParams } from '@/content/landing/persona'
 
 export const metadata: Metadata = {
@@ -69,7 +69,7 @@ export default function LandingPage({ searchParams }: { searchParams?: SearchPar
         </Section>
 
         <TrustSection />
-        <Faq items={homeFaq()} />
+        <Faq groups={homeFaqGroups()} />
         <CamaraSection />
         <FinalCta persona={persona} />
       </main>

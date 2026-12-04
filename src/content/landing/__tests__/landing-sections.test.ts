@@ -11,7 +11,7 @@ import {
   NEWSLETTER,
   PROBLEM,
   footerContact,
-  homeFaq,
+  homeFaqGroups,
   ivaFaq,
   trustLines,
   visibleFacts,
@@ -108,7 +108,7 @@ test('FAQ (home and precios): trial end, cancellation and payment', () => {
       'Sí. En el mensual cancelás cuando quieras y no se renueva. En el anual, usás el año ya pago y no se renueva.',
     '¿Cómo se paga?': 'Con tarjeta de crédito. Emitimos e-factura.',
   }
-  for (const faq of [homeFaq(), ivaFaq()]) {
+  for (const faq of [homeFaqGroups().flatMap((g) => g.items), ivaFaq()]) {
     for (const [q, a] of Object.entries(expected)) {
       assert.equal(faq.find((f) => f.q === q)?.a, a, q)
     }
@@ -155,4 +155,32 @@ test('Cómo funciona (generic) and the OCDS wording; /socios keeps its steps', (
     else process.env.LANDING_OCDS_LIVE = saved
   }
   assert.equal(SOCIO_STEPS_PAGE[0].title, 'Cargás a tus clientes: la IA arma cada perfil.')
+})
+
+test('home FAQ grouped by audience', () => {
+  assert.deepEqual(
+    homeFaqGroups().map((g) => [g.heading, g.items.map((i) => i.q)]),
+    [
+      [
+        'Si sos empresa',
+        [
+          '¿Necesito tarjeta para probar?',
+          '¿Qué pasa al terminar la prueba?',
+          '¿Puedo cancelar cuando quiera?',
+          '¿Cómo se paga?',
+          '¿De dónde salen los datos?',
+          '¿Los precios incluyen IVA?',
+        ],
+      ],
+      [
+        'Si gestionás clientes',
+        [
+          '¿Puedo gestionar las empresas de mis clientes?',
+          '¿Mi cliente ve lo que hago?',
+          '¿El informe lleva mi marca?',
+          '¿Qué pasa cuando ARCE cambie de sistema?',
+        ],
+      ],
+    ]
+  )
 })

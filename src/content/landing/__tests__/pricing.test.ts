@@ -87,11 +87,12 @@ test('every plan has a CTA pointing at the right destination', () => {
   assert.ok(byId['socio-red'].cta.href.includes('#contacto'))
 })
 
-test('three plans: Socio (highlighted), Socio Red, Empresa — none free', () => {
+test('three plans in order Empresa, Socio (highlighted), Socio Red — none free', () => {
   assert.deepEqual(
     PLANS.map((p) => p.id),
-    ['socio', 'socio-red', 'empresa']
+    ['empresa', 'socio', 'socio-red']
   )
+  assert.equal(PRICING_COPY.highlightLabel, 'Para estudios')
   assert.deepEqual(
     PLANS.filter((p) => p.highlight).map((p) => p.id),
     ['socio']
