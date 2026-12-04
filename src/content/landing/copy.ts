@@ -37,17 +37,46 @@ export const NAV: NavItem[] = [
 export const CTA_PRIMARY = { label: 'Probá gratis', href: '/register?plan=socio' }
 export const CTA_LOGIN = { label: 'Iniciar sesión', href: '/login' }
 
+/** The two audience CTAs, used with the same visual weight (hero, final CTA). */
+export const AUDIENCE_CTAS = {
+  empresa: { label: 'Para mi empresa: probá 14 días', href: '/register?plan=empresa' },
+  socio: { label: 'Para mis clientes: probá 30 días', href: '/register?plan=socio' },
+} as const
+
+/** The socio trial CTA used on /socios. */
+export const SOCIO_TRIAL_CTA = {
+  label: 'Probá 30 días gratis con hasta 5 clientes',
+  href: '/register?plan=socio',
+} as const
+
 export const HERO = {
-  title: 'Las licitaciones de todos tus clientes, en un solo tablero.',
+  title: 'Ganá más licitaciones del Estado. Para tu empresa o para todos tus clientes.',
   // Kept for reference / A-B, intentionally not rendered:
   altTitles: [
-    'Vendé más al Estado por tus clientes, sin revisar ARCE a mano.',
-    'Si gestionás licitaciones para otros, Cribal trabaja para vos.',
+    'Las licitaciones del Estado que te convienen, sin revisar ARCE a mano.',
+    'Las licitaciones de todos tus clientes, en un solo tablero.',
   ],
   subtitle:
-    'Cribal lee cada publicación de ARCE, la cruza con el perfil de cada cliente y te avisa qué conviene, qué vence y dónde hay demanda que nadie cubrió. Probá 30 días gratis con hasta 5 clientes, sin tarjeta.',
-  primary: { label: 'Probá 30 días gratis con hasta 5 clientes', href: '/register?plan=socio' },
-  secondary: { label: 'Soy empresa: probá 14 días', href: '/register?plan=empresa' },
+    'Cribal lee cada publicación de ARCE, la cruza con tu perfil y te avisa qué conviene, qué vence y dónde hay demanda que nadie cubrió.',
+  /** Variant for studios / consultants (?para=estudios). */
+  socio: {
+    title: 'Las licitaciones de todos tus clientes, en un solo tablero.',
+    subtitle:
+      'Cribal lee cada publicación de ARCE, la cruza con el perfil de cada cliente y te avisa qué conviene, qué vence y dónde hay demanda que nadie cubrió. Probá 30 días gratis con hasta 5 clientes, sin tarjeta.',
+  },
+} as const
+
+/** Fictional dashboard of the hero illustration (no real organisms). */
+export const HERO_ILLUSTRATION = {
+  selector: 'Todas mis empresas',
+  clientsChip: '3 clientes',
+  clients: ['Cliente A', 'Cliente B', 'Cliente C'],
+  rows: [
+    { item: 'Equipos informáticos', tag: 'Cierra en 2 días', tone: 'urgent' },
+    { item: 'Servicio de limpieza', tag: 'Nicho desierto', tone: 'niche' },
+    { item: 'Mobiliario de oficina', tag: 'Relevante', tone: 'relevant' },
+    { item: 'Mantenimiento edilicio', tag: 'Cierra en 6 días', tone: 'later' },
+  ],
 } as const
 
 export interface Fact {
@@ -95,7 +124,8 @@ export function visibleFacts(facts: readonly Fact[] = PROBLEM.facts): (Fact & { 
   return facts.filter((f): f is Fact & { sourceUrl: string } => typeof f.sourceUrl === 'string' && f.sourceUrl.length > 0)
 }
 
-export const SOCIO_STEPS: { title: string }[] = [
+/** Socio steps, used on /socios (the home page uses HOW_IT_WORKS). */
+export const SOCIO_STEPS_PAGE: { title: string }[] = [
   { title: 'Cargás a tus clientes: la IA arma cada perfil.' },
   { title: 'Cribal revisa ARCE y clasifica cada llamado para cada cliente.' },
   { title: 'Recibís alertas y un informe mensual con tu marca.' },
@@ -104,32 +134,117 @@ export const SOCIO_STEPS: { title: string }[] = [
 export interface Differentiator {
   title: string
   body: string
+  /** 'shared': every customer; 'socio': studios/consultants only. */
+  audience: 'shared' | 'socio'
 }
 
 export const DIFFERENTIATORS: Differentiator[] = [
   {
     title: 'Nichos',
     body: 'Licitaciones desiertas y ofertas rechazadas: demanda que nadie cubrió.',
+    audience: 'shared',
   },
-  { title: 'Tablero de varias empresas', body: 'Todos tus clientes en una sola pantalla.' },
+  {
+    title: 'Tablero de varias empresas',
+    body: 'Todos tus clientes en una sola pantalla.',
+    audience: 'socio',
+  },
   {
     title: 'Precios de referencia',
     body: 'A cuánto se adjudicó antes, por artículo y unidad.',
+    audience: 'shared',
   },
-  { title: 'Chat con el pliego', body: 'Preguntale al pliego en vez de leerlo entero.' },
-  { title: 'Propuestas exportables', body: 'Generás la propuesta y la bajás en Word.' },
+  {
+    title: 'Chat con el pliego',
+    body: 'Preguntale al pliego en vez de leerlo entero.',
+    audience: 'shared',
+  },
+  {
+    title: 'Propuestas exportables',
+    body: 'Generás la propuesta y la bajás en Word.',
+    audience: 'shared',
+  },
   {
     title: 'Informe con tu marca',
     body: 'Cada mes, un informe por cliente con tu logo: oportunidades, ofertas y nichos.',
+    audience: 'socio',
   },
 ]
 
+/** The functions every customer gets (home "Lo que te da Cribal", 2x2). */
+export function sharedDifferentiators(): Differentiator[] {
+  return DIFFERENTIATORS.filter((d) => d.audience === 'shared')
+}
+
+function differentiator(title: string): Differentiator {
+  const found = DIFFERENTIATORS.find((d) => d.title === title)
+  if (!found) throw new Error(`Unknown differentiator: ${title}`)
+  return found
+}
+
+/** Home band for studios and consultants, after "Lo que te da Cribal". */
+export const SOCIO_BAND = {
+  title: 'Para estudios y consultores: lo que nadie más tiene',
+  items: [
+    differentiator('Tablero de varias empresas'),
+    differentiator('Informe con tu marca'),
+    {
+      title: 'Clientes como lectores',
+      body: 'Tu cliente ve solo su empresa, si lo invitás.',
+      audience: 'socio',
+    },
+  ] satisfies Differentiator[],
+  cta: { label: 'Probá 30 días gratis', href: '/register?plan=socio' },
+  more: { label: 'Ver más para estudios', href: '/socios' },
+} as const
+
+/** Generic "Cómo funciona" of the home page (any customer). */
+export function howItWorks(): { title: string; steps: string[]; note: string } {
+  return {
+    title: 'Cómo funciona',
+    steps: [
+      'Contanos a qué se dedica tu empresa: la IA arma tu perfil.',
+      ocdsLive()
+        ? 'Cribal revisa ARCE en tiempo real y clasifica cada llamado.'
+        : 'Cribal revisa ARCE todos los días hábiles y clasifica cada llamado.',
+      'Recibís alertas de lo que conviene y de lo que vence.',
+    ],
+    note: '¿Gestionás clientes? Se repite por cada uno, en el mismo tablero, con informe mensual con tu marca.',
+  }
+}
+
+
+/** /empresas hero copy (the home page uses PERSONA_CARDS instead). */
 export const EMPRESA_BLOCK = {
   pain: 'Te perdés llamados, leés pliegos largos y cotizás sin saber a cuánto se adjudicó antes.',
   promise: 'Solo lo relevante, nichos que otros no ven y precios de referencia.',
-  cta: { label: 'Probá 14 días gratis, sin tarjeta', href: '/register?plan=empresa' },
-  priceLine: 'Plan Empresa: USD 29 + IVA/mes.',
 } as const
+
+export interface PersonaCardCopy {
+  title: string
+  /** Small highlighted label (socio card only). */
+  badge?: string
+  pain: string
+  promise: string
+  cta: { label: string; href: string }
+}
+
+/** Home audience cards, right after the hero. Prices come from pricing.ts. */
+export const PERSONA_CARDS: { empresa: PersonaCardCopy; socio: PersonaCardCopy } = {
+  empresa: {
+    title: 'Para tu empresa',
+    pain: 'Te perdés llamados y cotizás sin saber a cuánto se adjudicó antes.',
+    promise: 'Solo lo relevante, nichos que otros no ven y precios de referencia.',
+    cta: { label: 'Probá 14 días gratis', href: '/register?plan=empresa' },
+  },
+  socio: {
+    title: 'Para estudios y consultores',
+    badge: 'Solo en Cribal',
+    pain: 'Revisás ARCE a mano para cada cliente y no tenés cómo mostrar tu trabajo.',
+    promise: 'Todos tus clientes en un tablero, con informe mensual con tu marca.',
+    cta: { label: 'Probá 30 días gratis', href: '/register?plan=socio' },
+  },
+}
 
 export const NEWSLETTER = {
   heading: 'Boletín de Nichos',
@@ -189,24 +304,46 @@ function dataSourceAnswer(): string {
     : 'De las publicaciones oficiales de ARCE (comprasestatales.gub.uy).'
 }
 
-export function homeFaq(): FaqItem[] {
+export interface FaqGroup {
+  heading: string
+  items: FaqItem[]
+}
+
+const MANAGE_CLIENTS_FAQ: FaqItem = {
+  q: '¿Puedo gestionar las empresas de mis clientes?',
+  a: 'Sí: el plan Socio incluye 5 clientes y cada uno extra cuesta USD 15/mes. Probalo 30 días gratis.',
+}
+const CLIENT_SEES_FAQ: FaqItem = {
+  q: '¿Mi cliente ve lo que hago?',
+  a: 'Solo si lo invitás, como lector, y ve únicamente su empresa.',
+}
+const BRANDED_REPORT_FAQ: FaqItem = {
+  q: '¿El informe lleva mi marca?',
+  a: 'Sí: el informe mensual sale con tu logo y tus colores.',
+}
+const ARCE_CHANGE_FAQ: FaqItem = {
+  q: '¿Qué pasa cuando ARCE cambie de sistema?',
+  a: 'Cribal se adapta y vos seguís usando el mismo tablero.',
+}
+const IVA_FAQ: FaqItem = { q: '¿Los precios incluyen IVA?', a: 'No, se suma el 22%.' }
+const CARD_FAQ: FaqItem = { q: '¿Necesito tarjeta para probar?', a: 'No.' }
+
+/** Home FAQ, grouped by audience. */
+export function homeFaqGroups(): FaqGroup[] {
   return [
     {
-      q: '¿Puedo gestionar las empresas de mis clientes?',
-      a: 'Sí: el plan Socio incluye 5 clientes y cada uno extra cuesta USD 15/mes. Probalo 30 días gratis.',
+      heading: 'Si sos empresa',
+      items: [
+        CARD_FAQ,
+        ...billingFaq(),
+        { q: '¿De dónde salen los datos?', a: dataSourceAnswer() },
+        IVA_FAQ,
+      ],
     },
     {
-      q: '¿Mi cliente ve lo que hago?',
-      a: 'Solo si lo invitás, como lector, y ve únicamente su empresa.',
+      heading: 'Si gestionás clientes',
+      items: [MANAGE_CLIENTS_FAQ, CLIENT_SEES_FAQ, BRANDED_REPORT_FAQ, ARCE_CHANGE_FAQ],
     },
-    { q: '¿De dónde salen los datos?', a: dataSourceAnswer() },
-    {
-      q: '¿Qué pasa cuando ARCE cambie de sistema?',
-      a: 'Cribal se adapta y vos seguís usando el mismo tablero.',
-    },
-    { q: '¿Los precios incluyen IVA?', a: 'No, se suma el 22%.' },
-    { q: '¿Necesito tarjeta para probar?', a: 'No.' },
-    ...billingFaq(),
   ]
 }
 
@@ -227,17 +364,15 @@ export function billingFaq(): FaqItem[] {
 
 export function ivaFaq(): FaqItem[] {
   return [
-    { q: '¿Los precios incluyen IVA?', a: 'No, se suma el 22%.' },
-    { q: '¿Necesito tarjeta para probar?', a: 'No.' },
+    IVA_FAQ,
+    CARD_FAQ,
     ...billingFaq(),
     { q: '¿De dónde salen los datos?', a: dataSourceAnswer() },
   ]
 }
 
 export const FINAL_CTA = {
-  heading: 'Probá Cribal 30 días con tus clientes.',
-  primary: HERO.primary,
-  secondary: HERO.secondary,
+  heading: 'Probá Cribal gratis: 14 días para tu empresa, 30 días con tus clientes.',
 } as const
 
 export const CAMARA = {
@@ -291,20 +426,11 @@ export const EMPRESAS_PAGE = {
 
 export function socioFaq(): FaqItem[] {
   return [
-    {
-      q: '¿Puedo gestionar las empresas de mis clientes?',
-      a: 'Sí: el plan Socio incluye 5 clientes y cada uno extra cuesta USD 15/mes. Probalo 30 días gratis.',
-    },
-    {
-      q: '¿Mi cliente ve lo que hago?',
-      a: 'Solo si lo invitás, como lector, y ve únicamente su empresa.',
-    },
-    {
-      q: '¿El informe lleva mi marca?',
-      a: 'Sí: el informe mensual sale con tu logo y tus colores.',
-    },
+    MANAGE_CLIENTS_FAQ,
+    CLIENT_SEES_FAQ,
+    BRANDED_REPORT_FAQ,
     { q: '¿De dónde salen los datos?', a: dataSourceAnswer() },
-    { q: '¿Los precios incluyen IVA?', a: 'No, se suma el 22%.' },
+    IVA_FAQ,
   ]
 }
 
@@ -316,7 +442,7 @@ const TRIAL_LINE = 'Probá 30 días gratis con hasta 5 clientes.'
 
 export const SEO = {
   home: {
-    title: 'Cribal — Licitaciones del Estado para estudios, consultores y empresas',
+    title: 'Cribal — Licitaciones del Estado para empresas, estudios y consultores',
     description: `Gestioná las licitaciones de ARCE de todos tus clientes en un tablero. Alertas, nichos y precios de referencia. ${TRIAL_LINE}`,
     twitterDescription: `Gestioná las licitaciones de ARCE de todos tus clientes en un tablero. ${TRIAL_LINE}`,
   },

@@ -4,11 +4,14 @@ import { useEffect } from 'react'
 import Link from 'next/link'
 import { track, type TrackProps } from '@/lib/track'
 
-/** Fires a one-off `landing_view` on mount. Rendered once per public page. */
-export function LandingAnalytics() {
+/**
+ * Fires a one-off `landing_view` on mount. Rendered once per public page; the
+ * home page passes the variant shown (persona).
+ */
+export function LandingAnalytics({ persona }: { persona?: 'neutral' | 'socio' }) {
   useEffect(() => {
-    track('landing_view')
-  }, [])
+    track('landing_view', persona ? { persona } : undefined)
+  }, [persona])
   return null
 }
 

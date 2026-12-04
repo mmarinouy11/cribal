@@ -14,6 +14,7 @@ import {
   type Audience,
   type BillingPeriod,
 } from '@/content/landing/pricing'
+import type { Persona } from '@/content/landing/persona'
 
 type Period = BillingPeriod
 
@@ -21,7 +22,7 @@ function ctaEvent(plan: Plan): string {
   return plan.audience === 'empresa' ? 'cta_company_click' : 'cta_partner_click'
 }
 
-function PlanCard({ plan, period }: { plan: Plan; period: Period }) {
+function PlanCard({ plan, period, persona }: { plan: Plan; period: Period; persona?: Persona }) {
   const price = planPriceDisplay(plan, period)
   return (
     <div
@@ -34,7 +35,7 @@ function PlanCard({ plan, period }: { plan: Plan; period: Period }) {
         <h3 className="text-lg font-semibold text-[#0c1e3c]">{plan.name}</h3>
         {plan.highlight && (
           <span className="rounded-full bg-[#e0f2fe] px-2 py-0.5 text-[11px] font-medium text-[#0e7490]">
-            Recomendado
+            {PRICING_COPY.highlightLabel}
           </span>
         )}
       </div>
@@ -71,7 +72,7 @@ function PlanCard({ plan, period }: { plan: Plan; period: Period }) {
       <div className="mt-5 pt-1">
         <Link
           href={plan.cta.href}
-          onClick={() => track(ctaEvent(plan), { plan: plan.id })}
+          onClick={() => track(ctaEvent(plan), { plan: plan.id, persona })}
           className={cn(
             plan.highlight ? buttonClass('primary', 'md') : buttonClass('secondary', 'md'),
             'w-full'
@@ -85,7 +86,14 @@ function PlanCard({ plan, period }: { plan: Plan; period: Period }) {
   )
 }
 
-export function PricingTable({ audience = 'all' }: { audience?: Audience | 'all' }) {
+export function PricingTable({
+  audience = 'all',
+  persona,
+}: {
+  audience?: Audience | 'all'
+  /** Home page variant, reported with the CTA events. */
+  persona?: Persona
+}) {
   const [period, setPeriod] = useState<Period>('annual')
   const plans = audience === 'all' ? PLANS : PLANS.filter((p) => p.audience === audience)
 
@@ -131,7 +139,7 @@ export function PricingTable({ audience = 'all' }: { audience?: Audience | 'all'
         )}
       >
         {plans.map((plan) => (
-          <PlanCard key={plan.id} plan={plan} period={period} />
+          <PlanCard key={plan.id} plan={plan} period={period} persona={persona} />
         ))}
       </div>
 
