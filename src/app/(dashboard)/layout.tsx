@@ -54,7 +54,11 @@ export default async function DashboardLayout({
         userName={session.user.name ?? session.user.email ?? 'Usuario'}
         userEmail={session.user.email ?? ''}
         isAdmin={admin}
-        canManageOrg={organization?.canManage ?? false}
+        organization={
+          organization
+            ? { name: organization.name, kind: organization.kind, canManage: organization.canManage }
+            : null
+        }
       />
       {active && adminView && <AdminViewBanner companyName={active.companyName} />}
       <main className={cn('ml-60 min-h-screen p-8', adminView && 'pt-[72px]')}>

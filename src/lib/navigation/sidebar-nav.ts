@@ -65,3 +65,26 @@ export function selectorCompanies(
   if (mode.adminView) return { companies: active ? [active] : [], allCompanies: [] }
   return { companies: own, allCompanies: mode.isPlatformAdmin ? all : [] }
 }
+
+export interface SidebarOrganization {
+  name: string
+  kind: 'EMPRESA' | 'SOCIO' | 'RED'
+  /** OWNER/ADMIN of it. */
+  canManage: boolean
+}
+
+export interface SidebarOrgView {
+  /** Organization name shown above the company selector (SOCIO/RED only). */
+  heading: string | null
+  /** "＋ Agregar cliente" link at the bottom of the selector, or null. */
+  addClientHref: string | null
+}
+
+/**
+ * Organization bits of the sidebar. A single-company EMPRESA user sees exactly
+ * what they saw before (no heading, no add link); nothing in the admin view.
+ */
+export function sidebarOrgView(org: SidebarOrganization | null, adminView: boolean): SidebarOrgView {
+  if (!org || adminView || org.kind === 'EMPRESA') return { heading: null, addClientHref: null }
+  return { heading: org.name, addClientHref: org.canManage ? '/organizacion/agregar' : null }
+}
