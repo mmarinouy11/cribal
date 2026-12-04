@@ -33,8 +33,9 @@ const requestCache: CacheFn =
 const contextOverride = new AsyncLocalStorage<RequestContext>()
 
 /** Run `fn` with a fixed request context (tests, scripts). */
-export function withRequestContext<T>(ctx: RequestContext, fn: () => Promise<T>): Promise<T> {
-  return contextOverride.run(ctx, fn)
+export function withRequestContext<T>(ctx: RequestContext, fn: () => PromiseLike<T>): Promise<T> {
+  // Await inside the context (lazy thenables, e.g. Prisma queries, run on .then()).
+  return contextOverride.run(ctx, async () => await fn())
 }
 
 const loadRequestContext = requestCache(async (): Promise<RequestContext> => {

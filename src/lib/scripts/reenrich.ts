@@ -1,5 +1,6 @@
 import 'dotenv/config'
 import { prisma } from '../db/prisma'
+import { runUnscoped } from '../db/unscoped'
 import { enrichOpportunity } from '../scraper/enricher'
 import { systemCompanyScope } from '../authz/guards'
 
@@ -40,7 +41,7 @@ async function main(): Promise<void> {
   console.log(`[CRIBAL][REENRICH] Completado — ${opportunities.length} oportunidad(es)`)
 }
 
-main()
+runUnscoped('script reenrich: operator re-enriches by title across companies', main)
   .catch((error) => {
     console.error('[CRIBAL][REENRICH] Falló:', error)
     process.exit(1)

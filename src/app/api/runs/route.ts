@@ -1,6 +1,7 @@
 import { NextResponse } from 'next/server'
 import type { Prisma } from '@prisma/client'
 import { prisma } from '@/lib/db/prisma'
+import { runUnscoped } from '@/lib/db/unscoped'
 import {
   getActiveCompanyScope,
   getRequestContext,
@@ -104,7 +105,9 @@ export async function GET(request: Request): Promise<NextResponse> {
     const adminScope = platformAdminViewCompany(ctx, requestedCompanyId)
     const runs = adminScope
       ? await prisma.run.findMany({ where: scopedWhere(adminScope), ...query })
-      : await prisma.run.findMany(query)
+      : await runUnscoped('platform admin: run history across all companies', () =>
+          prisma.run.findMany(query)
+        )
     return NextResponse.json({ runs })
   }
 

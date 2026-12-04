@@ -2,7 +2,7 @@
 
 import assert from 'node:assert/strict'
 import test from 'node:test'
-import type { Prisma } from '@prisma/client'
+import type { DbTransaction } from '../../db/prisma'
 import { createCompanyAccount, DUPLICATE_EMAIL } from '../create-company-account'
 
 interface Call {
@@ -11,7 +11,7 @@ interface Call {
 }
 
 /** A fake transaction client that records every create, in order. */
-function fakeTx(existingEmail?: string): { tx: Prisma.TransactionClient; calls: Call[] } {
+function fakeTx(existingEmail?: string): { tx: DbTransaction; calls: Call[] } {
   const calls: Call[] = []
   const delegate = (model: string) => ({
     create: async ({ data }: { data: Record<string, unknown> }) => {
@@ -30,7 +30,7 @@ function fakeTx(existingEmail?: string): { tx: Prisma.TransactionClient; calls: 
     membership: delegate('membership'),
     companyProfile: delegate('companyProfile'),
   }
-  return { tx: tx as unknown as Prisma.TransactionClient, calls }
+  return { tx: tx as unknown as DbTransaction, calls }
 }
 
 const input = {

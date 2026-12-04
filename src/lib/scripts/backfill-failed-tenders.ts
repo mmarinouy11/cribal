@@ -1,5 +1,6 @@
 import 'dotenv/config'
 import { prisma } from '../db/prisma'
+import { runUnscoped } from '../db/unscoped'
 import { enrichFailure } from '../pipeline/failed-tenders'
 import { recomputeNiches } from '../pipeline/niches'
 import { delay } from '../scraper/fetch-arce'
@@ -63,7 +64,7 @@ async function main(): Promise<void> {
   console.log('[CRIBAL][NICHOS] Backfill completado')
 }
 
-main()
+runUnscoped('script backfill-failed-tenders: operator backfill across companies', main)
   .catch((error) => {
     console.error('[CRIBAL][NICHOS] Backfill falló:', error)
     process.exitCode = 1
