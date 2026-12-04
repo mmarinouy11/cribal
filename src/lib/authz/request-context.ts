@@ -103,7 +103,7 @@ export const loadCompanyRef = requestCache(
 
 const companyOptionSelect = { id: true, companyName: true, organizationId: true } as const
 
-function toOption(row: { id: string; companyName: string; organizationId: string | null }): CompanyOption {
+function toOption(row: { id: string; companyName: string; organizationId: string }): CompanyOption {
   return { id: row.id, name: row.companyName, organizationId: row.organizationId }
 }
 

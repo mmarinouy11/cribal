@@ -21,7 +21,6 @@ import { ForbiddenError } from '../errors'
 const a1: CompanyRef = { id: 'a1', organizationId: 'orgA' }
 const a2: CompanyRef = { id: 'a2', organizationId: 'orgA' }
 const b1: CompanyRef = { id: 'b1', organizationId: 'orgB' }
-const noOrg: CompanyRef = { id: 'x', organizationId: null }
 
 function p(
   memberships: MembershipFact[] = [],
@@ -73,8 +72,7 @@ test('VIEWER: READ only, on that company only', () => {
   assert.deepEqual(caps(p([], ['a1']), a2), [])
 })
 
-test('no org, no memberships, platform ADMIN alone → no capabilities', () => {
-  assert.deepEqual(caps(p([m('OWNER')], ['x']), noOrg), [])
+test('no memberships, platform ADMIN alone → no capabilities', () => {
   assert.deepEqual(caps(p(), a1), [])
   assert.deepEqual(caps(p([], [], 'ADMIN'), a1), [])
 })

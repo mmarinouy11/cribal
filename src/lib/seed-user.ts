@@ -31,20 +31,16 @@ async function seedUser(): Promise<void> {
 
   // The seed user also owns the company's organization (its platform ADMIN role
   // is separate and unaffected). Idempotent.
-  if (company.organizationId) {
-    await prisma.membership.upsert({
-      where: { userId_organizationId: { userId: user.id, organizationId: company.organizationId } },
-      update: {},
-      create: {
-        userId: user.id,
-        organizationId: company.organizationId,
-        role: 'OWNER',
-        scope: 'ALL',
-      },
-    })
-  } else {
-    console.warn('[CRIBAL][SEED] La empresa no tiene organización: corré `npm run seed` de nuevo.')
-  }
+  await prisma.membership.upsert({
+    where: { userId_organizationId: { userId: user.id, organizationId: company.organizationId } },
+    update: {},
+    create: {
+      userId: user.id,
+      organizationId: company.organizationId,
+      role: 'OWNER',
+      scope: 'ALL',
+    },
+  })
 
   console.log(`[CRIBAL][SEED] Usuario creado: ${email}`)
 }
