@@ -20,6 +20,9 @@ export const COMPANY_NAV_ITEMS: readonly NavItem[] = [
   { href: '/configuracion', label: 'Configuración del sistema', icon: 'ti-settings' },
 ]
 
+/** Organization OWNER/ADMIN (MANAGE_ORG) only. */
+export const ORG_NAV_ITEM: NavItem = { href: '/organizacion', label: 'Mi organización', icon: 'ti-users-group' }
+
 /** Platform staff only. */
 export const PLATFORM_NAV_ITEMS: readonly NavItem[] = [
   { href: '/admin', label: 'Admin', icon: 'ti-shield' },
@@ -27,14 +30,21 @@ export const PLATFORM_NAV_ITEMS: readonly NavItem[] = [
 
 export interface SidebarMode {
   isPlatformAdmin: boolean
+  /** OWNER/ADMIN of the active company's organization. */
+  canManageOrg?: boolean
   /** The read-only "ver como" view is active. */
   adminView: boolean
 }
 
-export function sidebarNavItems({ isPlatformAdmin, adminView }: SidebarMode): NavItem[] {
-  return isPlatformAdmin && !adminView
-    ? [...COMPANY_NAV_ITEMS, ...PLATFORM_NAV_ITEMS]
-    : [...COMPANY_NAV_ITEMS]
+export function sidebarNavItems({ isPlatformAdmin, canManageOrg = false, adminView }: SidebarMode): NavItem[] {
+  // The admin "ver como" view shows exactly the company user's sidebar (a
+  // company user, not its org admin: canManageOrg is false there).
+  if (adminView) return [...COMPANY_NAV_ITEMS]
+  return [
+    ...COMPANY_NAV_ITEMS,
+    ...(canManageOrg ? [ORG_NAV_ITEM] : []),
+    ...(isPlatformAdmin ? PLATFORM_NAV_ITEMS : []),
+  ]
 }
 
 export interface SelectorChoice {

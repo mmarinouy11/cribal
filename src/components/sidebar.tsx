@@ -20,6 +20,8 @@ interface SidebarProps {
   userName: string
   userEmail: string
   isAdmin: boolean
+  /** OWNER/ADMIN of the active company's organization ("Mi organización"). */
+  canManageOrg: boolean
 }
 
 function isActive(pathname: string, href: string): boolean {
@@ -41,10 +43,11 @@ export function Sidebar({
   userName,
   userEmail,
   isAdmin,
+  canManageOrg,
 }: SidebarProps) {
   const pathname = usePathname()
   // In the "ver como" view: exactly what the company's own user sees.
-  const mode = { isPlatformAdmin: isAdmin, adminView }
+  const mode = { isPlatformAdmin: isAdmin, canManageOrg, adminView }
   const navItems = sidebarNavItems(mode)
   const selector = selectorCompanies(mode, activeCompany, companies, allCompanies)
 

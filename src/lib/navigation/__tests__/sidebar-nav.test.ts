@@ -48,3 +48,19 @@ test('opening /admin ends the view; other paths do not', () => {
   assert.equal(leavesAdminView('/tablero'), false)
   assert.equal(leavesAdminView('/api/admin/leads'), false)
 })
+
+test('"Mi organización" only for org OWNER/ADMIN, never in the admin view', () => {
+  assert.deepEqual(hrefs({ isPlatformAdmin: false, adminView: false }), COMPANY)
+  assert.deepEqual(
+    sidebarNavItems({ isPlatformAdmin: false, canManageOrg: true, adminView: false }).map((i) => i.href),
+    [...COMPANY, '/organizacion']
+  )
+  assert.deepEqual(
+    sidebarNavItems({ isPlatformAdmin: true, canManageOrg: true, adminView: false }).map((i) => i.href),
+    [...COMPANY, '/organizacion', '/admin']
+  )
+  assert.deepEqual(
+    sidebarNavItems({ isPlatformAdmin: true, canManageOrg: true, adminView: true }).map((i) => i.href),
+    COMPANY
+  )
+})

@@ -76,3 +76,22 @@ export async function createCompanyForOrganization(
   })
 }
 
+
+const MAX_ORG_NAME = 120
+
+/** Rename the organization (OWNER/ADMIN). */
+export async function renameOrganization(organizationId: string, name: string): Promise<ActionResult<{ name: string }>> {
+  return runAction(async () => {
+    await requireOrgManager(await getRequestContext(), organizationId)
+    const clean = name.trim().slice(0, MAX_ORG_NAME)
+    if (!clean) throw new ActionError('INVALID', 'El nombre no puede quedar vacío.')
+    const updated = await prisma.organization.update({
+      where: { id: organizationId },
+      data: { name: clean },
+      select: { name: true },
+    })
+    revalidatePath('/organizacion')
+    revalidatePath('/', 'layout')
+    return updated
+  })
+}

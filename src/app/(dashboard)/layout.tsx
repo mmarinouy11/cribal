@@ -3,6 +3,7 @@ import { auth } from '@/lib/auth'
 import { prisma } from '@/lib/db/prisma'
 import {
   getActiveCompany,
+  getActiveOrganization,
   getPageContext,
   listAccessibleCompanies,
 } from '@/lib/authz/request-context'
@@ -35,10 +36,11 @@ export default async function DashboardLayout({
   const ctx = await getPageContext()
   const admin = isPlatformAdmin(ctx)
   // Verified against the database on every request (never the raw cookies).
-  const [active, accessible, allCompanies] = await Promise.all([
+  const [active, accessible, allCompanies, organization] = await Promise.all([
     getActiveCompany(ctx),
     listAccessibleCompanies(ctx),
     admin ? allCompaniesForAdmin() : Promise.resolve([]),
+    getActiveOrganization(ctx),
   ])
   const adminView = active?.mode === 'ADMIN_VIEW'
 
@@ -52,6 +54,7 @@ export default async function DashboardLayout({
         userName={session.user.name ?? session.user.email ?? 'Usuario'}
         userEmail={session.user.email ?? ''}
         isAdmin={admin}
+        canManageOrg={organization?.canManage ?? false}
       />
       {active && adminView && <AdminViewBanner companyName={active.companyName} />}
       <main className={cn('ml-60 min-h-screen p-8', adminView && 'pt-[72px]')}>
