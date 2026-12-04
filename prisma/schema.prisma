@@ -59,6 +59,10 @@ model CompanyConfig {
   niches          Niche[]
   assignedMembers MemberCompany[]
   accesses        CompanyAccess[]
+  marketAnalyses  MarketAnalysis[]
+  proposals       Proposal[]
+  pliegoChats     PliegoChat[]
+  proposalChats   ProposalChat[]
 
   // Target of MemberCompany's composite FK (companyId, organizationId): it lets
   // the database guarantee an assigned company belongs to the member's own
@@ -392,14 +396,20 @@ model Opportunity {
   proposalChat   ProposalChat?
 
   @@unique([companyId, opportunityId])
+  // Target of the (opportunityId, companyId) composite FKs on market analyses,
+  // proposals and chats: the database guarantees a child row belongs to the
+  // same company as its opportunity. Redundant with the PK for uniqueness.
+  @@unique([id, companyId])
   @@map("opportunities")
 }
 
 model MarketAnalysis {
-  id            String      @id @default(uuid())
+  id            String        @id @default(uuid())
   opportunityId String
-  opportunity   Opportunity @relation(fields: [opportunityId], references: [id])
   companyId     String
+  // Composite FK: same company as the opportunity (enforced by the database).
+  opportunity   Opportunity   @relation(fields: [opportunityId, companyId], references: [id, companyId])
+  company       CompanyConfig @relation(fields: [companyId], references: [id], onDelete: Cascade)
 
   // Search parameters used
   searchKeywords String[]
@@ -419,14 +429,17 @@ model MarketAnalysis {
 
   analyzedAt DateTime @default(now())
 
+  @@index([companyId])
   @@map("market_analyses")
 }
 
 model Proposal {
-  id            String      @id @default(uuid())
+  id            String        @id @default(uuid())
   opportunityId String
-  opportunity   Opportunity @relation(fields: [opportunityId], references: [id])
   companyId     String
+  // Composite FK: same company as the opportunity (enforced by the database).
+  opportunity   Opportunity   @relation(fields: [opportunityId, companyId], references: [id, companyId])
+  company       CompanyConfig @relation(fields: [companyId], references: [id], onDelete: Cascade)
 
   executiveSummary       String?
   valueProposition       String?
@@ -438,6 +451,7 @@ model Proposal {
   generatedAt DateTime @default(now())
   updatedAt   DateTime @updatedAt
 
+  @@index([companyId])
   @@map("proposals")
 }
 
@@ -460,10 +474,12 @@ enum OpportunityOutcome {
 
 // Conversational chat scoped to one opportunity (and company): "Consultar pliego".
 model PliegoChat {
-  id            String      @id @default(uuid())
-  opportunityId String      @unique
-  opportunity   Opportunity @relation(fields: [opportunityId], references: [id])
+  id            String        @id @default(uuid())
+  opportunityId String        @unique
   companyId     String
+  // Composite FK: same company as the opportunity (enforced by the database).
+  opportunity   Opportunity   @relation(fields: [opportunityId, companyId], references: [id, companyId])
+  company       CompanyConfig @relation(fields: [companyId], references: [id], onDelete: Cascade)
 
   messages ChatMessage[]
 
@@ -471,13 +487,14 @@ model PliegoChat {
   updatedAt DateTime @updatedAt
 
   @@unique([opportunityId, companyId])
+  @@index([companyId])
   @@map("pliego_chats")
 }
 
 model ChatMessage {
   id     String     @id @default(uuid())
   chatId String
-  chat   PliegoChat @relation(fields: [chatId], references: [id])
+  chat   PliegoChat @relation(fields: [chatId], references: [id], onDelete: Cascade)
 
   role      MessageRole
   content   String      @db.Text
@@ -495,10 +512,12 @@ enum MessageRole {
 // proposal draft: "Asistente de propuesta". Distinct from PliegoChat, whose
 // answers are informational — here each turn returns an updated proposal text.
 model ProposalChat {
-  id            String      @id @default(uuid())
-  opportunityId String      @unique
-  opportunity   Opportunity @relation(fields: [opportunityId], references: [id])
+  id            String        @id @default(uuid())
+  opportunityId String        @unique
   companyId     String
+  // Composite FK: same company as the opportunity (enforced by the database).
+  opportunity   Opportunity   @relation(fields: [opportunityId, companyId], references: [id, companyId])
+  company       CompanyConfig @relation(fields: [companyId], references: [id], onDelete: Cascade)
 
   messages ProposalChatMessage[]
 
@@ -506,13 +525,14 @@ model ProposalChat {
   updatedAt DateTime @updatedAt
 
   @@unique([opportunityId, companyId])
+  @@index([companyId])
   @@map("proposal_chats")
 }
 
 model ProposalChatMessage {
   id     String       @id @default(uuid())
   chatId String
-  chat   ProposalChat @relation(fields: [chatId], references: [id])
+  chat   ProposalChat @relation(fields: [chatId], references: [id], onDelete: Cascade)
 
   role      MessageRole
   content   String      @db.Text
