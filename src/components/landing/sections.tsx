@@ -13,8 +13,11 @@ import {
   EMPRESA_BLOCK,
   FINAL_CTA,
   CAMARA,
-  CTA_PRIMARY,
+  CONTACT_LABEL,
+  FOOTER_LINKS,
+  footerContact,
   trustLines,
+  visibleFacts,
   type FaqItem,
 } from '@/content/landing/copy'
 import { ContactForm } from '@/components/landing/contact-form'
@@ -186,11 +189,13 @@ export function PageHero({
 }
 
 export function ProblemFacts() {
+  // A fact without a public source URL is never shown.
+  const facts = visibleFacts(PROBLEM.facts)
   return (
     <Section labelledBy="problema" className="bg-white">
       <SectionHeading id="problema">{PROBLEM.intro}</SectionHeading>
-      <div className="mt-8 grid gap-4 sm:grid-cols-3">
-        {PROBLEM.facts.map((fact) => (
+      <div className={cn('mt-8 grid gap-4', facts.length >= 3 ? 'sm:grid-cols-3' : 'sm:grid-cols-2')}>
+        {facts.map((fact) => (
           <div key={fact.value + fact.label} className="rounded-2xl border border-[#e0f2fe] bg-[#f8fafc] p-5">
             <div className="text-3xl font-bold text-[#0c1e3c]">{fact.value}</div>
             <p className="mt-1 text-sm text-[#475569]">{fact.label}</p>
@@ -280,6 +285,21 @@ export function TrustSection() {
           <i className="ti ti-lock mt-0.5 text-[#06b6d4]" aria-hidden />
           <span>{lines.privacy}</span>
         </li>
+        <li className="flex items-start gap-2">
+          <i className="ti ti-building-community mt-0.5 text-[#06b6d4]" aria-hidden />
+          <span>{lines.independence}</span>
+        </li>
+        {lines.contactEmail && (
+          <li className="flex items-start gap-2">
+            <i className="ti ti-mail mt-0.5 text-[#06b6d4]" aria-hidden />
+            <span>
+              {CONTACT_LABEL}:{' '}
+              <a href={`mailto:${lines.contactEmail}`} className="text-[#0e7490] hover:underline">
+                {lines.contactEmail}
+              </a>
+            </span>
+          </li>
+        )}
       </ul>
     </Section>
   )
@@ -350,27 +370,21 @@ export function CamaraSection() {
 }
 
 export function LandingFooter() {
+  const contact = footerContact()
   return (
     <footer className="border-t border-[#e0f2fe] bg-[#f0f9ff] px-4 py-10 text-sm text-[#64748b]">
-      <div className="mx-auto flex max-w-6xl flex-col items-center justify-between gap-3 sm:flex-row">
+      <div className="mx-auto flex max-w-6xl flex-col items-center justify-between gap-4 md:flex-row">
         <span>© {new Date().getUTCFullYear()} Cribal</span>
-        <div className="flex gap-4">
-          <TrackedLink href="/precios" className="hover:text-[#0c1e3c]">
-            Precios
-          </TrackedLink>
-          <TrackedLink href="/privacidad" className="hover:text-[#0c1e3c]">
-            Privacidad
-          </TrackedLink>
-          <TrackedLink href="/terminos" className="hover:text-[#0c1e3c]">
-            Términos
-          </TrackedLink>
-          <TrackedLink href="/login" className="hover:text-[#0c1e3c]">
-            Iniciar sesión
-          </TrackedLink>
-          <TrackedLink href={CTA_PRIMARY.href} className="hover:text-[#0c1e3c]">
-            {CTA_PRIMARY.label}
-          </TrackedLink>
-        </div>
+        <nav aria-label="Pie de página" className="flex flex-wrap justify-center gap-x-4 gap-y-2">
+          {FOOTER_LINKS.map((link) => (
+            <TrackedLink key={link.href} href={link.href} className="hover:text-[#0c1e3c]">
+              {link.label}
+            </TrackedLink>
+          ))}
+          <a href={contact.href} className="hover:text-[#0c1e3c]">
+            {contact.label}
+          </a>
+        </nav>
       </div>
     </footer>
   )

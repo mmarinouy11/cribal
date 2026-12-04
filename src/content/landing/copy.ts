@@ -54,7 +54,8 @@ export interface Fact {
   value: string
   label: string
   sourceName: string
-  sourceUrl: string
+  /** Public source. A fact without one is never shown (see visibleFacts). */
+  sourceUrl: string | null
   asOf: string
 }
 
@@ -62,12 +63,13 @@ export const PROBLEM = {
   intro: 'Revisar ARCE a mano para cada cliente no escala.',
   facts: [
     {
-      value: '584.970',
-      label: 'llamados publicados en ARCE',
-      sourceName:
-        'Open Contracting Data Registry — Uruguay: Agencia Reguladora de Compras Estatales (ARCE) (Historical)',
-      sourceUrl: 'https://data.open-contracting.org/en/publication/42',
-      asOf: 'datos hasta diciembre de 2024',
+      value: '≈1.500',
+      label: 'compras publicadas por semana en ARCE',
+      sourceName: 'Cálculo de Cribal sobre datos OCDS de ARCE',
+      // TODO: publish the calculation and set its exact URL here; until then
+      // this fact stays hidden (visibleFacts drops facts without a URL).
+      sourceUrl: null,
+      asOf: 'enero de 2025 a noviembre de 2026',
     },
     {
       value: '1.652.763',
@@ -78,15 +80,20 @@ export const PROBLEM = {
       asOf: 'datos hasta diciembre de 2024',
     },
     {
-      value: '42.366',
-      label: 'proveedores activos en RUPE compitiendo por esos llamados',
-      sourceName: 'ARCE, Memoria anual 2021',
+      value: '46.452',
+      label: 'proveedores activos en RUPE',
+      sourceName: 'ARCE',
       sourceUrl:
-        'https://www.gub.uy/agencia-reguladora-compras-estatales/sites/agencia-reguladora-compras-estatales/files/2022-03/Memoria%20anual%202021.pdf',
-      asOf: '2021',
+        'https://www.gub.uy/agencia-reguladora-compras-estatales/sites/agencia-reguladora-compras-estatales/files/documentos/publicaciones/Curso%20Validadores_2023.pdf',
+      asOf: '2023',
     },
-  ] satisfies Fact[],
+  ] satisfies Fact[] as Fact[],
 } as const
+
+/** Facts that can be shown: only those with a public source URL. */
+export function visibleFacts(facts: readonly Fact[] = PROBLEM.facts): (Fact & { sourceUrl: string })[] {
+  return facts.filter((f): f is Fact & { sourceUrl: string } => typeof f.sourceUrl === 'string' && f.sourceUrl.length > 0)
+}
 
 export const SOCIO_STEPS: { title: string }[] = [
   { title: 'Cargás a tus clientes: la IA arma cada perfil.' },
@@ -111,6 +118,10 @@ export const DIFFERENTIATORS: Differentiator[] = [
   },
   { title: 'Chat con el pliego', body: 'Preguntale al pliego en vez de leerlo entero.' },
   { title: 'Propuestas exportables', body: 'Generás la propuesta y la bajás en Word.' },
+  {
+    title: 'Informe con tu marca',
+    body: 'Cada mes, un informe por cliente con tu logo: oportunidades, ofertas y nichos.',
+  },
 ]
 
 export const EMPRESA_BLOCK = {
@@ -130,7 +141,7 @@ export const NEWSLETTER = {
   rubroPlaceholder: 'Elegí tu rubro',
   submit: 'Quiero el boletín',
   success: 'Listo, te suscribiste. Revisá tu correo.',
-  sampleLabel: 'Ejemplo de boletín',
+  sampleLabel: 'Ejemplo ilustrativo',
   sampleItems: [
     'Servicio de limpieza en Salto: quedó desierto dos veces este año.',
     'Equipos de refrigeración para un hospital: todas las ofertas fueron rechazadas.',
@@ -138,20 +149,34 @@ export const NEWSLETTER = {
   ],
 } as const
 
-export function trustLines(): { source: string; privacy: string } {
-  const privacy = 'Tus datos se usan solo para tu cuenta.'
+export interface TrustLines {
+  source: string
+  privacy: string
+  independence: string
+  /** Public contact email (LANDING_CONTACT_EMAIL), or null when unset. */
+  contactEmail: string | null
+}
+
+export function trustLines(): TrustLines {
+  const common = {
+    privacy: 'Tus datos se usan solo para tu cuenta.',
+    independence: 'Cribal es un servicio independiente, sin vínculo con ARCE.',
+    contactEmail: contactEmail(),
+  }
   if (ocdsLive()) {
     return {
       source: 'Datos abiertos oficiales de ARCE (formato OCDS), con histórico desde 2002.',
-      privacy,
+      ...common,
     }
   }
   return {
     source:
       'Fuente oficial: ARCE (comprasestatales.gub.uy), revisada todos los días hábiles.',
-    privacy,
+    ...common,
   }
 }
+
+export const CONTACT_LABEL = 'Contacto'
 
 export interface FaqItem {
   q: string
@@ -181,6 +206,22 @@ export function homeFaq(): FaqItem[] {
     },
     { q: '¿Los precios incluyen IVA?', a: 'No, se suma el 22%.' },
     { q: '¿Necesito tarjeta para probar?', a: 'No.' },
+    ...billingFaq(),
+  ]
+}
+
+/** Trial, cancellation and payment answers (home and /precios). */
+export function billingFaq(): FaqItem[] {
+  return [
+    {
+      q: '¿Qué pasa al terminar la prueba?',
+      a: 'Activás tu suscripción y seguís como estabas: no perdés tu configuración ni tus oportunidades.',
+    },
+    {
+      q: '¿Puedo cancelar cuando quiera?',
+      a: 'Sí. En el mensual cancelás cuando quieras y no se renueva. En el anual, usás el año ya pago y no se renueva.',
+    },
+    { q: '¿Cómo se paga?', a: 'Con tarjeta de crédito. Emitimos e-factura.' },
   ]
 }
 
@@ -188,6 +229,7 @@ export function ivaFaq(): FaqItem[] {
   return [
     { q: '¿Los precios incluyen IVA?', a: 'No, se suma el 22%.' },
     { q: '¿Necesito tarjeta para probar?', a: 'No.' },
+    ...billingFaq(),
     { q: '¿De dónde salen los datos?', a: dataSourceAnswer() },
   ]
 }
@@ -200,9 +242,26 @@ export const FINAL_CTA = {
 
 export const CAMARA = {
   heading: '¿Sos una cámara o gremial?',
-  body: 'Ofrecé Cribal a tus socios, con informe sectorial. Hablemos.',
+  body: 'Ofrecé Cribal a tus empresas asociadas, con informe sectorial. Hablemos.',
   interestPlan: 'camara',
 } as const
+
+export const FOOTER_LINKS: NavItem[] = [
+  { label: 'Para estudios', href: '/socios' },
+  { label: 'Para empresas', href: '/empresas' },
+  { label: 'Precios', href: '/precios' },
+  { label: 'Boletín', href: '/boletin-de-nichos' },
+  { label: 'Privacidad', href: '/privacidad' },
+  { label: 'Términos', href: '/terminos' },
+]
+
+/** Footer contact: the public email when set, else the contact form. */
+export function footerContact(): NavItem {
+  const email = contactEmail()
+  return email
+    ? { label: email, href: `mailto:${email}` }
+    : { label: CONTACT_LABEL, href: '/precios#contacto' }
+}
 
 export const CONTACT_FORM = {
   nameLabel: 'Nombre',

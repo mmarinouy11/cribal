@@ -64,8 +64,8 @@ export default function LandingPage() {
 
         <TrustSection />
         <Faq items={homeFaq()} />
-        <FinalCta />
         <CamaraSection />
+        <FinalCta />
       </main>
       <LandingFooter />
     </div>
