@@ -1,8 +1,11 @@
 import Link from 'next/link'
-import { notFound, redirect } from 'next/navigation'
+import { notFound } from 'next/navigation'
 import { Prisma } from '@prisma/client'
-import { auth } from '@/lib/auth'
 import { prisma } from '@/lib/db/prisma'
+import { getPageContext, tryCompanyAccess } from '@/lib/authz/request-context'
+import { platformAdminViewCompany, scopedWhere } from '@/lib/authz/guards'
+import { runOwner } from '@/lib/authz/records'
+import { NoAccess } from '@/components/ui/no-access'
 import { Card, CardBody } from '@/components/ui/card'
 import { Table, THead, TBody, Tr, Th, Td } from '@/components/ui/table'
 import { ScoreBadge } from '@/components/ui/score-badge'
@@ -91,18 +94,19 @@ export default async function RunDetailPage({
   params: { id: string }
   searchParams: SearchParams
 }) {
-  const session = await auth()
-  if (!session) redirect('/login')
+  const ctx = await getPageContext()
 
-  // Regular users are scoped to their own company; admins may open any run.
-  const isAdmin = session.user.role === 'ADMIN'
-  const run = await prisma.run.findFirst({
-    where: isAdmin ? { id: params.id } : { id: params.id, companyId: session.user.companyId },
-  })
+  // Authorize on the run's OWN company: membership/viewer access first, then the
+  // read-only platform-staff view. Anyone else sees "no access".
+  const ownerCompanyId = await runOwner(params.id)
+  if (!ownerCompanyId) notFound()
+  const scope =
+    (await tryCompanyAccess(ctx, ownerCompanyId, 'READ')) ??
+    platformAdminViewCompany(ctx, ownerCompanyId)
+  if (!scope) return <NoAccess />
+
+  const run = await prisma.run.findFirst({ where: scopedWhere(scope, { id: params.id }) })
   if (!run) notFound()
-
-  // Scope child records to the run's own company (works for admins too).
-  const companyId = run.companyId
 
   const activeTabKey = firstValue(searchParams.tab) ?? 'todos'
   const activeTab = RAW_TABS.find((t) => t.key === activeTabKey) ?? RAW_TABS[0]
@@ -113,7 +117,7 @@ export default async function RunDetailPage({
 
   const [savedOpportunities, rawTotal, rawPublications] = await Promise.all([
     prisma.opportunity.findMany({
-      where: { runId: run.id, companyId },
+      where: scopedWhere(scope, { runId: run.id }),
       orderBy: { score: 'desc' },
     }),
     prisma.rawPublication.count({ where: rawWhere }),

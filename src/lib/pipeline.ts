@@ -23,6 +23,8 @@ import { enrichOpportunity, fetchTenderClosing } from './scraper/enricher'
 import { delay } from './scraper/fetch-arce'
 import { isDueToRun, daysUntilNextRun, effectiveLookbackDays } from './cadence'
 import { hasAccessHolders } from './pipeline/access-holders'
+import { systemCompanyScope } from './authz/guards'
+import { runUnscoped } from './db/unscoped'
 import { isClosingInPast } from './dates'
 import { AiServiceError, aiErrorReason } from './ai/errors'
 
@@ -161,9 +163,23 @@ async function selectFirstRunActiveTenders(
  * Run the full pipeline for a single company: fetch, normalize, filter,
  * classify with Claude, persist opportunities and send the digest email.
  */
+/**
+ * Run the criba for one company. The pipeline is system code (cron, or a
+ * manual trigger already authorized by the caller): it runs unscoped for the
+ * tenant guard's rule 2; every query still names its company explicitly.
+ */
 export async function runPipeline(
   companyId: string,
   options: { skipGlobalIngestion?: boolean; trigger?: RunTrigger } = {}
+): Promise<PipelineRunResult> {
+  return runUnscoped('pipeline: criba of one company (system code)', () =>
+    runPipelineForCompany(companyId, options)
+  )
+}
+
+async function runPipelineForCompany(
+  companyId: string,
+  options: { skipGlobalIngestion?: boolean; trigger?: RunTrigger }
 ): Promise<PipelineRunResult> {
   // 1. Load company config.
   const company = await prisma.companyConfig.findUnique({ where: { id: companyId } })
@@ -173,6 +189,10 @@ export async function runPipeline(
   }
 
   console.log(`[CRIBAL] Iniciando pipeline para ${company.companyName}...`)
+
+  // System scope: the pipeline selected this company itself (cron / verified
+  // manual trigger), so its per-company writes run under a trusted scope.
+  const companyScope = systemCompanyScope(company.id, 'pipeline run for its own company')
 
   // 2. Create the Run record. Direct callers (manual "Correr la criba ahora",
   // admin) default to MANUAL; the cron passes SCHEDULED via runPipelineAllCompanies.
@@ -720,7 +740,7 @@ export async function runPipeline(
       })
 
       for (const opp of watchedOpportunities) {
-        await enrichOpportunity(opp.id)
+        await enrichOpportunity(companyScope, opp.id)
         await new Promise((resolve) => setTimeout(resolve, 500))
       }
 
@@ -745,7 +765,7 @@ export async function runPipeline(
     const relevantIds = relevantOpportunities.map((o) => o.id)
     for (const id of relevantIds) {
       try {
-        await enrichOpportunity(id)
+        await enrichOpportunity(companyScope, id)
       } catch (error) {
         const message = error instanceof Error ? error.message : String(error)
         console.error(`[CRIBAL][ENRICH] Error enriqueciendo relevante ${id}: ${message}`)
@@ -871,6 +891,12 @@ export async function runPipeline(
 export async function runPipelineAllCompanies(
   triggeredBy: 'cron' | 'manual' = 'manual'
 ): Promise<void> {
+  return runUnscoped('pipeline: scheduled criba across all companies (system code)', () =>
+    runAllCompanies(triggeredBy)
+  )
+}
+
+async function runAllCompanies(triggeredBy: 'cron' | 'manual'): Promise<void> {
   const prefix = triggeredBy === 'cron' ? '[CRIBAL][CRON]' : '[CRIBAL]'
   const trigger: RunTrigger = triggeredBy === 'cron' ? 'SCHEDULED' : 'MANUAL'
   const companies = await prisma.companyConfig.findMany({

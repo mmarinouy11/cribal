@@ -1,6 +1,8 @@
 import { NextResponse } from 'next/server'
 import { LeadKind } from '@prisma/client'
-import { auth } from '@/lib/auth'
+import { getRequestContext } from '@/lib/authz/request-context'
+import { isPlatformAdmin } from '@/lib/authz/guards'
+import { UnauthorizedError } from '@/lib/authz/errors'
 import { prisma } from '@/lib/db/prisma'
 
 export const runtime = 'nodejs'
@@ -28,10 +30,14 @@ const COLUMNS: { key: string; label: string }[] = [
 
 /** GET /api/admin/leads[?kind=...] — admin-only CSV export of landing leads. */
 export async function GET(request: Request): Promise<NextResponse | Response> {
-  const session = await auth()
-  if (!session || session.user.role !== 'ADMIN') {
-    return NextResponse.json({ error: 'No autorizado' }, { status: 401 })
+  // Platform staff only; the role is reloaded from the database.
+  let allowed = false
+  try {
+    allowed = isPlatformAdmin(await getRequestContext())
+  } catch (error) {
+    if (!(error instanceof UnauthorizedError)) throw error
   }
+  if (!allowed) return NextResponse.json({ error: 'No autorizado' }, { status: 401 })
 
   const kindParam = new URL(request.url).searchParams.get('kind')
   const kind =

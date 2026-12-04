@@ -1,4 +1,5 @@
 import type { Prisma } from '@prisma/client'
+import type { DbTransaction } from '../db/prisma'
 
 // The body of the self-service registration transaction: organization +
 // company + owner user + membership + empty profile. Takes the transaction
@@ -23,7 +24,7 @@ export interface CompanyAccountIds {
 }
 
 export async function createCompanyAccount(
-  tx: Prisma.TransactionClient,
+  tx: DbTransaction,
   input: CompanyAccountInput
 ): Promise<CompanyAccountIds> {
   // Enforce email uniqueness first, so a duplicate (or a race that slipped past

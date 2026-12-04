@@ -1,5 +1,6 @@
 import 'dotenv/config'
 import { prisma } from '../db/prisma'
+import { runUnscoped } from '../db/unscoped'
 import { fetchArceHtml, delay } from '../scraper/fetch-arce'
 import { isAdjudication, parseTenderDetail, parseAdjudicationDetail } from '../scraper/arce-parser'
 import { fetchRssFeeds } from '../pipeline/fetcher'
@@ -356,7 +357,7 @@ async function main(): Promise<void> {
   console.log(`[CRIBAL][AUDIT] Caso: ${caseUsed} (${caseUsed === 'A' ? 'códigos ya guardados' : 'descargados en memoria'})`)
 }
 
-main()
+runUnscoped('script audit-catalog-coverage: read-only audit across companies', main)
   .catch((error) => {
     console.error('[CRIBAL][AUDIT] Falló:', error)
     process.exit(1)

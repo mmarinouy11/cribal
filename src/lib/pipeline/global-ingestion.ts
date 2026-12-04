@@ -1,4 +1,3 @@
-import { createHash } from 'crypto'
 import Parser from 'rss-parser'
 import type { Prisma } from '@prisma/client'
 import { prisma } from '../db/prisma'
@@ -6,6 +5,7 @@ import { arceFetch } from '../scraper/arce-http'
 import { fetchArceHtml } from '../scraper/fetch-arce'
 import { fetchRssFeeds, type FeedStatus, type FetchResult, type RssItem } from './fetcher'
 import { normalize } from './normalizer'
+import { aiCacheKey } from './ai-cache-key'
 import { isGenericText, parseClosingFromText } from './generic-text'
 import type { TenderItemsForMatch } from './keywordFilter'
 import { extractBuyObject, parseTenderDetail, type TenderItem } from '../scraper/arce-parser'
@@ -54,10 +54,8 @@ export function conditionalHeaders(
   return headers
 }
 
-/** Stable cache key for company-independent AI work. */
-export function contentHash(kind: string, input: string): string {
-  return createHash('sha256').update(`${kind}\n${input.trim()}`).digest('hex')
-}
+// Cache keys live in a pure module (tenant rule unit-tested there).
+export { contentHash } from './ai-cache-key'
 
 /** Map a raw rss-parser item to our RssItem shape (mirrors fetcher.ts). */
 function toRssItem(raw: Parser.Item & { [key: string]: unknown }, sourceFeed: string): RssItem {
@@ -671,16 +669,19 @@ export async function getOrFetchDetailHtml(
 // ---------------------------------------------------------------------------
 
 /**
- * Read-through cache for company-independent AI work (e.g. normalizing a tender
- * object). The same input text is only sent to the model once, keyed by a hash
- * of `kind` + the input.
+ * Read-through cache for AI work. The same input is only sent to the model
+ * once. Kinds in COMPANY_INDEPENDENT_AI_KINDS are shared across companies;
+ * any other kind REQUIRES `options.companyId` (it becomes part of the key) and
+ * throws without it, so a company-shaped result can never leak to another
+ * company through the shared cache.
  */
 export async function cachedAiAnalysis<T>(
   kind: string,
   input: string,
-  compute: () => Promise<T>
+  compute: () => Promise<T>,
+  options: { companyId?: string } = {}
 ): Promise<T> {
-  const key = contentHash(kind, input)
+  const key = aiCacheKey(kind, input, options.companyId)
   const hit = await prisma.aiAnalysisCache.findUnique({ where: { contentHash: key } })
   if (hit) return hit.resultJson as T
   const result = await compute()

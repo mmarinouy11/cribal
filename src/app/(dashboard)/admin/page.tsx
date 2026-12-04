@@ -2,8 +2,10 @@ import Link from 'next/link'
 import { redirect } from 'next/navigation'
 import { RegistrationStatus, LeadKind } from '@prisma/client'
 import { cn } from '@/lib/cn'
-import { auth } from '@/lib/auth'
+import { getPageContext } from '@/lib/authz/request-context'
+import { isPlatformAdmin } from '@/lib/authz/guards'
 import { prisma } from '@/lib/db/prisma'
+import { runUnscoped } from '@/lib/db/unscoped'
 import { Card, CardBody } from '@/components/ui/card'
 import { Badge } from '@/components/ui/badge'
 import { Table, THead, TBody, Tr, Th, Td } from '@/components/ui/table'
@@ -27,9 +29,8 @@ const REGISTRATION_META: Record<RegistrationStatus, { label: string; className: 
 type SearchParams = { [key: string]: string | string[] | undefined }
 
 export default async function AdminPage({ searchParams }: { searchParams: SearchParams }) {
-  const session = await auth()
-  if (!session) redirect('/login')
-  if (session.user.role !== 'ADMIN') redirect('/tablero')
+  const ctx = await getPageContext()
+  if (!isPlatformAdmin(ctx)) redirect('/tablero')
 
   const leadKindParam = Array.isArray(searchParams.leadKind)
     ? searchParams.leadKind[0]
@@ -48,8 +49,9 @@ export default async function AdminPage({ searchParams }: { searchParams: Search
   // instant), not the server's UTC day.
   const startOfTodayInstant = montevideoStartOfTodayInstant()
 
+  // Platform-wide stats: deliberately across every company (staff only, above).
   const [companies, lastRunPerCompany, users, lastRun, totalOpportunities, runsToday] =
-    await Promise.all([
+    await runUnscoped('platform admin dashboard: global stats', () => Promise.all([
       prisma.companyConfig.findMany({
         orderBy: { createdAt: 'desc' },
         include: { _count: { select: { users: true, opportunities: true } } },
@@ -65,7 +67,7 @@ export default async function AdminPage({ searchParams }: { searchParams: Search
       prisma.run.findFirst({ orderBy: { startedAt: 'desc' } }),
       prisma.opportunity.count(),
       prisma.run.count({ where: { startedAt: { gte: startOfTodayInstant } } }),
-    ])
+    ]))
 
   const lastRunMap = new Map(
     lastRunPerCompany.map((r) => [r.companyId, r._max.startedAt])

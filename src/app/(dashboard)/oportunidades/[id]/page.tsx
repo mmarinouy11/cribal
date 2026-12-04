@@ -1,8 +1,11 @@
 import Link from 'next/link'
-import { notFound, redirect } from 'next/navigation'
+import { notFound } from 'next/navigation'
 import type { OpportunityStatus, Prisma } from '@prisma/client'
-import { auth } from '@/lib/auth'
 import { prisma } from '@/lib/db/prisma'
+import { getPageContext, tryCompanyAccess } from '@/lib/authz/request-context'
+import { platformAdminViewCompany, scopedWhere } from '@/lib/authz/guards'
+import { opportunityOwner } from '@/lib/authz/records'
+import { NoAccess } from '@/components/ui/no-access'
 import { Card, CardBody } from '@/components/ui/card'
 import { CategoryBadge } from '@/components/ui/category-badge'
 import { Badge } from '@/components/ui/badge'
@@ -77,13 +80,19 @@ export default async function OpportunityDetailPage({
   params: { id: string }
   searchParams: SearchParams
 }) {
-  const session = await auth()
-  if (!session) redirect('/login')
+  const ctx = await getPageContext()
 
-  // Regular users are scoped to their own company; admins may open any record.
-  const isAdmin = session.user.role === 'ADMIN'
+  // Authorize on the opportunity's OWN company: membership/viewer access first,
+  // then the read-only platform-staff view. Anyone else sees "no access".
+  const ownerCompanyId = await opportunityOwner(params.id)
+  if (!ownerCompanyId) notFound()
+  const scope =
+    (await tryCompanyAccess(ctx, ownerCompanyId, 'READ')) ??
+    platformAdminViewCompany(ctx, ownerCompanyId)
+  if (!scope) return <NoAccess />
+
   const opportunity = await prisma.opportunity.findFirst({
-    where: isAdmin ? { id: params.id } : { id: params.id, companyId: session.user.companyId },
+    where: scopedWhere(scope, { id: params.id }),
   })
   if (!opportunity) notFound()
 
@@ -95,18 +104,18 @@ export default async function OpportunityDetailPage({
 
   const [proposalRow, marketRow, chatRow, proposalChatRow, companyProfile] = await Promise.all([
     prisma.proposal.findFirst({
-      where: { opportunityId: opportunity.id, companyId: opportunity.companyId },
+      where: scopedWhere(scope, { opportunityId: opportunity.id }),
       orderBy: { updatedAt: 'desc' },
     }),
     prisma.marketAnalysis.findFirst({
-      where: { opportunityId: opportunity.id, companyId: opportunity.companyId },
+      where: scopedWhere(scope, { opportunityId: opportunity.id }),
       orderBy: { analyzedAt: 'desc' },
     }),
     prisma.pliegoChat.findUnique({
       where: {
         opportunityId_companyId: {
           opportunityId: opportunity.id,
-          companyId: opportunity.companyId,
+          companyId: scope.companyId,
         },
       },
       include: { messages: { orderBy: { createdAt: 'asc' } } },
@@ -115,13 +124,13 @@ export default async function OpportunityDetailPage({
       where: {
         opportunityId_companyId: {
           opportunityId: opportunity.id,
-          companyId: opportunity.companyId,
+          companyId: scope.companyId,
         },
       },
       include: { messages: { orderBy: { createdAt: 'asc' } } },
     }),
     prisma.companyProfile.findUnique({
-      where: { companyId: opportunity.companyId },
+      where: { companyId: scope.companyId },
       select: {
         legalName: true,
         logoUrl: true,

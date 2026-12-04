@@ -1,4 +1,3 @@
-import { redirect } from 'next/navigation'
 import {
   Prisma,
   NicheCategory,
@@ -7,8 +6,10 @@ import {
   type Niche,
   type FailedTender,
 } from '@prisma/client'
-import { auth } from '@/lib/auth'
 import { prisma } from '@/lib/db/prisma'
+import { getPageContext, tryActiveCompanyScope } from '@/lib/authz/request-context'
+import { scopedWhere } from '@/lib/authz/guards'
+import { NoAccess } from '@/components/ui/no-access'
 import { Card } from '@/components/ui/card'
 import { NicheFilters } from '@/components/niche/niche-filters'
 import { NicheCard } from '@/components/niche/niche-card'
@@ -37,9 +38,9 @@ export default async function NichesPage({
 }: {
   searchParams: SearchParams
 }) {
-  const session = await auth()
-  if (!session) redirect('/login')
-  const companyId = session.user.companyId
+  const ctx = await getPageContext()
+  const scope = await tryActiveCompanyScope(ctx, 'READ')
+  if (!scope) return <NoAccess />
 
   const minScoreParam = firstValue(searchParams.minScore)
   const minScore = minScoreParam ? Number(minScoreParam) : null
@@ -56,7 +57,9 @@ export default async function NichesPage({
   let discarded: FailedTender[] = []
 
   if (isFueraAudit) {
-    const fWhere: Prisma.FailedTenderWhereInput = { companyId, nicheCategory: NicheCategory.FUERA }
+    const fWhere: Prisma.FailedTenderWhereInput = scopedWhere(scope, {
+      nicheCategory: NicheCategory.FUERA,
+    })
     if (isValidEnum(FailureType, failureType)) fWhere.failureType = failureType
     if (organismo) fWhere.organismo = { contains: organismo, mode: 'insensitive' }
     discarded = await prisma.failedTender.findMany({
@@ -65,7 +68,7 @@ export default async function NichesPage({
       take: 200,
     })
   } else {
-    const where: Prisma.NicheWhereInput = { companyId }
+    const where: Prisma.NicheWhereInput = scopedWhere(scope)
     if (category === NicheCategory.NUCLEO || category === NicheCategory.ADYACENTE) {
       where.category = category
     }

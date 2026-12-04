@@ -24,6 +24,9 @@ export const authConfig = {
       return token
     },
     session({ session, token }) {
+      // The user id (JWT subject, set by Auth.js at sign-in). The authorization
+      // layer reads ONLY this and reloads everything else from the database.
+      session.user.id = token.sub ?? ''
       session.user.companyId = token.companyId as string
       session.user.companyName = token.companyName as string
       session.user.role = token.role as UserRole

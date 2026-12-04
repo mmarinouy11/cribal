@@ -4,6 +4,8 @@ import type { UserRole } from '@prisma/client'
 declare module 'next-auth' {
   interface Session {
     user: {
+      id: string
+      // Hint only (active company until M3): always verified against the DB.
       companyId: string
       companyName: string
       role: UserRole

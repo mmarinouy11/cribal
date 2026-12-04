@@ -1,7 +1,15 @@
 import { NextResponse } from 'next/server'
 import type { Prisma } from '@prisma/client'
-import { auth } from '@/lib/auth'
 import { prisma } from '@/lib/db/prisma'
+import { runUnscoped } from '@/lib/db/unscoped'
+import {
+  getActiveCompanyScope,
+  getRequestContext,
+  tryCompanyAccess,
+} from '@/lib/authz/request-context'
+import { isPlatformAdmin, platformAdminViewCompany, scopedWhere } from '@/lib/authz/guards'
+import type { RequestContext } from '@/lib/authz/context-core'
+import { ForbiddenError, NO_ACCESS_MESSAGE, UnauthorizedError } from '@/lib/authz/errors'
 import { runPipeline, runPipelineAllCompanies } from '@/lib/pipeline'
 import { isMontevideoWeekday } from '@/lib/schedule'
 
@@ -40,10 +48,8 @@ export async function POST(request: Request): Promise<NextResponse> {
   }
 
   // 2. Session.
-  const session = await auth()
-  if (!session) {
-    return NextResponse.json({ error: 'No autorizado' }, { status: 401 })
-  }
+  const ctx = await contextOrNull()
+  if (!ctx) return NextResponse.json({ error: 'No autorizado' }, { status: 401 })
 
   let body: PostBody = {}
   try {
@@ -52,11 +58,22 @@ export async function POST(request: Request): Promise<NextResponse> {
     body = {}
   }
 
-  const companyId = body.companyId ?? session.user.companyId
-
-  // A user may only trigger their own company; admins may trigger any.
-  if (companyId !== session.user.companyId && session.user.role !== 'ADMIN') {
-    return NextResponse.json({ error: 'No autorizado' }, { status: 401 })
+  // The requested (or verified active) company must be manageable by the
+  // caller; platform staff may trigger any company, as before.
+  let companyId: string
+  try {
+    if (body.companyId) {
+      const scope = await tryCompanyAccess(ctx, body.companyId, 'MANAGE_COMPANY')
+      if (!scope && !isPlatformAdmin(ctx)) throw new ForbiddenError()
+      companyId = body.companyId
+    } else {
+      companyId = (await getActiveCompanyScope(ctx, 'MANAGE_COMPANY')).companyId
+    }
+  } catch (error) {
+    if (error instanceof ForbiddenError) {
+      return NextResponse.json({ error: NO_ACCESS_MESSAGE }, { status: 403 })
+    }
+    throw error
   }
 
   void runPipeline(companyId).catch((error) => {
@@ -73,32 +90,47 @@ export async function POST(request: Request): Promise<NextResponse> {
  * pass a companyId to see any company, or omit it to see all.
  */
 export async function GET(request: Request): Promise<NextResponse> {
-  const session = await auth()
-  if (!session) {
-    return NextResponse.json({ error: 'No autorizado' }, { status: 401 })
-  }
+  const ctx = await contextOrNull()
+  if (!ctx) return NextResponse.json({ error: 'No autorizado' }, { status: 401 })
 
   const { searchParams } = new URL(request.url)
   const requestedCompanyId = searchParams.get('companyId')
   const limitParam = searchParams.get('limit')
   const limit = limitParam ? Math.max(1, Math.min(100, Number(limitParam))) : 10
+  const query = { orderBy: { startedAt: 'desc' as const }, take: limit }
 
-  const isAdmin = session.user.role === 'ADMIN'
-
-  let where: Prisma.RunWhereInput
-  if (isAdmin) {
-    // Admins: filter by the requested company, or see all when none is given.
-    where = requestedCompanyId ? { companyId: requestedCompanyId } : {}
-  } else {
-    // Regular users: always scoped to their own company.
-    where = { companyId: session.user.companyId }
+  // Platform staff: one company (read-only view) or, with no companyId, every
+  // company — an explicit cross-tenant read.
+  if (isPlatformAdmin(ctx)) {
+    const adminScope = platformAdminViewCompany(ctx, requestedCompanyId)
+    const runs = adminScope
+      ? await prisma.run.findMany({ where: scopedWhere(adminScope), ...query })
+      : await runUnscoped('platform admin: run history across all companies', () =>
+          prisma.run.findMany(query)
+        )
+    return NextResponse.json({ runs })
   }
 
-  const runs = await prisma.run.findMany({
-    where,
-    orderBy: { startedAt: 'desc' },
-    take: limit,
-  })
+  // Everyone else: the verified active company (the parameter is ignored).
+  try {
+    const scope = await getActiveCompanyScope(ctx, 'READ')
+    const where: Prisma.RunWhereInput = scopedWhere(scope)
+    const runs = await prisma.run.findMany({ where, ...query })
+    return NextResponse.json({ runs })
+  } catch (error) {
+    if (error instanceof ForbiddenError) {
+      return NextResponse.json({ error: NO_ACCESS_MESSAGE }, { status: 403 })
+    }
+    throw error
+  }
+}
 
-  return NextResponse.json({ runs })
+/** The request context, or null when there is no (valid) session. */
+async function contextOrNull(): Promise<RequestContext | null> {
+  try {
+    return await getRequestContext()
+  } catch (error) {
+    if (error instanceof UnauthorizedError) return null
+    throw error
+  }
 }

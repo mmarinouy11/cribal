@@ -7,6 +7,7 @@
 import { Prisma } from '@prisma/client'
 import { prisma } from '@/lib/db/prisma'
 import { enrichOpportunity } from '@/lib/scraper/enricher'
+import { systemCompanyScope } from '@/lib/authz/guards'
 import { getTenderObjectText } from '@/lib/tenders/object-text'
 import type { ClassifiedValidationItem, UserExample } from '@/lib/register/validation'
 
@@ -93,8 +94,10 @@ export async function saveOnboardingOpportunities(
   console.log(`[CRIBAL][ONBOARDING] ${saved} marcas guardadas como calibración (source=onboarding)`)
 
   // Fire-and-forget enrichment so dates/pliego/items populate without blocking.
+  // The company was created by this same registration, hence the system scope.
+  const scope = systemCompanyScope(companyId, 'registration: enrich the onboarding sample')
   for (const id of enrichIds) {
-    enrichOpportunity(id).catch((error) => {
+    enrichOpportunity(scope, id).catch((error) => {
       const message = error instanceof Error ? error.message : String(error)
       console.error(`[CRIBAL][ONBOARDING] Error enriqueciendo ${id}: ${message}`)
     })
