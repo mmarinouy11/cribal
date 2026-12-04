@@ -23,6 +23,7 @@ import { enrichOpportunity, fetchTenderClosing } from './scraper/enricher'
 import { delay } from './scraper/fetch-arce'
 import { isDueToRun, daysUntilNextRun, effectiveLookbackDays } from './cadence'
 import { hasAccessHolders } from './pipeline/access-holders'
+import { systemCompanyScope } from './authz/guards'
 import { isClosingInPast } from './dates'
 import { AiServiceError, aiErrorReason } from './ai/errors'
 
@@ -173,6 +174,10 @@ export async function runPipeline(
   }
 
   console.log(`[CRIBAL] Iniciando pipeline para ${company.companyName}...`)
+
+  // System scope: the pipeline selected this company itself (cron / verified
+  // manual trigger), so its per-company writes run under a trusted scope.
+  const companyScope = systemCompanyScope(company.id, 'pipeline run for its own company')
 
   // 2. Create the Run record. Direct callers (manual "Correr la criba ahora",
   // admin) default to MANUAL; the cron passes SCHEDULED via runPipelineAllCompanies.
@@ -720,7 +725,7 @@ export async function runPipeline(
       })
 
       for (const opp of watchedOpportunities) {
-        await enrichOpportunity(opp.id)
+        await enrichOpportunity(companyScope, opp.id)
         await new Promise((resolve) => setTimeout(resolve, 500))
       }
 
@@ -745,7 +750,7 @@ export async function runPipeline(
     const relevantIds = relevantOpportunities.map((o) => o.id)
     for (const id of relevantIds) {
       try {
-        await enrichOpportunity(id)
+        await enrichOpportunity(companyScope, id)
       } catch (error) {
         const message = error instanceof Error ? error.message : String(error)
         console.error(`[CRIBAL][ENRICH] Error enriqueciendo relevante ${id}: ${message}`)

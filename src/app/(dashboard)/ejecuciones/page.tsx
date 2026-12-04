@@ -1,11 +1,11 @@
-import { redirect } from 'next/navigation'
-import { auth } from '@/lib/auth'
 import { prisma } from '@/lib/db/prisma'
 import { Card } from '@/components/ui/card'
 import { Pagination } from '@/components/ui/pagination'
 import { RunPipelineButton } from '@/components/run-pipeline-button'
 import { RunsTable, type RunRowData } from '@/components/runs/runs-table'
-import { getEffectiveCompanyId } from '@/lib/tenant'
+import { getPageContext, tryActiveCompanyScope } from '@/lib/authz/request-context'
+import { platformAdminViewCompany, scopedWhere } from '@/lib/authz/guards'
+import { NoAccess } from '@/components/ui/no-access'
 import { deriveRunType, runFunnelStages, RUN_TYPE_LABEL } from '@/lib/runs/run-display'
 
 const PAGE_SIZE = 20
@@ -21,18 +21,21 @@ export default async function RunsPage({
 }: {
   searchParams: SearchParams
 }) {
-  const session = await auth()
-  if (!session) redirect('/login')
+  const ctx = await getPageContext()
 
+  // Platform staff may view another company read-only via ?companyId=;
+  // everyone else (and staff without the param) sees the verified active company.
   const companyIdParam = firstValue(searchParams.companyId)
-  const companyId = getEffectiveCompanyId(session, companyIdParam)
+  const scope =
+    platformAdminViewCompany(ctx, companyIdParam) ?? (await tryActiveCompanyScope(ctx, 'READ'))
+  if (!scope) return <NoAccess />
 
   const page = Math.max(1, Number(firstValue(searchParams.page)) || 1)
 
   const [total, runs] = await Promise.all([
-    prisma.run.count({ where: { companyId } }),
+    prisma.run.count({ where: scopedWhere(scope) }),
     prisma.run.findMany({
-      where: { companyId },
+      where: scopedWhere(scope),
       orderBy: { startedAt: 'desc' },
       skip: (page - 1) * PAGE_SIZE,
       take: PAGE_SIZE,

@@ -7,6 +7,8 @@ import Anthropic from '@anthropic-ai/sdk'
 import { auth } from '@/lib/auth'
 import { prisma } from '@/lib/db/prisma'
 import { normalizeFeedToFamily } from '@/lib/arce/catalog'
+import { getActiveCompanyScope, getRequestContext } from '@/lib/authz/request-context'
+import type { CompanyScope } from '@/lib/authz/guards'
 import { publicAiCallLimited, RATE_LIMIT_MESSAGE } from '@/lib/public-limits'
 
 /**
@@ -19,10 +21,9 @@ function toFamilyFeeds(feeds: string[]): string[] {
   return [...new Set(normalized)]
 }
 
-async function requireCompanyId(): Promise<string> {
-  const session = await auth()
-  if (!session) throw new Error('No autorizado')
-  return session.user.companyId
+/** The verified active company, which the caller must be able to manage. */
+async function requireManagedCompany(): Promise<CompanyScope> {
+  return getActiveCompanyScope(await getRequestContext(), 'MANAGE_COMPANY')
 }
 
 const CONFIG_MODEL = 'claude-sonnet-4-6'
@@ -301,7 +302,7 @@ export interface CompanyConfigInput {
 }
 
 export async function updateCompanyConfig(data: CompanyConfigInput): Promise<void> {
-  const companyId = await requireCompanyId()
+  const { companyId } = await requireManagedCompany()
 
   const updateData: Prisma.CompanyConfigUpdateInput = {}
   if (data.companyName !== undefined) updateData.companyName = data.companyName
@@ -357,7 +358,7 @@ export interface CompanyProfileInput {
 }
 
 export async function updateCompanyProfile(data: CompanyProfileInput): Promise<void> {
-  const companyId = await requireCompanyId()
+  const { companyId } = await requireManagedCompany()
 
   const fields = {
     legalName: data.legalName || null,
@@ -401,8 +402,8 @@ export interface FeedTestResult {
 }
 
 export async function testRssFeeds(feeds: string[]): Promise<FeedTestResult[]> {
-  // Requires a session, but the feeds come from the form (not the DB).
-  await requireCompanyId()
+  // Requires managing the active company, but the feeds come from the form.
+  await requireManagedCompany()
 
   const parser = new Parser({ timeout: 30000 })
 

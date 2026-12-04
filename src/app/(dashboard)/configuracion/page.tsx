@@ -1,15 +1,18 @@
 import { redirect } from 'next/navigation'
-import { auth } from '@/lib/auth'
 import { prisma } from '@/lib/db/prisma'
+import { getPageContext, tryActiveCompanyScope } from '@/lib/authz/request-context'
+import { NoAccess } from '@/components/ui/no-access'
 import { ConfigForm, type ConfigFormValues } from '@/components/config/config-form'
 
 export default async function ConfigurationPage() {
-  const session = await auth()
-  if (!session) redirect('/login')
+  const ctx = await getPageContext()
+  // Configuración changes how the company is screened: managing it is required.
+  const scope = await tryActiveCompanyScope(ctx, 'MANAGE_COMPANY')
+  if (!scope) return <NoAccess />
 
   const [company, profile] = await Promise.all([
-    prisma.companyConfig.findUnique({ where: { id: session.user.companyId } }),
-    prisma.companyProfile.findUnique({ where: { companyId: session.user.companyId } }),
+    prisma.companyConfig.findUnique({ where: { id: scope.companyId } }),
+    prisma.companyProfile.findUnique({ where: { companyId: scope.companyId } }),
   ])
   if (!company) redirect('/login')
 

@@ -1,9 +1,10 @@
 import Link from 'next/link'
-import { redirect } from 'next/navigation'
 import type { ReactNode } from 'react'
 import { OpportunityStatus, RunStatus, NicheStatus, type Prisma } from '@prisma/client'
-import { auth } from '@/lib/auth'
 import { prisma } from '@/lib/db/prisma'
+import { getPageContext, tryActiveCompanyScope } from '@/lib/authz/request-context'
+import { scopedWhere } from '@/lib/authz/guards'
+import { NoAccess } from '@/components/ui/no-access'
 import { Card } from '@/components/ui/card'
 import { NicheCategoryBadge } from '@/components/niche/niche-badges'
 import { Table, THead, TBody, Tr, Th, Td } from '@/components/ui/table'
@@ -95,16 +96,19 @@ function MetricCard({
 }
 
 export default async function DashboardPage() {
-  const session = await auth()
-  if (!session) redirect('/login')
-  const companyId = session.user.companyId
+  const ctx = await getPageContext()
+  const scope = await tryActiveCompanyScope(ctx, 'READ')
+  if (!scope) return <NoAccess />
+  const companyId = scope.companyId
 
   const sevenDaysAgo = new Date()
   sevenDaysAgo.setDate(sevenDaysAgo.getDate() - 7)
   const now = new Date()
 
   // Onboarding calibration items are never counted or shown as real opportunities.
-  const realOpportunity: Prisma.OpportunityWhereInput = { companyId, source: { not: 'onboarding' } }
+  const realOpportunity: Prisma.OpportunityWhereInput = scopedWhere(scope, {
+    source: { not: 'onboarding' },
+  })
   // Single definition of "active" (status not inactive + closing not past), shared
   // with the email and lists via activeOpportunityWhere / isOpportunityActive.
   const activeWhere = activeOpportunityWhere(now)
@@ -141,12 +145,13 @@ export default async function DashboardPage() {
     // Only real pipeline runs drive "Última ejecución" — never the synthetic
     // onboarding calibration run.
     prisma.run.findFirst({
-      where: { companyId, kind: { not: 'onboarding' } },
+      where: scopedWhere(scope, { kind: { not: 'onboarding' } }),
       orderBy: { startedAt: 'desc' },
     }),
     prisma.companyConfig.findUnique({
       where: { id: companyId },
       select: {
+        companyName: true,
         lastSuccessfulRunAt: true,
         lookbackDays: true,
         registrationStatus: true,
@@ -183,16 +188,14 @@ export default async function DashboardPage() {
     }),
     getUrgentOpportunities(companyId),
     prisma.niche.count({
-      where: {
-        companyId,
+      where: scopedWhere(scope, {
         status: { notIn: [NicheStatus.DESCARTADO, NicheStatus.ARCHIVADO] },
-      },
+      }),
     }),
     prisma.niche.findMany({
-      where: {
-        companyId,
+      where: scopedWhere(scope, {
         status: { notIn: [NicheStatus.DESCARTADO, NicheStatus.ARCHIVADO] },
-      },
+      }),
       select: {
         id: true,
         label: true,
@@ -309,7 +312,7 @@ export default async function DashboardPage() {
         <div>
           <h1 className="text-[22px] font-semibold tracking-[-0.3px] text-[#0c1e3c]">Tablero</h1>
           <p className="text-[13px] text-[#94a3b8]">
-            {session.user.companyName} · {formatSpanishDate(new Date())}
+            {company?.companyName ?? ''} · {formatSpanishDate(new Date())}
           </p>
         </div>
         <div className="flex items-center gap-4">

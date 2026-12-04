@@ -1,5 +1,6 @@
 import type { Prisma } from '@prisma/client'
 import { prisma } from '@/lib/db/prisma'
+import { scopedWhere, type CompanyScope } from '@/lib/authz/guards'
 import { getBusinessDaysUntilClosing } from '@/lib/pipeline/urgency'
 import { sendUrgencyAlert } from '@/lib/email/urgency-alert'
 import { isClosingInPast } from '@/lib/dates'
@@ -96,9 +97,13 @@ export async function fetchTenderClosing(tenderId: string): Promise<TenderClosin
  * `enrichedAt` null rather than throwing. Never call this in a way that blocks
  * the pipeline — it is meant to be fired and forgotten.
  */
-export async function enrichOpportunity(opportunityId: string): Promise<void> {
-  const opportunity = await prisma.opportunity.findUnique({
-    where: { id: opportunityId },
+export async function enrichOpportunity(
+  scope: CompanyScope,
+  opportunityId: string
+): Promise<void> {
+  // Scoped lookup: an id outside the verified company finds nothing.
+  const opportunity = await prisma.opportunity.findFirst({
+    where: scopedWhere(scope, { id: opportunityId }),
     select: {
       id: true,
       externalId: true,
@@ -194,14 +199,14 @@ export async function enrichOpportunity(opportunityId: string): Promise<void> {
   }
 
   try {
-    await prisma.opportunity.update({ where: { id: opportunity.id }, data })
+    await prisma.opportunity.update({ where: scopedWhere(scope, { id: opportunity.id }), data })
   } catch (error) {
     const message = error instanceof Error ? error.message : String(error)
     console.warn(`[CRIBAL][ENRICH] Error guardando enriquecimiento de ${opportunity.title}: ${message}`)
     return
   }
 
-  await maybeSendUrgencyAlert(opportunity.id)
+  await maybeSendUrgencyAlert(scope, opportunity.id)
 }
 
 /**
@@ -211,9 +216,11 @@ export async function enrichOpportunity(opportunityId: string): Promise<void> {
  * the urgencyAlertSentAt marker keeps this from re-sending on every enrichment.
  * Best-effort — never throws.
  */
-async function maybeSendUrgencyAlert(opportunityId: string): Promise<void> {
+async function maybeSendUrgencyAlert(scope: CompanyScope, opportunityId: string): Promise<void> {
   try {
-    const opportunity = await prisma.opportunity.findUnique({ where: { id: opportunityId } })
+    const opportunity = await prisma.opportunity.findFirst({
+      where: scopedWhere(scope, { id: opportunityId }),
+    })
     if (
       !opportunity ||
       (opportunity.status !== 'PROCESANDO' && opportunity.status !== 'PENDIENTE_RESPUESTA') ||
@@ -225,12 +232,12 @@ async function maybeSendUrgencyAlert(opportunityId: string): Promise<void> {
     }
 
     const company = await prisma.companyConfig.findUnique({
-      where: { id: opportunity.companyId },
+      where: { id: scope.companyId },
     })
     if (company) {
       await sendUrgencyAlert(opportunity, company)
       await prisma.opportunity.update({
-        where: { id: opportunity.id },
+        where: scopedWhere(scope, { id: opportunity.id }),
         data: { urgencyAlertSentAt: new Date() },
       })
     }

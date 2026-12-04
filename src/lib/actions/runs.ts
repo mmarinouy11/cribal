@@ -1,20 +1,24 @@
 'use server'
 
 import type { RunStatus } from '@prisma/client'
-import { auth } from '@/lib/auth'
 import { prisma } from '@/lib/db/prisma'
+import {
+  getActiveCompanyScope,
+  getRequestContext,
+  requireCompanyAccess,
+} from '@/lib/authz/request-context'
+import { scopedWhere } from '@/lib/authz/guards'
 import { runPipeline } from '@/lib/pipeline'
 
 export async function triggerRun(companyId?: string): Promise<{ message: string }> {
-  const session = await auth()
-  if (!session) throw new Error('No autorizado')
+  const ctx = await getRequestContext()
 
-  const targetCompanyId = companyId ?? session.user.companyId
-
-  // A user may only trigger a run for their own company.
-  if (targetCompanyId !== session.user.companyId) {
-    throw new Error('No autorizado')
-  }
+  // Running the criba is part of managing the company: the requested company
+  // (or the verified active one) must be manageable by the caller.
+  const scope = companyId
+    ? await requireCompanyAccess(ctx, companyId, 'MANAGE_COMPANY')
+    : await getActiveCompanyScope(ctx, 'MANAGE_COMPANY')
+  const targetCompanyId = scope.companyId
 
   // Manual runs bypass the cadence check on purpose: call runPipeline directly
   // (not runPipelineAllCompanies). A successful run still updates
@@ -39,11 +43,10 @@ export interface LatestRunStatus {
  * report the outcome (e.g. "ARCE no respondió") once the background run finishes.
  */
 export async function getLatestRunStatus(): Promise<LatestRunStatus | null> {
-  const session = await auth()
-  if (!session) throw new Error('No autorizado')
+  const scope = await getActiveCompanyScope(await getRequestContext(), 'READ')
 
   const run = await prisma.run.findFirst({
-    where: { companyId: session.user.companyId },
+    where: scopedWhere(scope),
     orderBy: { startedAt: 'desc' },
     select: { status: true, startedAt: true, finishedAt: true },
   })

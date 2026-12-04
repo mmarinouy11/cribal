@@ -2,8 +2,10 @@
 
 import { revalidatePath } from 'next/cache'
 import Anthropic from '@anthropic-ai/sdk'
-import { auth } from '@/lib/auth'
 import { prisma } from '@/lib/db/prisma'
+import { getRequestContext } from '@/lib/authz/request-context'
+import { opportunityScope } from '@/lib/authz/records'
+import { scopedWhere, type CompanyScope } from '@/lib/authz/guards'
 import { logAiError } from '@/lib/ai/errors'
 
 const MODEL = 'claude-sonnet-4-6'
@@ -68,20 +70,19 @@ function textFromResponse(response: Anthropic.Message): string {
 
 /** Build the shared opportunity + company context block used by both actions. */
 async function buildProposalContext(opportunityId: string): Promise<{
-  companyId: string
+  scope: CompanyScope
   context: string
 }> {
-  const session = await auth()
-  if (!session) throw new Error('No autorizado')
-  const companyId = session.user.companyId
+  const scope = await opportunityScope(await getRequestContext(), opportunityId, 'MANAGE_COMPANY')
+  if (!scope) throw new Error('No autorizado')
 
   const opportunity = await prisma.opportunity.findFirst({
-    where: { id: opportunityId, companyId },
+    where: scopedWhere(scope, { id: opportunityId }),
   })
   if (!opportunity) throw new Error('No autorizado')
 
   const company = await prisma.companyConfig.findUnique({
-    where: { id: companyId },
+    where: { id: scope.companyId },
     include: { profile: true },
   })
   if (!company) throw new Error('Empresa no encontrada')
@@ -106,22 +107,22 @@ Licitación:
 - Resumen IA: ${opportunity.summary ?? ''}
 - Ángulo comercial sugerido: ${opportunity.recommendedPlay ?? ''}`
 
-  return { companyId, context }
+  return { scope, context }
 }
 
 /** Persist the proposal draft (one per opportunity, company-scoped). */
 async function saveFullText(
   opportunityId: string,
-  companyId: string,
+  scope: CompanyScope,
   fullText: string
 ): Promise<void> {
   const existing = await prisma.proposal.findFirst({
-    where: { opportunityId, companyId },
+    where: scopedWhere(scope, { opportunityId }),
   })
   if (existing) {
-    await prisma.proposal.update({ where: { id: existing.id }, data: { fullText } })
+    await prisma.proposal.update({ where: scopedWhere(scope, { id: existing.id }), data: { fullText } })
   } else {
-    await prisma.proposal.create({ data: { opportunityId, companyId, fullText } })
+    await prisma.proposal.create({ data: { opportunityId, companyId: scope.companyId, fullText } })
   }
 }
 
@@ -130,7 +131,7 @@ async function saveFullText(
  * persist it on the opportunity's proposal draft, and return it. Company-scoped.
  */
 export async function generateProposal(opportunityId: string): Promise<string> {
-  const { companyId, context } = await buildProposalContext(opportunityId)
+  const { scope, context } = await buildProposalContext(opportunityId)
 
   const callModel = async (): Promise<string> => {
     try {
@@ -151,7 +152,7 @@ export async function generateProposal(opportunityId: string): Promise<string> {
   if (!fullText) fullText = await callModel()
   if (!fullText) throw new Error('La IA no devolvió una propuesta')
 
-  await saveFullText(opportunityId, companyId, fullText)
+  await saveFullText(opportunityId, scope, fullText)
   revalidatePath(`/oportunidades/${opportunityId}`)
 
   return fullText
@@ -159,17 +160,10 @@ export async function generateProposal(opportunityId: string): Promise<string> {
 
 /** Save a manually edited proposal draft. Company-scoped. */
 export async function saveProposal(opportunityId: string, fullText: string): Promise<void> {
-  const session = await auth()
-  if (!session) throw new Error('No autorizado')
-  const companyId = session.user.companyId
+  const scope = await opportunityScope(await getRequestContext(), opportunityId, 'MANAGE_COMPANY')
+  if (!scope) throw new Error('No autorizado')
 
-  const opportunity = await prisma.opportunity.findFirst({
-    where: { id: opportunityId, companyId },
-    select: { id: true },
-  })
-  if (!opportunity) throw new Error('No autorizado')
-
-  await saveFullText(opportunityId, companyId, fullText)
+  await saveFullText(opportunityId, scope, fullText)
   revalidatePath(`/oportunidades/${opportunityId}`)
 }
 
@@ -200,7 +194,8 @@ export async function editProposalWithChat(
   const instruction = userInstruction.trim()
   if (!instruction) throw new Error('La instrucción no puede estar vacía')
 
-  const { companyId, context } = await buildProposalContext(opportunityId)
+  const { scope, context } = await buildProposalContext(opportunityId)
+  const companyId = scope.companyId
 
   const userMessage = `=== CONTEXTO DE LA LICITACIÓN ===
 ${context}
@@ -260,7 +255,7 @@ ${instruction}`
   })
 
   // Keep the stored draft in sync with the edited proposal.
-  await saveFullText(opportunityId, companyId, result.updatedProposal)
+  await saveFullText(opportunityId, scope, result.updatedProposal)
   revalidatePath(`/oportunidades/${opportunityId}`)
 
   return { updatedProposal: result.updatedProposal, assistantMessage: result.message }

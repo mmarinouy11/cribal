@@ -1,8 +1,12 @@
 import { NextResponse } from 'next/server'
 import Anthropic from '@anthropic-ai/sdk'
 import type { MarketAnalysis, Opportunity, Prisma } from '@prisma/client'
-import { auth } from '@/lib/auth'
 import { prisma } from '@/lib/db/prisma'
+import { getRequestContext } from '@/lib/authz/request-context'
+import { opportunityScope } from '@/lib/authz/records'
+import { scopedWhere, type CompanyScope } from '@/lib/authz/guards'
+import type { Capability } from '@/lib/authz/decide-access'
+import { ForbiddenError, NO_ACCESS_MESSAGE, UnauthorizedError } from '@/lib/authz/errors'
 import { logAiError } from '@/lib/ai/errors'
 import { extractPliegoText } from '@/lib/pliego/extractor'
 import { formatClosingDateTime, formatWallDate } from '@/lib/dates'
@@ -125,30 +129,50 @@ function textFromResponse(response: Anthropic.Message): string {
     .trim()
 }
 
-async function loadOwnedOpportunity(id: string, companyId: string): Promise<Opportunity | null> {
-  return prisma.opportunity.findFirst({ where: { id, companyId } })
+type Authorized = { scope: CompanyScope; opportunity: Opportunity } | { response: NextResponse }
+
+/** Authorize the caller on the opportunity's company, then load it scoped. */
+async function authorizeOpportunity(id: string, capability: Capability): Promise<Authorized> {
+  try {
+    const scope = await opportunityScope(await getRequestContext(), id, capability)
+    const opportunity = scope
+      ? await prisma.opportunity.findFirst({ where: scopedWhere(scope, { id }) })
+      : null
+    if (!scope || !opportunity) {
+      return { response: NextResponse.json({ error: 'No autorizado' }, { status: 404 }) }
+    }
+    return { scope, opportunity }
+  } catch (error) {
+    if (error instanceof UnauthorizedError) {
+      return { response: NextResponse.json({ error: 'No autorizado' }, { status: 401 }) }
+    }
+    if (error instanceof ForbiddenError) {
+      return { response: NextResponse.json({ error: NO_ACCESS_MESSAGE }, { status: 403 }) }
+    }
+    throw error
+  }
 }
 
-/** GET — return the chat history (creating the chat lazily). */
+/**
+ * GET — return the chat history. Reading needs READ only, so it no longer
+ * creates the chat row: an empty history is returned until the first POST.
+ */
 export async function GET(
   _request: Request,
   { params }: { params: { id: string } }
 ): Promise<NextResponse> {
-  const session = await auth()
-  if (!session) return NextResponse.json({ error: 'No autorizado' }, { status: 401 })
-  const companyId = session.user.companyId
+  const authorized = await authorizeOpportunity(params.id, 'READ')
+  if ('response' in authorized) return authorized.response
+  const { scope, opportunity } = authorized
 
-  const opportunity = await loadOwnedOpportunity(params.id, companyId)
-  if (!opportunity) return NextResponse.json({ error: 'No autorizado' }, { status: 404 })
-
-  const chat = await prisma.pliegoChat.upsert({
-    where: { opportunityId_companyId: { opportunityId: opportunity.id, companyId } },
-    create: { opportunityId: opportunity.id, companyId },
-    update: {},
+  const chat = await prisma.pliegoChat.findUnique({
+    where: {
+      opportunityId_companyId: { opportunityId: opportunity.id, companyId: scope.companyId },
+    },
     include: { messages: { orderBy: { createdAt: 'asc' } } },
   })
 
-  return NextResponse.json({ messages: chat.messages })
+  return NextResponse.json({ messages: chat?.messages ?? [] })
 }
 
 /** POST — add the user's message, ask Claude, persist and return the reply. */
@@ -156,12 +180,10 @@ export async function POST(
   request: Request,
   { params }: { params: { id: string } }
 ): Promise<NextResponse> {
-  const session = await auth()
-  if (!session) return NextResponse.json({ error: 'No autorizado' }, { status: 401 })
-  const companyId = session.user.companyId
-
-  const opportunity = await loadOwnedOpportunity(params.id, companyId)
-  if (!opportunity) return NextResponse.json({ error: 'No autorizado' }, { status: 404 })
+  const authorized = await authorizeOpportunity(params.id, 'MANAGE_COMPANY')
+  if ('response' in authorized) return authorized.response
+  const { scope, opportunity } = authorized
+  const companyId = scope.companyId
 
   let body: PostBody = {}
   try {
@@ -205,14 +227,14 @@ export async function POST(
     pliegoText = await extractPliegoText(opportunity.pliegoUrl)
     if (pliegoText) {
       await prisma.opportunity.update({
-        where: { id: opportunity.id },
+        where: scopedWhere(scope, { id: opportunity.id }),
         data: { pliegoText },
       })
     }
   }
 
   const market = await prisma.marketAnalysis.findFirst({
-    where: { opportunityId: opportunity.id, companyId },
+    where: scopedWhere(scope, { opportunityId: opportunity.id }),
     orderBy: { analyzedAt: 'desc' },
   })
 

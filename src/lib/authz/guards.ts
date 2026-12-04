@@ -69,6 +69,14 @@ export function isPlatformAdmin(principal: AccessPrincipal): boolean {
 }
 
 /**
+ * Platform staff only (the /admin panel and its actions). Uses the role loaded
+ * from the database, so a demoted user loses access immediately.
+ */
+export function requirePlatformAdmin(principal: AccessPrincipal): void {
+  if (!isPlatformAdmin(principal)) throw new ForbiddenError('No autorizado')
+}
+
+/**
  * The single platform-staff bypass (replaces the copy-pasted admin branches):
  * a platform ADMIN may VIEW any company, read-only. Returns null for everyone
  * else or when no company is requested. Never grants MANAGE capabilities.

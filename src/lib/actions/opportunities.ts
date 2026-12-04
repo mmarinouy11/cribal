@@ -3,8 +3,11 @@
 import { revalidatePath } from 'next/cache'
 import Anthropic from '@anthropic-ai/sdk'
 import { OpportunityStatus, OpportunityOutcome, Prisma } from '@prisma/client'
-import { auth } from '@/lib/auth'
 import { prisma } from '@/lib/db/prisma'
+import { getRequestContext } from '@/lib/authz/request-context'
+import { opportunityScope } from '@/lib/authz/records'
+import { scopedWhere, type CompanyScope } from '@/lib/authz/guards'
+import { accessErrorMessage } from '@/lib/authz/errors'
 import { canTransition } from '@/lib/opportunities/opportunity-status'
 import { logAiError } from '@/lib/ai/errors'
 import { extractPliegoText } from '@/lib/pliego/extractor'
@@ -28,21 +31,14 @@ function stripMarkdownFences(text: string): string {
 }
 
 /**
- * Assert the opportunity exists and belongs to the session user's company.
- * Returns the session's companyId on success; throws otherwise.
+ * The verified scope of an opportunity the caller may work on (MANAGE_COMPANY
+ * on its owning company). Throws when it does not exist or access is missing.
  */
-async function assertOwnership(id: string): Promise<string> {
-  const session = await auth()
-  if (!session) throw new Error('No autorizado')
-
-  const companyId = session.user.companyId
-  const owned = await prisma.opportunity.findFirst({
-    where: { id, companyId },
-    select: { id: true },
-  })
-  if (!owned) throw new Error('No autorizado')
-
-  return companyId
+async function requireManagedOpportunity(id: string): Promise<CompanyScope> {
+  const ctx = await getRequestContext()
+  const scope = await opportunityScope(ctx, id, 'MANAGE_COMPANY')
+  if (!scope) throw new Error('No autorizado')
+  return scope
 }
 
 
@@ -53,8 +49,11 @@ function revalidateOpportunity(id: string): void {
 }
 
 /** Current stored status of an owned opportunity. */
-async function currentStatus(id: string): Promise<OpportunityStatus> {
-  const opp = await prisma.opportunity.findUnique({ where: { id }, select: { status: true } })
+async function currentStatus(scope: CompanyScope, id: string): Promise<OpportunityStatus> {
+  const opp = await prisma.opportunity.findFirst({
+    where: scopedWhere(scope, { id }),
+    select: { status: true },
+  })
   if (!opp) throw new Error('Oportunidad no encontrada')
   return opp.status
 }
@@ -70,10 +69,10 @@ type AdvanceTarget = (typeof ADVANCE_TARGETS)[number]
  * move out of CERRADA clears the outcome. Company-scoped.
  */
 export async function advanceOpportunity(id: string, target: AdvanceTarget): Promise<void> {
-  await assertOwnership(id)
+  const scope = await requireManagedOpportunity(id)
   if (!ADVANCE_TARGETS.includes(target)) throw new Error('Transición inválida')
 
-  const from = await currentStatus(id)
+  const from = await currentStatus(scope, id)
   if (!canTransition(from, target)) {
     throw new Error('No se puede hacer ese cambio de estado')
   }
@@ -87,19 +86,19 @@ export async function advanceOpportunity(id: string, target: AdvanceTarget): Pro
     data.dismissedAt = null
   }
 
-  await prisma.opportunity.update({ where: { id }, data })
+  await prisma.opportunity.update({ where: scopedWhere(scope, { id }), data })
   revalidateOpportunity(id)
 }
 
 /** Register the result of a bid: CERRADA + outcome (only from OFERTADA). */
 export async function registerOutcome(id: string, outcome: OpportunityOutcome): Promise<void> {
-  await assertOwnership(id)
-  const from = await currentStatus(id)
+  const scope = await requireManagedOpportunity(id)
+  const from = await currentStatus(scope, id)
   if (!canTransition(from, OpportunityStatus.CERRADA)) {
     throw new Error('Solo podés registrar el resultado de una oportunidad ofertada')
   }
   await prisma.opportunity.update({
-    where: { id },
+    where: scopedWhere(scope, { id }),
     data: { status: OpportunityStatus.CERRADA, outcome },
   })
   revalidateOpportunity(id)
@@ -111,14 +110,14 @@ export async function dismissOpportunity(
   reason: string,
   comment: string
 ): Promise<void> {
-  await assertOwnership(id)
-  const from = await currentStatus(id)
+  const scope = await requireManagedOpportunity(id)
+  const from = await currentStatus(scope, id)
   if (!canTransition(from, OpportunityStatus.DESESTIMADA)) {
     throw new Error('No se puede desestimar en este estado')
   }
 
   await prisma.opportunity.update({
-    where: { id },
+    where: scopedWhere(scope, { id }),
     data: {
       status: OpportunityStatus.DESESTIMADA,
       outcome: null,
@@ -159,11 +158,17 @@ function formatConditionsItems(items: TenderItem[]): string {
 export async function analyzeConditions(
   id: string
 ): Promise<{ success: boolean; error?: string }> {
-  const session = await auth()
-  if (!session) return { success: false, error: 'No autorizado' }
-  const companyId = session.user.companyId
+  let scope: CompanyScope | null
+  try {
+    scope = await opportunityScope(await getRequestContext(), id, 'MANAGE_COMPANY')
+  } catch (error) {
+    const message = accessErrorMessage(error)
+    if (message) return { success: false, error: message }
+    throw error
+  }
+  if (!scope) return { success: false, error: 'No autorizado' }
 
-  const opportunity = await prisma.opportunity.findFirst({ where: { id, companyId } })
+  const opportunity = await prisma.opportunity.findFirst({ where: scopedWhere(scope, { id }) })
   if (!opportunity) return { success: false, error: 'No autorizado' }
 
   // Use cached pliego text; extract and cache it lazily the first time.
@@ -171,7 +176,7 @@ export async function analyzeConditions(
   if (!pliegoText && opportunity.pliegoUrl) {
     pliegoText = await extractPliegoText(opportunity.pliegoUrl)
     if (pliegoText) {
-      await prisma.opportunity.update({ where: { id }, data: { pliegoText } })
+      await prisma.opportunity.update({ where: scopedWhere(scope, { id }), data: { pliegoText } })
     }
   }
 
@@ -224,7 +229,10 @@ ${pliegoSection}`
     return { success: false, error: 'No se pudo analizar las condiciones. Intentá nuevamente.' }
   }
 
-  await prisma.opportunity.update({ where: { id }, data: { conditionsAnalysis: analysis } })
+  await prisma.opportunity.update({
+    where: scopedWhere(scope, { id }),
+    data: { conditionsAnalysis: analysis },
+  })
   revalidatePath(`/oportunidades/${id}`)
   return { success: true }
 }

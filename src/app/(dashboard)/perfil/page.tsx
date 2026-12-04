@@ -1,6 +1,6 @@
-import { redirect } from 'next/navigation'
-import { auth } from '@/lib/auth'
 import { prisma } from '@/lib/db/prisma'
+import { getPageContext, tryActiveCompanyScope } from '@/lib/authz/request-context'
+import { NoAccess } from '@/components/ui/no-access'
 import {
   CompanyForms,
   type SearchProfileValues,
@@ -17,12 +17,14 @@ function firstValue(value: string | string[] | undefined): string | undefined {
 }
 
 export default async function ProfilePage({ searchParams }: { searchParams: SearchParams }) {
-  const session = await auth()
-  if (!session) redirect('/login')
+  const ctx = await getPageContext()
+  // "Mi empresa" edits the company profile: managing the company is required.
+  const scope = await tryActiveCompanyScope(ctx, 'MANAGE_COMPANY')
+  if (!scope) return <NoAccess />
 
   const [profile, company] = await Promise.all([
-    prisma.companyProfile.findUnique({ where: { companyId: session.user.companyId } }),
-    prisma.companyConfig.findUnique({ where: { id: session.user.companyId } }),
+    prisma.companyProfile.findUnique({ where: { companyId: scope.companyId } }),
+    prisma.companyConfig.findUnique({ where: { id: scope.companyId } }),
   ])
 
   // "Perfil de búsqueda" feeds the screening (lives on CompanyConfig).

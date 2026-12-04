@@ -1,6 +1,7 @@
 import 'dotenv/config'
 import { prisma } from '../db/prisma'
 import { enrichOpportunity } from '../scraper/enricher'
+import { systemCompanyScope } from '../authz/guards'
 
 /**
  * Re-enrich opportunities whose title contains a given substring. Clears the
@@ -18,7 +19,7 @@ async function main(): Promise<void> {
 
   const opportunities = await prisma.opportunity.findMany({
     where: { title: { contains: needle, mode: 'insensitive' } },
-    select: { id: true, title: true },
+    select: { id: true, title: true, companyId: true },
   })
 
   if (opportunities.length === 0) {
@@ -33,7 +34,7 @@ async function main(): Promise<void> {
       data: { pliegoText: null },
     })
     console.log(`[CRIBAL][REENRICH] Re-enriqueciendo: ${opp.title}`)
-    await enrichOpportunity(opp.id)
+    await enrichOpportunity(systemCompanyScope(opp.companyId, 'script reenrich (operator)'), opp.id)
   }
 
   console.log(`[CRIBAL][REENRICH] Completado — ${opportunities.length} oportunidad(es)`)

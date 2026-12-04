@@ -4,16 +4,15 @@ import { randomBytes } from 'crypto'
 import { revalidatePath } from 'next/cache'
 import bcrypt from 'bcryptjs'
 import { RegistrationStatus, UserRole } from '@prisma/client'
-import { auth } from '@/lib/auth'
+import { getRequestContext } from '@/lib/authz/request-context'
+import { requirePlatformAdmin } from '@/lib/authz/guards'
 import { prisma } from '@/lib/db/prisma'
 import { runPipeline, runPipelineAllCompanies } from '@/lib/pipeline'
 import { sendPasswordResetEmail } from '@/lib/email/password-reset'
 
+/** Platform staff only — role reloaded from the database on every call. */
 async function requireAdmin(): Promise<void> {
-  const session = await auth()
-  if (!session || session.user.role !== 'ADMIN') {
-    throw new Error('No autorizado')
-  }
+  requirePlatformAdmin(await getRequestContext())
 }
 
 function isValidRegistrationStatus(value: string): value is RegistrationStatus {

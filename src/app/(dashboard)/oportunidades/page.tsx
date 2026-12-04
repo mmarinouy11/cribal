@@ -1,7 +1,5 @@
-import { redirect } from 'next/navigation'
 import Link from 'next/link'
 import { OpportunityStatus, Prisma } from '@prisma/client'
-import { auth } from '@/lib/auth'
 import { prisma } from '@/lib/db/prisma'
 import { Card } from '@/components/ui/card'
 import { Table, THead, TBody, Tr, Th, Td } from '@/components/ui/table'
@@ -13,7 +11,9 @@ import { Pagination } from '@/components/ui/pagination'
 import { OpportunitiesFilters } from '@/components/opportunities-filters'
 import { OpportunityTabs, type OpportunityTab } from '@/components/opportunity/opportunity-tabs'
 import { OpportunityRowActions } from '@/components/opportunity/opportunity-row-actions'
-import { getEffectiveCompanyId } from '@/lib/tenant'
+import { getPageContext, tryActiveCompanyScope } from '@/lib/authz/request-context'
+import { platformAdminViewCompany, scopedWhere } from '@/lib/authz/guards'
+import { NoAccess } from '@/components/ui/no-access'
 import { truncate } from '@/lib/format'
 import { formatWallDate } from '@/lib/dates'
 import { opportunityPedido, opportunityCallLabel } from '@/lib/opportunities/opportunity-labels'
@@ -64,11 +64,14 @@ export default async function OpportunitiesPage({
 }: {
   searchParams: SearchParams
 }) {
-  const session = await auth()
-  if (!session) redirect('/login')
+  const ctx = await getPageContext()
 
+  // Platform staff may view another company read-only via ?companyId=;
+  // everyone else (and staff without the param) sees the verified active company.
   const companyIdParam = firstValue(searchParams.companyId)
-  const companyId = getEffectiveCompanyId(session, companyIdParam)
+  const scope =
+    platformAdminViewCompany(ctx, companyIdParam) ?? (await tryActiveCompanyScope(ctx, 'READ'))
+  if (!scope) return <NoAccess />
 
   const tab = parseTab(firstValue(searchParams.tab))
   const minScoreParam = firstValue(searchParams.minScore)
@@ -99,7 +102,7 @@ export default async function OpportunitiesPage({
   const sevenDaysAgo = new Date(now)
   sevenDaysAgo.setDate(sevenDaysAgo.getDate() - 7)
 
-  const base: Prisma.OpportunityWhereInput = { companyId, source: { not: 'onboarding' } }
+  const base: Prisma.OpportunityWhereInput = scopedWhere(scope, { source: { not: 'onboarding' } })
   const tabWhere: Record<OpportunityTab, Prisma.OpportunityWhereInput> = {
     activas: activeOpportunityWhere(now),
     cerradas: closedOpportunityWhere(now),

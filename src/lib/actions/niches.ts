@@ -3,8 +3,11 @@
 import { revalidatePath } from 'next/cache'
 import Anthropic from '@anthropic-ai/sdk'
 import { NicheStatus } from '@prisma/client'
-import { auth } from '@/lib/auth'
 import { prisma } from '@/lib/db/prisma'
+import { getRequestContext } from '@/lib/authz/request-context'
+import { nicheScope } from '@/lib/authz/records'
+import { scopedWhere, type CompanyScope } from '@/lib/authz/guards'
+import { accessErrorMessage } from '@/lib/authz/errors'
 
 const MODEL = 'claude-sonnet-4-6'
 
@@ -50,12 +53,19 @@ function formatDate(date: Date | null): string {
 export async function analyzeNiche(
   nicheId: string
 ): Promise<{ success: boolean; error?: string }> {
-  const session = await auth()
-  if (!session) return { success: false, error: 'No autorizado' }
-  const companyId = session.user.companyId
+  let scope: CompanyScope | null
+  try {
+    scope = await nicheScope(await getRequestContext(), nicheId, 'MANAGE_COMPANY')
+  } catch (error) {
+    const message = accessErrorMessage(error)
+    if (message) return { success: false, error: message }
+    throw error
+  }
+  if (!scope) return { success: false, error: 'No autorizado' }
+  const companyId = scope.companyId
 
   const niche = await prisma.niche.findFirst({
-    where: { id: nicheId, companyId },
+    where: scopedWhere(scope, { id: nicheId }),
     include: { failures: { orderBy: { publicationDate: 'asc' } } },
   })
   if (!niche) return { success: false, error: 'No autorizado' }
@@ -108,7 +118,7 @@ ${JSON.stringify(failuresContext, null, 2)}`
     if (!analysis) return { success: false, error: 'La IA no devolvió análisis' }
 
     await prisma.niche.update({
-      where: { id: niche.id },
+      where: scopedWhere(scope, { id: niche.id }),
       data: { aiAnalysis: analysis, analyzedAt: new Date() },
     })
     revalidatePath(`/nichos/${nicheId}`)
@@ -122,11 +132,11 @@ ${JSON.stringify(failuresContext, null, 2)}`
 
 /** Update a niche's status. Company-scoped. */
 export async function updateNicheStatus(nicheId: string, status: NicheStatus): Promise<void> {
-  const session = await auth()
-  if (!session) throw new Error('No autorizado')
+  const scope = await nicheScope(await getRequestContext(), nicheId, 'MANAGE_COMPANY')
+  if (!scope) throw new Error('No autorizado')
 
   const result = await prisma.niche.updateMany({
-    where: { id: nicheId, companyId: session.user.companyId },
+    where: scopedWhere(scope, { id: nicheId }),
     data: { status },
   })
   if (result.count === 0) throw new Error('No autorizado')
@@ -136,11 +146,11 @@ export async function updateNicheStatus(nicheId: string, status: NicheStatus): P
 
 /** Update a niche's notes. Company-scoped. */
 export async function updateNicheNotes(nicheId: string, notes: string): Promise<void> {
-  const session = await auth()
-  if (!session) throw new Error('No autorizado')
+  const scope = await nicheScope(await getRequestContext(), nicheId, 'MANAGE_COMPANY')
+  if (!scope) throw new Error('No autorizado')
 
   const result = await prisma.niche.updateMany({
-    where: { id: nicheId, companyId: session.user.companyId },
+    where: scopedWhere(scope, { id: nicheId }),
     data: { notes: notes.trim() || null },
   })
   if (result.count === 0) throw new Error('No autorizado')

@@ -2,6 +2,7 @@ import Parser from 'rss-parser'
 import Anthropic from '@anthropic-ai/sdk'
 import type { MarketAnalysis, Prisma } from '@prisma/client'
 import { prisma } from '@/lib/db/prisma'
+import { scopedWhere, type CompanyScope } from '@/lib/authz/guards'
 import { fetchArceHtml, delay } from './fetch-arce'
 import { parseAdjudicationDetail, type TenderItem } from './arce-parser'
 
@@ -421,11 +422,11 @@ Máximo 500 palabras. Formato: secciones con títulos en negrita.`
  * summary. Partial failures are tolerated — whatever was collected is saved.
  */
 export async function analyzeMarket(
-  opportunityId: string,
-  companyId: string
+  scope: CompanyScope,
+  opportunityId: string
 ): Promise<MarketAnalysis> {
   const opportunity = await prisma.opportunity.findFirst({
-    where: { id: opportunityId, companyId },
+    where: scopedWhere(scope, { id: opportunityId }),
   })
   if (!opportunity) throw new Error('Oportunidad no encontrada')
 
@@ -495,7 +496,7 @@ export async function analyzeMarket(
   const analysis = await prisma.marketAnalysis.create({
     data: {
       opportunityId: opportunity.id,
-      companyId,
+      companyId: scope.companyId,
       searchKeywords: keywords,
       articleCodes,
       adjudicationsFound: adjudicationRecords.length,
@@ -508,7 +509,7 @@ export async function analyzeMarket(
   })
 
   await prisma.opportunity.update({
-    where: { id: opportunity.id },
+    where: scopedWhere(scope, { id: opportunity.id }),
     data: {
       marketAnalyzedAt: new Date(),
       similarAdjudications: adjudicationRecords as unknown as Prisma.InputJsonValue,

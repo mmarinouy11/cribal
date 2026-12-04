@@ -1,8 +1,11 @@
 'use server'
 
 import { revalidatePath } from 'next/cache'
-import { auth } from '@/lib/auth'
 import { prisma } from '@/lib/db/prisma'
+import { getRequestContext } from '@/lib/authz/request-context'
+import { opportunityScope } from '@/lib/authz/records'
+import { scopedWhere, type CompanyScope } from '@/lib/authz/guards'
+import { accessErrorMessage } from '@/lib/authz/errors'
 import { analyzeMarket } from '@/lib/scraper/market-intelligence'
 
 export interface MarketAnalysisResult {
@@ -14,12 +17,18 @@ export interface MarketAnalysisResult {
 export async function triggerMarketAnalysis(
   opportunityId: string
 ): Promise<MarketAnalysisResult> {
-  const session = await auth()
-  if (!session) return { success: false, error: 'No autorizado' }
-  const companyId = session.user.companyId
+  let scope: CompanyScope | null
+  try {
+    scope = await opportunityScope(await getRequestContext(), opportunityId, 'MANAGE_COMPANY')
+  } catch (error) {
+    const message = accessErrorMessage(error)
+    if (message) return { success: false, error: message }
+    throw error
+  }
+  if (!scope) return { success: false, error: 'No autorizado' }
 
   const opportunity = await prisma.opportunity.findFirst({
-    where: { id: opportunityId, companyId },
+    where: scopedWhere(scope, { id: opportunityId }),
     select: { status: true },
   })
   if (!opportunity) return { success: false, error: 'No autorizado' }
@@ -32,7 +41,7 @@ export async function triggerMarketAnalysis(
   }
 
   try {
-    const analysis = await analyzeMarket(opportunityId, companyId)
+    const analysis = await analyzeMarket(scope, opportunityId)
     revalidatePath(`/oportunidades/${opportunityId}`)
     return { success: true, analysisId: analysis.id }
   } catch (error) {

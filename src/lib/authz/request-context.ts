@@ -1,5 +1,6 @@
 import { AsyncLocalStorage } from 'node:async_hooks'
 import * as React from 'react'
+import { redirect } from 'next/navigation'
 import { auth } from '@/lib/auth'
 import { prisma } from '@/lib/db/prisma'
 import type { Capability, CompanyRef } from './decide-access'
@@ -121,4 +122,27 @@ export async function getActiveCompanyScope(
   capability: Capability
 ): Promise<CompanyScope> {
   return requireCompanyAccess(ctx, await getActiveCompanyId(ctx), capability)
+}
+
+/** getActiveCompanyScope, returning null instead of throwing ForbiddenError (pages). */
+export async function tryActiveCompanyScope(
+  ctx: RequestContext,
+  capability: Capability
+): Promise<CompanyScope | null> {
+  try {
+    return await getActiveCompanyScope(ctx, capability)
+  } catch (error) {
+    if (error instanceof ForbiddenError) return null
+    throw error
+  }
+}
+
+/** For server components: the context, or a redirect to /login (as before). */
+export async function getPageContext(): Promise<RequestContext> {
+  try {
+    return await getRequestContext()
+  } catch (error) {
+    if (error instanceof UnauthorizedError) redirect('/login')
+    throw error
+  }
 }

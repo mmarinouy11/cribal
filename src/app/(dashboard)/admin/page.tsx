@@ -2,7 +2,8 @@ import Link from 'next/link'
 import { redirect } from 'next/navigation'
 import { RegistrationStatus, LeadKind } from '@prisma/client'
 import { cn } from '@/lib/cn'
-import { auth } from '@/lib/auth'
+import { getPageContext } from '@/lib/authz/request-context'
+import { isPlatformAdmin } from '@/lib/authz/guards'
 import { prisma } from '@/lib/db/prisma'
 import { Card, CardBody } from '@/components/ui/card'
 import { Badge } from '@/components/ui/badge'
@@ -27,9 +28,8 @@ const REGISTRATION_META: Record<RegistrationStatus, { label: string; className: 
 type SearchParams = { [key: string]: string | string[] | undefined }
 
 export default async function AdminPage({ searchParams }: { searchParams: SearchParams }) {
-  const session = await auth()
-  if (!session) redirect('/login')
-  if (session.user.role !== 'ADMIN') redirect('/tablero')
+  const ctx = await getPageContext()
+  if (!isPlatformAdmin(ctx)) redirect('/tablero')
 
   const leadKindParam = Array.isArray(searchParams.leadKind)
     ? searchParams.leadKind[0]

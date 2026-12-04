@@ -1,8 +1,12 @@
 import Link from 'next/link'
-import { notFound, redirect } from 'next/navigation'
+import { notFound } from 'next/navigation'
 import type { ReactNode } from 'react'
-import { auth } from '@/lib/auth'
 import { prisma } from '@/lib/db/prisma'
+import { getPageContext } from '@/lib/authz/request-context'
+import { nicheScope } from '@/lib/authz/records'
+import { scopedWhere, type CompanyScope } from '@/lib/authz/guards'
+import { ForbiddenError } from '@/lib/authz/errors'
+import { NoAccess } from '@/components/ui/no-access'
 import { Card, CardBody, CardHeader } from '@/components/ui/card'
 import { NicheStatusActions } from '@/components/niche/niche-status-actions'
 import { NicheAnalyzeButton } from '@/components/niche/niche-analyze-button'
@@ -38,11 +42,20 @@ function renderAnalysis(text: string): ReactNode[] {
 }
 
 export default async function NicheDetailPage({ params }: { params: { id: string } }) {
-  const session = await auth()
-  if (!session) redirect('/login')
+  const ctx = await getPageContext()
+
+  // Authorize on the niche's own company.
+  let scope: CompanyScope | null
+  try {
+    scope = await nicheScope(ctx, params.id, 'READ')
+  } catch (error) {
+    if (error instanceof ForbiddenError) return <NoAccess />
+    throw error
+  }
+  if (!scope) notFound()
 
   const niche = await prisma.niche.findFirst({
-    where: { id: params.id, companyId: session.user.companyId },
+    where: scopedWhere(scope, { id: params.id }),
     include: { failures: { orderBy: { publicationDate: 'desc' } } },
   })
   if (!niche) notFound()
