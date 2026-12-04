@@ -54,3 +54,13 @@ export function subscriptionBanner(
   }
   return { kind: 'ending', message: left === 1 ? `Te queda 1 día ${period}` : `Te quedan ${left} días ${period}` }
 }
+
+/** "2027-03-04": the Montevideo calendar date, for a date picker. */
+export function montevideoDateInput(date: Date): string {
+  return new Intl.DateTimeFormat('en-CA', {
+    year: 'numeric',
+    month: '2-digit',
+    day: '2-digit',
+    timeZone: 'America/Montevideo',
+  }).format(date)
+}

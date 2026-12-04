@@ -19,6 +19,9 @@ import {
 } from '@/components/admin/admin-actions'
 import { formatDateDMY, formatRelativeTime } from '@/lib/format'
 import { montevideoStartOfTodayInstant } from '@/lib/dates'
+import { planStatusLabel } from '@/lib/plans'
+import { daysLeftLabel, formatTrialDate, montevideoDateInput } from '@/lib/subscriptions/display'
+import { SubscriptionManager } from '@/components/admin/subscription-manager'
 
 const REGISTRATION_META: Record<RegistrationStatus, { label: string; className: string }> = {
   PENDING: { label: 'Pendiente', className: 'bg-amber-100 text-amber-700' },
@@ -69,6 +72,19 @@ export default async function AdminPage({ searchParams }: { searchParams: Search
       prisma.run.count({ where: { startedAt: { gte: startOfTodayInstant } } }),
     ]))
 
+  // Organizations with their subscription (plans and trials).
+  const organizations = await prisma.organization.findMany({
+    orderBy: { name: 'asc' },
+    select: {
+      id: true,
+      name: true,
+      kind: true,
+      subscription: { select: { plan: true, status: true, trialEndsAt: true, courtesy: true } },
+      _count: { select: { companies: true } },
+    },
+  })
+  const now = new Date()
+
   const lastRunMap = new Map(
     lastRunPerCompany.map((r) => [r.companyId, r._max.startedAt])
   )
@@ -79,6 +95,57 @@ export default async function AdminPage({ searchParams }: { searchParams: Search
         <h1 className="text-[22px] font-semibold tracking-[-0.3px] text-[#0c1e3c]">Admin</h1>
         <p className="text-sm text-[#6b7280]">Gestión de empresas, usuarios y sistema.</p>
       </header>
+
+      {/* Section 0 — Plans and trials */}
+      <section className="space-y-3">
+        <h2 className="text-lg font-semibold text-[#0c1e3c]">Planes y pruebas</h2>
+        <Card>
+          <Table>
+            <THead>
+              <Tr>
+                <Th>Organización</Th>
+                <Th>Plan</Th>
+                <Th>Fin de prueba</Th>
+                <Th>Cortesía</Th>
+                <Th>Empresas</Th>
+                <Th>Acciones</Th>
+              </Tr>
+            </THead>
+            <TBody>
+              {organizations.map((org) => {
+                const sub = org.subscription
+                return (
+                  <Tr key={org.id}>
+                    <Td className="max-w-[200px] truncate font-medium text-[#0c1e3c]" title={org.name}>
+                      {org.name}
+                    </Td>
+                    <Td className="whitespace-nowrap">
+                      {sub ? planStatusLabel({ ...sub, courtesy: false }) : 'Sin suscripción'}
+                    </Td>
+                    <Td className="whitespace-nowrap text-[#6b7280]">
+                      {sub?.status === 'TRIALING' && sub.trialEndsAt
+                        ? `${formatTrialDate(sub.trialEndsAt)} · ${daysLeftLabel(sub.trialEndsAt, now)}`
+                        : '—'}
+                    </Td>
+                    <Td>{sub?.courtesy ? 'Sí' : '—'}</Td>
+                    <Td>{org._count.companies}</Td>
+                    <Td className="whitespace-nowrap">
+                      <SubscriptionManager
+                        organizationId={org.id}
+                        organizationName={org.name}
+                        plan={sub?.plan ?? (org.kind === 'EMPRESA' ? 'EMPRESA' : org.kind === 'SOCIO' ? 'SOCIO' : 'SOCIO_RED')}
+                        status={sub?.status ?? 'TRIALING'}
+                        trialEndDate={sub?.trialEndsAt ? montevideoDateInput(sub.trialEndsAt) : null}
+                        courtesy={sub?.courtesy ?? false}
+                      />
+                    </Td>
+                  </Tr>
+                )
+              })}
+            </TBody>
+          </Table>
+        </Card>
+      </section>
 
       {/* Section 1 — Companies */}
       <section className="space-y-3">
