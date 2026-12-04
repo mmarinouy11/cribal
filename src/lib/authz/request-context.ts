@@ -2,8 +2,9 @@ import { AsyncLocalStorage } from 'node:async_hooks'
 import * as React from 'react'
 import { auth } from '@/lib/auth'
 import { prisma } from '@/lib/db/prisma'
-import type { CompanyRef } from './decide-access'
-import { UnauthorizedError } from './errors'
+import type { Capability, CompanyRef } from './decide-access'
+import { ForbiddenError, UnauthorizedError } from './errors'
+import { authorizeCompany, type CompanyScope } from './guards'
 import {
   buildRequestContext,
   resolveActiveCompanyId,
@@ -85,4 +86,39 @@ export const loadCompanyRef = requestCache(
 export async function getActiveCompanyId(ctx: RequestContext): Promise<string> {
   const company = ctx.companyHint ? await loadCompanyRef(ctx.companyHint) : null
   return resolveActiveCompanyId(ctx, company)
+}
+
+/**
+ * Require `capability` on `companyId` and return its verified CompanyScope.
+ * Throws ForbiddenError ("No tenés acceso a esta empresa.") otherwise.
+ */
+export async function requireCompanyAccess(
+  ctx: RequestContext,
+  companyId: string,
+  capability: Capability
+): Promise<CompanyScope> {
+  const company = companyId ? await loadCompanyRef(companyId) : null
+  return authorizeCompany(ctx, company, capability)
+}
+
+/** Like requireCompanyAccess, but returns null instead of throwing ForbiddenError. */
+export async function tryCompanyAccess(
+  ctx: RequestContext,
+  companyId: string,
+  capability: Capability
+): Promise<CompanyScope | null> {
+  try {
+    return await requireCompanyAccess(ctx, companyId, capability)
+  } catch (error) {
+    if (error instanceof ForbiddenError) return null
+    throw error
+  }
+}
+
+/** The verified active company (session hint) with `capability`, or ForbiddenError. */
+export async function getActiveCompanyScope(
+  ctx: RequestContext,
+  capability: Capability
+): Promise<CompanyScope> {
+  return requireCompanyAccess(ctx, await getActiveCompanyId(ctx), capability)
 }

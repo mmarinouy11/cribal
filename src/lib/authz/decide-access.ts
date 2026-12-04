@@ -55,6 +55,48 @@ function membershipGrants(m: MembershipFact, company: CompanyRef): CompanyAccess
   return m.assignedCompanyIds.includes(company.id) ? 'MANAGE' : 'NONE'
 }
 
+// ---------------------------------------------------------------------------
+// Capabilities (M2)
+// ---------------------------------------------------------------------------
+
+/**
+ * What a principal may do on a company:
+ *  - READ: see the company's data (every access level, including VIEWER).
+ *  - MANAGE_COMPANY: work the company — opportunity status, proposals, pliego
+ *    chat, market analysis, company profile and Configuración.
+ *  - MANAGE_ORG: administer the company's organization — members, assignments,
+ *    adding companies, plan. Only org OWNER and ADMIN (no UI yet).
+ */
+export type Capability = 'READ' | 'MANAGE_COMPANY' | 'MANAGE_ORG'
+
+/** Every capability the principal holds on `company` (empty set = no access). */
+export function companyCapabilities(
+  principal: AccessPrincipal,
+  company: CompanyRef
+): ReadonlySet<Capability> {
+  const caps = new Set<Capability>()
+  if (company.organizationId === null) return caps
+
+  for (const m of principal.memberships) {
+    if (membershipGrants(m, company) !== 'MANAGE') continue
+    caps.add('READ')
+    caps.add('MANAGE_COMPANY')
+    if (m.role === 'OWNER' || m.role === 'ADMIN') caps.add('MANAGE_ORG')
+  }
+  if (principal.companyAccesses.some((a) => a.companyId === company.id && a.role === 'VIEWER')) {
+    caps.add('READ')
+  }
+  return caps
+}
+
+export function hasCapability(
+  principal: AccessPrincipal,
+  company: CompanyRef,
+  capability: Capability
+): boolean {
+  return companyCapabilities(principal, company).has(capability)
+}
+
 export function decideCompanyAccess(
   principal: AccessPrincipal,
   company: CompanyRef
