@@ -1,4 +1,4 @@
-import { ForbiddenError, NO_ACCESS_MESSAGE, UnauthorizedError } from './errors'
+import { ForbiddenError, NO_ACCESS_MESSAGE, ReadOnlyError, UnauthorizedError } from './errors'
 
 // Server actions return their outcome instead of throwing to the client: in
 // production Next replaces a thrown error's message with a generic English text
@@ -18,6 +18,8 @@ export type ActionErrorCode =
   | 'INVALID'
   /** The operation ran but failed (AI, external service). */
   | 'FAILED'
+  /** The organization's plan is read-only (trial over, not activated). */
+  | 'READ_ONLY'
 
 export interface ActionFailure {
   ok: false
@@ -72,6 +74,7 @@ export function fail(code: ActionErrorCode, message?: string): ActionFailure {
  */
 export function toActionFailure(error: unknown): ActionFailure | null {
   if (error instanceof UnauthorizedError) return fail('UNAUTHORIZED')
+  if (error instanceof ReadOnlyError) return fail('READ_ONLY', error.message)
   if (error instanceof ForbiddenError) return fail('FORBIDDEN')
   if (error instanceof NotFoundError) return fail('NOT_FOUND', error.message)
   if (error instanceof ActionError) return fail(error.code, error.message)

@@ -32,7 +32,8 @@ export function planStateFor(sub: PlanState | null, kind: OrgKind): PlanState {
   return sub ?? { plan: planForKind(kind), status: 'TRIALING', trialEndsAt: null }
 }
 
-export const READ_ONLY_MESSAGE = 'Tu prueba terminó. Activá tu plan para seguir.'
+export { READ_ONLY_MESSAGE } from './authz/errors'
+import { READ_ONLY_MESSAGE } from './authz/errors'
 export const EMPRESA_LIMIT_MESSAGE = 'Para gestionar más de una empresa pasás al plan Socio.'
 /** Shown when a SOCIO organization reaches its trial limit. */
 export const COMPANY_LIMIT_MESSAGE = 'Con la prueba podés tener hasta 5 clientes. Escribinos para sumar más.'

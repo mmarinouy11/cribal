@@ -49,7 +49,7 @@ export async function POST(request: Request): Promise<NextResponse> {
     companyId = (await getActiveCompanyScope(ctx, 'MANAGE_COMPANY')).companyId
   } catch (error) {
     if (error instanceof ForbiddenError) {
-      return NextResponse.json({ error: NO_ACCESS_MESSAGE }, { status: 403 })
+      return NextResponse.json({ error: error.message || NO_ACCESS_MESSAGE }, { status: 403 })
     }
     throw error
   }
@@ -83,7 +83,7 @@ export async function GET(request: Request): Promise<NextResponse> {
     return NextResponse.json({ runs })
   } catch (error) {
     if (error instanceof ForbiddenError) {
-      return NextResponse.json({ error: NO_ACCESS_MESSAGE }, { status: 403 })
+      return NextResponse.json({ error: error.message || NO_ACCESS_MESSAGE }, { status: 403 })
     }
     throw error
   }

@@ -15,6 +15,8 @@ import { CanManageProvider } from '@/components/company/read-only-context'
 import { AdminViewBanner } from '@/components/company/admin-view-banner'
 import type { CompanyChoice } from '@/components/company/company-switcher'
 import { cn } from '@/lib/cn'
+import { subscriptionBanner } from '@/lib/subscriptions/display'
+import { SubscriptionBanner } from '@/components/subscription/subscription-banner'
 
 /** Every company, for the platform-admin "ver como" list (names only). */
 async function allCompaniesForAdmin(): Promise<CompanyChoice[]> {
@@ -43,6 +45,8 @@ export default async function DashboardLayout({
     getActiveOrganization(ctx),
   ])
   const adminView = active?.mode === 'ADMIN_VIEW'
+  // Trial / plan banner for members of the active company's organization.
+  const banner = organization ? subscriptionBanner(organization.subscription, new Date()) : null
 
   return (
     <div className="min-h-screen bg-[#f0f9ff]">
@@ -63,7 +67,10 @@ export default async function DashboardLayout({
       {active && adminView && <AdminViewBanner companyName={active.companyName} />}
       <main className={cn('ml-60 min-h-screen p-8', adminView && 'pt-[72px]')}>
         <CanManageProvider value={canManageActive(active)}>
-          <PageContainer>{children}</PageContainer>
+          <PageContainer>
+            {banner && <SubscriptionBanner banner={banner} />}
+            {children}
+          </PageContainer>
         </CanManageProvider>
       </main>
     </div>
