@@ -14,36 +14,18 @@ import {
 } from '@/lib/orgs/create-company-account'
 import { RATE_LIMIT_MESSAGE, recordRegistration, registrationLimited } from '@/lib/public-limits'
 
-// Fallback feed used only when the form supplies no RSS feeds at all.
-const FALLBACK_RSS_FEED = 'https://www.comprasestatales.gub.uy/consultas/rss/tipo-pub/ALL/familia/3'
+import { newCompanyData, type WizardCompanyInput } from '@/lib/orgs/company-input'
 
-export interface RegisterCompanyInput {
+export interface RegisterCompanyInput extends WizardCompanyInput {
   // Chosen plan (?plan=…). 'socio' creates a SOCIO organization named studioName.
   plan?: RegistrationPlan
   studioName?: string
-  // Step 1
-  companyName: string
-  description: string
-  // Step 2
+  // Account step
   userName: string
   email: string
   password: string
-  // Step 3
-  capabilities: string[]
-  minimumScore: number
   notificationEmail: string
-  // How often the automatic criba runs (maps to lookbackDays). Defaults to daily.
-  lookbackDays?: number
-  // Only email when there is something relevant. New companies default to true.
-  emailOnlyWhenRelevant?: boolean
-  // Step 3 — AI-generated (or manually adjusted) configuration
-  relevantKeywords: string[]
-  excludedKeywords: string[]
-  excludedProducts: string[]
-  rssFeeds: string[]
-  // Catalog articles chosen in onboarding (persisted; not yet used by the pipeline)
-  catalogArticleIds?: number[]
-  // Step 4 — validation sample the user reviewed (optional)
+  // Validation sample the user reviewed (optional)
   validationItems?: ClassifiedValidationItem[]
 }
 
@@ -82,21 +64,9 @@ export async function registerCompany(
     return { success: false, error: 'Ya existe una cuenta con ese email' }
   }
 
-  const minimumScore = Math.min(10, Math.max(5, Math.round(data.minimumScore) || 7))
-  // Cadence maps to lookbackDays; clamp to the supported range (default daily).
-  const lookbackDays = Math.min(7, Math.max(1, Math.round(data.lookbackDays ?? 1) || 1))
-  // New companies default to "only when relevant" unless the form says otherwise.
-  const emailOnlyWhenRelevant = data.emailOnlyWhenRelevant ?? true
-  const capabilities = data.capabilities.map((c) => c.trim()).filter(Boolean)
   const passwordHash = await bcrypt.hash(data.password, 12)
-
-  // Configuration comes from the form (AI-generated or manually adjusted).
-  const cleanList = (list: string[]): string[] => list.map((s) => s.trim()).filter(Boolean)
-  const rssFeeds = cleanList(data.rssFeeds)
-  // Dedupe + keep only valid positive integer article ids.
-  const catalogArticleIds = Array.from(
-    new Set((data.catalogArticleIds ?? []).filter((id) => Number.isInteger(id) && id > 0))
-  )
+  // Same normalization as adding a company from "Mi organización".
+  const companyData = newCompanyData({ ...data, companyName })
 
   // 3-5. Create organization, company, owner user, membership and profile
   // atomically. Any throw rolls back every row, so a company is never committed
@@ -109,23 +79,7 @@ export async function registerCompany(
         userName,
         passwordHash,
         organization: orgChoice.organization,
-        company: {
-          companyName,
-          description: data.description.trim() || null,
-          capabilities,
-          relevantKeywords: cleanList(data.relevantKeywords),
-          excludedKeywords: cleanList(data.excludedKeywords),
-          excludedProducts: cleanList(data.excludedProducts),
-          minimumScore,
-          lookbackDays,
-          emailOnlyWhenRelevant,
-          rssFeeds: rssFeeds.length > 0 ? rssFeeds : [FALLBACK_RSS_FEED],
-          notificationEmails: [notificationEmail],
-          catalogArticleIds,
-          isActive: true,
-          registrationStatus: 'PENDING',
-          registeredAt: new Date(),
-        },
+        company: { ...companyData, notificationEmails: [notificationEmail] },
       })
       newCompanyId = ids.companyId
     })

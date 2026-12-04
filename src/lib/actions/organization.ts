@@ -1,0 +1,78 @@
+'use server'
+
+import { cookies } from 'next/headers'
+import { revalidatePath } from 'next/cache'
+import { prisma } from '@/lib/db/prisma'
+import { getRequestContext, requireOrgManager } from '@/lib/authz/request-context'
+import { ActionError, NotFoundError, runAction, type ActionResult } from '@/lib/authz/action-result'
+import {
+  ACTIVE_COMPANY_COOKIE,
+  ACTIVE_COMPANY_COOKIE_OPTIONS,
+  ADMIN_VIEW_COOKIE,
+} from '@/lib/authz/selection-cookies'
+import { authorizeAddCompany } from '@/lib/orgs/org-rules'
+import { newCompanyData, type WizardCompanyInput } from '@/lib/orgs/company-input'
+import { saveOnboardingOpportunities } from '@/lib/actions/onboarding-opportunities'
+import type { ClassifiedValidationItem } from '@/lib/register/validation'
+
+// "Mi organización" actions. Every one goes through getRequestContext and
+// requireOrgManager (OWNER/ADMIN of that organization, never in the admin view).
+
+const ORG_NOT_FOUND = 'No encontramos esa organización.'
+
+/**
+ * Add a company (client) to an organization from the logged-in wizard.
+ * Requires OWNER/ADMIN on that organization and room in the plan
+ * (lib/plans.ts). Creates the CompanyConfig (PENDING, notifications to the
+ * current user) and its profile in one transaction, saves the onboarding marks,
+ * and makes it the active company.
+ */
+export async function createCompanyForOrganization(
+  organizationId: string,
+  input: WizardCompanyInput,
+  validationItems: ClassifiedValidationItem[] = []
+): Promise<ActionResult<{ companyId: string; companyName: string }>> {
+  return runAction(async () => {
+    const ctx = await getRequestContext()
+    await requireOrgManager(ctx, organizationId)
+    const companyName = input.companyName.trim()
+    if (!companyName) throw new ActionError('INVALID', 'El nombre de la empresa es obligatorio')
+
+    const user = await prisma.user.findUnique({ where: { id: ctx.userId }, select: { email: true } })
+    if (!user) throw new NotFoundError()
+    const data = newCompanyData({ ...input, companyName })
+
+    const company = await prisma.$transaction(async (tx) => {
+      // Re-check the limit inside the transaction, right before inserting.
+      const org = await tx.organization.findUnique({
+        where: { id: organizationId },
+        select: { id: true, kind: true, _count: { select: { companies: true } } },
+      })
+      if (!org) throw new NotFoundError(ORG_NOT_FOUND)
+      authorizeAddCompany(ctx, org, org._count.companies)
+      const created = await tx.companyConfig.create({
+        data: { ...data, organizationId: org.id, notificationEmails: [user.email] },
+        select: { id: true, companyName: true },
+      })
+      await tx.companyProfile.create({ data: { companyId: created.id } })
+      return created
+    })
+
+    // Onboarding marks: calibration data for the classifier (never on the
+    // dashboard). A failure here must not undo the company.
+    try {
+      if (validationItems.length > 0) await saveOnboardingOpportunities(validationItems, company.id)
+    } catch (error) {
+      const message = error instanceof Error ? error.message : String(error)
+      console.error(`[CRIBAL][ORG] Error guardando oportunidades de onboarding: ${message}`)
+    }
+
+    const jar = cookies()
+    jar.set(ACTIVE_COMPANY_COOKIE, company.id, ACTIVE_COMPANY_COOKIE_OPTIONS)
+    jar.delete(ADMIN_VIEW_COOKIE)
+    revalidatePath('/', 'layout')
+    console.log(`[CRIBAL][ORG] empresa agregada org=${organizationId} company=${company.id}`)
+    return { companyId: company.id, companyName: company.companyName }
+  })
+}
+

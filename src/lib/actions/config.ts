@@ -10,6 +10,7 @@ import { normalizeFeedToFamily } from '@/lib/arce/catalog'
 import { getActiveCompanyScope, getRequestContext } from '@/lib/authz/request-context'
 import type { CompanyScope } from '@/lib/authz/guards'
 import { runAction, type ActionResult } from '@/lib/authz/action-result'
+import { requireOrgManager } from '@/lib/authz/request-context'
 import { publicAiCallLimited, RATE_LIMIT_MESSAGE } from '@/lib/public-limits'
 
 /**
@@ -243,17 +244,34 @@ function parseGeneratedConfig(text: string): GeneratedCompanyConfig {
  * the public registration flow. On repeated parse failure it returns safe
  * defaults instead of throwing.
  */
-export async function generateCompanyConfig(input: {
+export interface GenerateConfigInput {
   companyName: string
   description: string
   capabilities: string[]
-}): Promise<GeneratedCompanyConfig> {
+}
+
+export async function generateCompanyConfig(input: GenerateConfigInput): Promise<GeneratedCompanyConfig> {
   // Public (registration) callers are rate limited per IP; signed-in users
   // regenerating from Configuración are not.
   const session = await auth()
   if (!session && publicAiCallLimited('generateCompanyConfig')) {
     return { ...SAFE_CONFIG_DEFAULTS, error: RATE_LIMIT_MESSAGE }
   }
+  return generateCompanyConfigCore(input)
+}
+
+/** Same generation from the app ("Agregar cliente"): OWNER/ADMIN of the organization. */
+export async function generateCompanyConfigForOrganization(
+  organizationId: string,
+  input: GenerateConfigInput
+): Promise<ActionResult<GeneratedCompanyConfig>> {
+  return runAction(async () => {
+    await requireOrgManager(await getRequestContext(), organizationId)
+    return generateCompanyConfigCore(input)
+  })
+}
+
+async function generateCompanyConfigCore(input: GenerateConfigInput): Promise<GeneratedCompanyConfig> {
 
   const userMessage = `Empresa: ${input.companyName}
 Descripción: ${input.description}

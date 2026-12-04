@@ -15,6 +15,7 @@ import { CategoryBadge } from '@/components/ui/category-badge'
 import { RunStatusBadge } from '@/components/ui/run-status-badge'
 import { buttonClass } from '@/components/ui/button-styles'
 import { RunPipelineButton } from '@/components/run-pipeline-button'
+import { RUN_TIME_LABEL } from '@/lib/schedule'
 import { OnboardingBanner } from '@/components/onboarding-banner'
 import { ClosingTimeline } from '@/components/dashboard/closing-timeline'
 import { buildTimelineDays } from '@/lib/dashboard/build-timeline'
@@ -95,7 +96,9 @@ function MetricCard({
   )
 }
 
-export default async function DashboardPage() {
+type SearchParams = { [key: string]: string | string[] | undefined }
+
+export default async function DashboardPage({ searchParams = {} }: { searchParams?: SearchParams }) {
   const ctx = await getPageContext()
   const scope = await tryActiveCompanyScope(ctx, 'READ')
   if (!scope) return <NoAccess />
@@ -273,11 +276,29 @@ export default async function DashboardPage() {
       })
     : null
 
+  // Right after adding a company from "Mi organización" (?nueva=1).
+  const justAdded = searchParams.nueva === '1' && company !== null && noRealRun
+
   return (
     <div className="space-y-6">
       {bannerState && <OnboardingBanner state={bannerState} />}
 
-      {noRealRun && (
+      {justAdded && (
+        <div className="flex items-start gap-3 rounded-xl border border-[#bae6fd] bg-[#f0f9ff] p-4">
+          <i className="ti ti-circle-check mt-0.5 text-lg text-[#06b6d4]" aria-hidden />
+          <div className="flex-1">
+            <p className="text-sm font-medium text-[#0c1e3c]">
+              Listo. La primera revisión de {company.companyName} corre el próximo día hábil a las{' '}
+              {RUN_TIME_LABEL}, o podés correrla ahora.
+            </p>
+            <div className="mt-2">
+              <RunPipelineButton label="Correr la criba ahora" />
+            </div>
+          </div>
+        </div>
+      )}
+
+      {noRealRun && !justAdded && (
         <div className="flex items-start gap-3 rounded-xl border border-[#bae6fd] bg-[#f0f9ff] p-4">
           <i className="ti ti-player-play mt-0.5 text-lg text-[#06b6d4]" aria-hidden />
           <div className="flex-1">

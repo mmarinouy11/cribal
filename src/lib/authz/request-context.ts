@@ -6,7 +6,14 @@ import { auth } from '@/lib/auth'
 import { prisma } from '@/lib/db/prisma'
 import type { Capability, CompanyRef } from './decide-access'
 import { ForbiddenError, UnauthorizedError } from './errors'
-import { authorizeCompany, platformAdminViewCompany, type CompanyScope } from './guards'
+import {
+  authorizeCompany,
+  platformAdminViewCompany,
+  requireOrgRole,
+  type CompanyScope,
+} from './guards'
+import type { MembershipFact } from './decide-access'
+import type { OrgKind, OrgRole } from '@prisma/client'
 import {
   accessibleCompanies,
   buildRequestContext,
@@ -236,6 +243,54 @@ export async function recordPageAccess(
   const accessible = await listAccessibleCompanies(ctx)
   return accessible.some((c) => c.id === ownerCompanyId) ? { kind: 'other-company' } : { kind: 'no-access' }
 }
+
+/**
+ * Require OWNER/ADMIN (MANAGE_ORG) on `organizationId`. Never in the
+ * read-only admin "ver como" view. Throws ForbiddenError otherwise.
+ */
+export async function requireOrgManager(
+  ctx: RequestContext,
+  organizationId: string,
+  roles: readonly OrgRole[] = ['OWNER', 'ADMIN']
+): Promise<MembershipFact> {
+  if ((await getActiveCompany(ctx))?.mode === 'ADMIN_VIEW') throw new ForbiddenError()
+  return requireOrgRole(ctx, organizationId, roles)
+}
+
+export interface ActiveOrganization {
+  id: string
+  name: string
+  kind: OrgKind
+  /** The caller's role in it. */
+  role: OrgRole
+  /** OWNER or ADMIN: may administer it ("Mi organización", add companies). */
+  canManage: boolean
+}
+
+/**
+ * The organization of the active company, when the caller is a member of it
+ * (null in the admin view, for a VIEWER, or without an active company).
+ */
+export const getActiveOrganization = requestCache(
+  async (ctx: RequestContext): Promise<ActiveOrganization | null> => {
+    const active = await getActiveCompany(ctx)
+    if (!active || active.mode !== 'MEMBER') return null
+    const company = await loadCompanyRef(active.companyId)
+    if (!company) return null
+    const membership = ctx.memberships.find((m) => m.organizationId === company.organizationId)
+    if (!membership) return null
+    const org = await prisma.organization.findUnique({
+      where: { id: company.organizationId },
+      select: { id: true, name: true, kind: true },
+    })
+    if (!org) return null
+    return {
+      ...org,
+      role: membership.role,
+      canManage: membership.role === 'OWNER' || membership.role === 'ADMIN',
+    }
+  }
+)
 
 /** For server components: the context, or a redirect to /login (as before). */
 export async function getPageContext(): Promise<RequestContext> {

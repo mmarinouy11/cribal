@@ -175,7 +175,7 @@ export function scanFunctions(src: string): ScannedFunction[] {
 
 export const CONTEXT_CALL = /\b(getRequestContext|getPageContext)\s*\(/
 export const GUARD_CALL =
-  /\b(requireCompanyAccess|tryCompanyAccess|getActiveCompanyScope|tryActiveCompanyScope|opportunityScope|nicheScope|requireOrgRole|listAccessibleCompanies)\s*\(/
+  /\b(requireCompanyAccess|tryCompanyAccess|getActiveCompanyScope|tryActiveCompanyScope|opportunityScope|nicheScope|requireOrgRole|requireOrgManager|listAccessibleCompanies)\s*\(/
 export const PLATFORM_CALL = /\b(requirePlatformAdmin|isPlatformAdmin)\s*\(/
 
 export interface EntryVerdict {
