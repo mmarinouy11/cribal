@@ -1,6 +1,7 @@
 'use client'
 
 import { useEffect, useMemo, useRef, useState } from 'react'
+import { useCanManage } from '@/components/company/read-only-context'
 import { cn } from '@/lib/cn'
 
 type Role = 'USER' | 'ASSISTANT'
@@ -73,6 +74,7 @@ export function PliegoChat({
   const [input, setInput] = useState('')
   const [isSending, setIsSending] = useState(false)
   const [error, setError] = useState<string | null>(null)
+  const canManage = useCanManage()
 
   const scrollRef = useRef<HTMLDivElement>(null)
   const textareaRef = useRef<HTMLTextAreaElement>(null)
@@ -208,7 +210,7 @@ export function PliegoChat({
       </div>
 
       {/* Suggestion chips */}
-      {hasArticleCodes && !limitReached && (
+      {canManage && hasArticleCodes && !limitReached && (
         <div className="border-t border-[#e0f2fe] px-4 pt-3">
           <div className="mb-2 text-xs font-medium text-[#6b7280]">Sugerencias rápidas</div>
           <div className="flex flex-wrap gap-2">
@@ -232,7 +234,11 @@ export function PliegoChat({
       {/* Input */}
       <div className="border-t border-[#e0f2fe] p-3">
         {error && <div className="mb-2 text-xs text-[#dc2626]">{error}</div>}
-        {limitReached ? (
+        {!canManage ? (
+          <div className="py-2 text-center text-sm text-[#6b7280]">
+            Solo lectura: no se pueden enviar consultas.
+          </div>
+        ) : limitReached ? (
           <div className="py-2 text-center text-sm text-[#6b7280]">
             Se alcanzó el límite de mensajes para esta consulta.
           </div>

@@ -3,6 +3,7 @@
 import { useRef, useState, useTransition, type ReactNode } from 'react'
 import { Button } from '@/components/ui/button'
 import { Toast, type ToastType } from '@/components/ui/toast'
+import { useCanManage } from '@/components/company/read-only-context'
 import { TagInput } from '@/components/ui/tag-input'
 import { ConfirmDialog } from '@/components/ui/confirm-dialog'
 import { feedToReadableLabel } from '@/lib/arce/catalog'
@@ -89,6 +90,8 @@ export function ConfigForm({
   const [suggestion, setSuggestion] = useState<GeneratedCompanyConfig | null>(null)
   const [isSuggesting, startSuggesting] = useTransition()
   const [saveStatus, setSaveStatus] = useState<SaveStatus>('idle')
+  // Read-only (viewer or admin "ver como"): every control disabled, no autosave.
+  const canManage = useCanManage()
   const [regenConfirmOpen, setRegenConfirmOpen] = useState(false)
   // Feeds whose raw URL is revealed (otherwise only the readable label shows).
   const [shownFeedUrls, setShownFeedUrls] = useState<Set<number>>(new Set())
@@ -238,10 +241,17 @@ export function ConfigForm({
   }
 
   return (
-    <div className="space-y-4">
-      <div className="flex justify-end">
-        <SaveStatusIndicator status={saveStatus} />
-      </div>
+    <fieldset disabled={!canManage} className="min-w-0 space-y-4">
+      {canManage ? (
+        <div className="flex justify-end">
+          <SaveStatusIndicator status={saveStatus} />
+        </div>
+      ) : (
+        <p className="rounded-lg border border-[#e0f2fe] bg-[#f8fafc] px-4 py-2 text-sm text-[#6b7280]">
+          <i className="ti ti-lock mr-1" aria-hidden />
+          Solo lectura: no podés modificar estos datos.
+        </p>
+      )}
 
       {suggestion && (
         <div className="rounded-xl border border-blue-200 bg-blue-50 p-5">
@@ -545,6 +555,6 @@ export function ConfigForm({
       {toast && (
         <Toast message={toast.message} type={toast.type} onClose={() => setToast(null)} />
       )}
-    </div>
+    </fieldset>
   )
 }

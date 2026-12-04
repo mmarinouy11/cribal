@@ -47,6 +47,9 @@ const ALLOW_LIST: Record<string, { kind: Kind; why: string }> = {
   'src/lib/actions/admin.ts#triggerCompanyPipeline': { kind: 'platform-admin', why: '/admin panel' },
   'src/lib/actions/admin.ts#triggerAllPipelines': { kind: 'platform-admin', why: '/admin panel' },
   'src/app/api/admin/leads/route.ts#GET': { kind: 'platform-admin', why: 'leads CSV export for staff' },
+  'src/lib/actions/company-selection.ts#enterAdminView': { kind: 'platform-admin', why: 'read-only "ver como" cookie; re-verified per request' },
+  // --- no data access --------------------------------------------------------
+  'src/lib/actions/company-selection.ts#exitAdminView': { kind: 'public', why: "only deletes the caller's own admin-view cookie" },
 }
 
 function walk(dir: string, out: string[] = []): string[] {

@@ -9,10 +9,10 @@ import { runUnscoped } from '@/lib/db/unscoped'
 import { Card, CardBody } from '@/components/ui/card'
 import { Badge } from '@/components/ui/badge'
 import { Table, THead, TBody, Tr, Th, Td } from '@/components/ui/table'
-import { buttonClass } from '@/components/ui/button-styles'
 import {
   CompanyStatusToggle,
   CompanyRunButton,
+  ViewAsButton,
   UserRoleToggle,
   UserResetPasswordButton,
   RunAllButton,
@@ -120,12 +120,7 @@ export default async function AdminPage({ searchParams }: { searchParams: Search
                           companyId={company.id}
                           status={company.registrationStatus}
                         />
-                        <Link
-                          href={`/oportunidades?companyId=${company.id}`}
-                          className={buttonClass('secondary', 'sm')}
-                        >
-                          Ver oportunidades
-                        </Link>
+                        <ViewAsButton companyId={company.id} />
                         <CompanyRunButton companyId={company.id} />
                       </div>
                     </Td>

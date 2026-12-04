@@ -159,9 +159,16 @@ export async function requireCompanyAccess(
   companyId: string,
   capability: Capability
 ): Promise<CompanyScope> {
-  // The admin "ver como" mode is read-only everywhere, whatever else the caller holds.
-  if (capability !== 'READ' && (await getActiveCompany(ctx))?.mode === 'ADMIN_VIEW') {
-    throw new ForbiddenError()
+  const active = await getActiveCompany(ctx)
+  if (active?.mode === 'ADMIN_VIEW') {
+    // The admin "ver como" mode is read-only everywhere, whatever else the
+    // caller holds; it reads only the viewed company (verified in getActiveCompany).
+    if (capability !== 'READ') throw new ForbiddenError()
+    if (companyId === active.companyId) {
+      const scope = platformAdminViewCompany(ctx, companyId)
+      if (!scope) throw new ForbiddenError()
+      return scope
+    }
   }
   const company = companyId ? await loadCompanyRef(companyId) : null
   return authorizeCompany(ctx, company, capability)
@@ -191,11 +198,6 @@ export async function getActiveCompanyScope(
 ): Promise<CompanyScope> {
   const active = await getActiveCompany(ctx)
   if (!active) throw new ForbiddenError()
-  if (active.mode === 'ADMIN_VIEW') {
-    const scope = capability === 'READ' ? platformAdminViewCompany(ctx, active.companyId) : null
-    if (!scope) throw new ForbiddenError()
-    return scope
-  }
   return requireCompanyAccess(ctx, active.companyId, capability)
 }
 

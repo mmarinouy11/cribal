@@ -6,8 +6,9 @@ import { ConfigForm, type ConfigFormValues } from '@/components/config/config-fo
 
 export default async function ConfigurationPage() {
   const ctx = await getPageContext()
-  // Configuración changes how the company is screened: managing it is required.
-  const scope = await tryActiveCompanyScope(ctx, 'MANAGE_COMPANY')
+  // Readable with READ; saving needs MANAGE (the form is disabled read-only and
+  // updateCompanyConfig re-checks MANAGE_COMPANY on the server).
+  const scope = await tryActiveCompanyScope(ctx, 'READ')
   if (!scope) return <NoAccess />
 
   const [company, profile] = await Promise.all([

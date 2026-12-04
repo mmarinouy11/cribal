@@ -4,6 +4,7 @@ import { useState } from 'react'
 import { useRouter } from 'next/navigation'
 import type { ButtonVariant } from '@/components/ui/button'
 import { Toast, type ToastType } from '@/components/ui/toast'
+import { useCanManage } from '@/components/company/read-only-context'
 import { triggerRun, getLatestRunStatus } from '@/lib/actions/runs'
 import { cn } from '@/lib/cn'
 
@@ -30,6 +31,8 @@ export function RunPipelineButton({ label = 'Correr la criba ahora' }: RunPipeli
   const router = useRouter()
   const [state, setState] = useState<RunState>('idle')
   const [toast, setToast] = useState<{ message: string; type: ToastType } | null>(null)
+  // Read-only (viewer or admin "ver como"): running the criba is managing.
+  const canManage = useCanManage()
 
   async function handleRun() {
     if (state !== 'idle') return
@@ -80,6 +83,8 @@ export function RunPipelineButton({ label = 'Correr la criba ahora' }: RunPipeli
       : state === 'running'
         ? 'bg-[#06b6d4] opacity-60'
         : 'bg-[#06b6d4] hover:bg-[#0891b2] active:scale-[0.98]'
+
+  if (!canManage) return null
 
   return (
     <>

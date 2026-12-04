@@ -5,6 +5,7 @@ import { useRouter } from 'next/navigation'
 import { NicheStatus } from '@prisma/client'
 import { NicheStatusBadge } from './niche-badges'
 import { Toast, type ToastType } from '@/components/ui/toast'
+import { useCanManage } from '@/components/company/read-only-context'
 import { updateNicheStatus } from '@/lib/actions/niches'
 
 // Niche status as a badge + buttons (replaces the old dropdown). NUEVO → "Explorar";
@@ -19,6 +20,7 @@ export function NicheStatusActions({ id, status }: { id: string; status: NicheSt
   const [isPending, startTransition] = useTransition()
   const [toast, setToast] = useState<{ message: string; type: ToastType } | null>(null)
   const [menuOpen, setMenuOpen] = useState(false)
+  const canManage = useCanManage()
 
   function stop(e: React.MouseEvent) {
     e.stopPropagation()
@@ -37,6 +39,9 @@ export function NicheStatusActions({ id, status }: { id: string; status: NicheSt
       }
     })
   }
+
+  // Read-only (viewer or admin "ver como"): the badge alone.
+  if (!canManage) return <NicheStatusBadge status={status} />
 
   return (
     <div className="flex items-center gap-1.5" onClick={stop}>

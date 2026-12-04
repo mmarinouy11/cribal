@@ -4,6 +4,7 @@ import { useState, useTransition } from 'react'
 import { useRouter } from 'next/navigation'
 import { OpportunityStatus, OpportunityOutcome } from '@prisma/client'
 import { Toast, type ToastType } from '@/components/ui/toast'
+import { useCanManage } from '@/components/company/read-only-context'
 import { DismissDialog } from '@/components/opportunity/dismiss-dialog'
 import { OUTCOME_META } from '@/lib/opportunities/opportunity-status'
 import {
@@ -33,6 +34,7 @@ export function OpportunityRowActions({
   const [toast, setToast] = useState<{ message: string; type: ToastType } | null>(null)
   const [dismissOpen, setDismissOpen] = useState(false)
   const [resultadoOpen, setResultadoOpen] = useState(false)
+  const canManage = useCanManage()
 
   function errorToast(error: unknown, fallback: string) {
     setToast({ message: error instanceof Error && error.message ? error.message : fallback, type: 'error' })
@@ -130,6 +132,9 @@ export function OpportunityRowActions({
         return null
     }
   }
+
+  // Read-only (viewer or admin "ver como"): the status badge alone.
+  if (!canManage) return null
 
   return (
     <div className="flex items-center gap-1.5" onClick={stop}>

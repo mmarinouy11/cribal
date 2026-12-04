@@ -12,6 +12,7 @@ import {
   triggerCompanyPipeline,
   triggerAllPipelines,
 } from '@/lib/actions/admin'
+import { enterAdminView } from '@/lib/actions/company-selection'
 
 type ToastState = { message: string; type: ToastType } | null
 
@@ -54,6 +55,35 @@ export function CompanyStatusToggle({
         disabled={isPending}
       >
         {suspended ? 'Activar' : 'Suspender'}
+      </Button>
+      {toast && <Toast message={toast.message} type={toast.type} onClose={clearToast} />}
+    </>
+  )
+}
+
+/** Open the company read-only as platform admin ("ver como"). */
+export function ViewAsButton({ companyId }: { companyId: string }) {
+  const router = useRouter()
+  const [isPending, startTransition] = useTransition()
+  const [toast, setToast, clearToast] = useToast()
+
+  function handleView() {
+    startTransition(async () => {
+      try {
+        await enterAdminView(companyId)
+        router.push('/tablero')
+        router.refresh()
+      } catch {
+        setToast({ message: 'No se pudo abrir la empresa', type: 'error' })
+      }
+    })
+  }
+
+  return (
+    <>
+      <Button variant="secondary" size="sm" onClick={handleView} disabled={isPending}>
+        <i className="ti ti-eye" aria-hidden />
+        Ver como
       </Button>
       {toast && <Toast message={toast.message} type={toast.type} onClose={clearToast} />}
     </>

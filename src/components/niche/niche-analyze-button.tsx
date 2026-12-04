@@ -4,6 +4,7 @@ import { useState, useTransition } from 'react'
 import { useRouter } from 'next/navigation'
 import { Button } from '@/components/ui/button'
 import { Toast, type ToastType } from '@/components/ui/toast'
+import { useCanManage } from '@/components/company/read-only-context'
 import { analyzeNiche } from '@/lib/actions/niches'
 
 interface NicheAnalyzeButtonProps {
@@ -16,6 +17,7 @@ export function NicheAnalyzeButton({ nicheId, hasAnalysis }: NicheAnalyzeButtonP
   const router = useRouter()
   const [isPending, startTransition] = useTransition()
   const [toast, setToast] = useState<{ message: string; type: ToastType } | null>(null)
+  const canManage = useCanManage()
 
   function run() {
     startTransition(async () => {
@@ -28,6 +30,8 @@ export function NicheAnalyzeButton({ nicheId, hasAnalysis }: NicheAnalyzeButtonP
       }
     })
   }
+
+  if (!canManage) return null
 
   return (
     <>

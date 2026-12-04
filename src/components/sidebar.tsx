@@ -12,6 +12,10 @@ interface SidebarProps {
   activeCompany: CompanyChoice | null
   /** Every company the user can access; the selector shows when there are 2+. */
   companies: CompanyChoice[]
+  /** Platform admin only: every company, for the read-only "ver como" list. */
+  allCompanies: CompanyChoice[]
+  /** True while a platform admin views a company read-only. */
+  adminView: boolean
   userName: string
   userEmail: string
   isAdmin: boolean
@@ -45,7 +49,15 @@ function initials(name: string): string {
   return (parts[0][0] + parts[parts.length - 1][0]).toUpperCase()
 }
 
-export function Sidebar({ activeCompany, companies, userName, userEmail, isAdmin }: SidebarProps) {
+export function Sidebar({
+  activeCompany,
+  companies,
+  allCompanies,
+  adminView,
+  userName,
+  userEmail,
+  isAdmin,
+}: SidebarProps) {
   const pathname = usePathname()
   const navItems = isAdmin ? [...NAV_ITEMS, ADMIN_NAV_ITEM] : NAV_ITEMS
 
@@ -64,6 +76,8 @@ export function Sidebar({ activeCompany, companies, userName, userEmail, isAdmin
         companies={companies}
         activeId={activeCompany?.id ?? null}
         activeName={activeCompany?.name ?? 'Sin empresa'}
+        allCompanies={isAdmin ? allCompanies : []}
+        adminView={adminView}
       />
 
       <div className="my-2 border-t border-[#1e3a5f]" />

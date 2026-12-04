@@ -5,6 +5,7 @@ import { useRouter } from 'next/navigation'
 import { OpportunityStatus, OpportunityOutcome } from '@prisma/client'
 import { Button } from '@/components/ui/button'
 import { Toast, type ToastType } from '@/components/ui/toast'
+import { useCanManage } from '@/components/company/read-only-context'
 import { DismissDialog } from '@/components/opportunity/dismiss-dialog'
 import { OUTCOME_META, statusLabel } from '@/lib/opportunities/opportunity-status'
 import {
@@ -40,6 +41,7 @@ export function OpportunityActions({
   const [isPending, startTransition] = useTransition()
   const [toast, setToast] = useState<{ message: string; type: ToastType } | null>(null)
   const [dialogOpen, setDialogOpen] = useState(false)
+  const canManage = useCanManage()
 
   // Computed CERRADA: an auto-closing status whose closing instant has passed.
   const computedClosed = AUTO_CLOSING.includes(status) && closingHasPassed
@@ -209,6 +211,9 @@ export function OpportunityActions({
         return null
     }
   }
+
+  // Read-only (viewer or admin "ver como"): no status actions at all.
+  if (!canManage) return null
 
   const showStatusHelp = status === OpportunityStatus.NUEVA && !computedClosed
 

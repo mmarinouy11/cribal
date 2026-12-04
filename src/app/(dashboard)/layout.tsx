@@ -1,13 +1,28 @@
 import { redirect } from 'next/navigation'
 import { auth } from '@/lib/auth'
+import { prisma } from '@/lib/db/prisma'
 import {
   getActiveCompany,
   getPageContext,
   listAccessibleCompanies,
 } from '@/lib/authz/request-context'
+import { canManageActive } from '@/lib/authz/context-core'
 import { isPlatformAdmin } from '@/lib/authz/guards'
 import { Sidebar } from '@/components/sidebar'
 import { PageContainer } from '@/components/ui/page-container'
+import { CanManageProvider } from '@/components/company/read-only-context'
+import { AdminViewBanner } from '@/components/company/admin-view-banner'
+import type { CompanyChoice } from '@/components/company/company-switcher'
+import { cn } from '@/lib/cn'
+
+/** Every company, for the platform-admin "ver como" list (names only). */
+async function allCompaniesForAdmin(): Promise<CompanyChoice[]> {
+  const rows = await prisma.companyConfig.findMany({
+    select: { id: true, companyName: true },
+    orderBy: [{ companyName: 'asc' }, { id: 'asc' }],
+  })
+  return rows.map((r) => ({ id: r.id, name: r.companyName }))
+}
 
 export default async function DashboardLayout({
   children,
@@ -18,20 +33,31 @@ export default async function DashboardLayout({
   if (!session) redirect('/login')
   // Validates the user still exists (else → /login) and gives the DB role.
   const ctx = await getPageContext()
-  // Both verified against the database on every request (never the raw cookie).
-  const [active, accessible] = await Promise.all([getActiveCompany(ctx), listAccessibleCompanies(ctx)])
+  const admin = isPlatformAdmin(ctx)
+  // Verified against the database on every request (never the raw cookies).
+  const [active, accessible, allCompanies] = await Promise.all([
+    getActiveCompany(ctx),
+    listAccessibleCompanies(ctx),
+    admin ? allCompaniesForAdmin() : Promise.resolve([]),
+  ])
+  const adminView = active?.mode === 'ADMIN_VIEW'
 
   return (
     <div className="min-h-screen bg-[#f0f9ff]">
       <Sidebar
         activeCompany={active ? { id: active.companyId, name: active.companyName } : null}
         companies={accessible.map((c) => ({ id: c.id, name: c.name }))}
+        allCompanies={allCompanies}
+        adminView={adminView}
         userName={session.user.name ?? session.user.email ?? 'Usuario'}
         userEmail={session.user.email ?? ''}
-        isAdmin={isPlatformAdmin(ctx)}
+        isAdmin={admin}
       />
-      <main className="ml-60 min-h-screen p-8">
-        <PageContainer>{children}</PageContainer>
+      {active && adminView && <AdminViewBanner companyName={active.companyName} />}
+      <main className={cn('ml-60 min-h-screen p-8', adminView && 'pt-[72px]')}>
+        <CanManageProvider value={canManageActive(active)}>
+          <PageContainer>{children}</PageContainer>
+        </CanManageProvider>
       </main>
     </div>
   )

@@ -127,3 +127,43 @@ test('switching company: detail pages go back to their list, other pages stay', 
   assert.equal(pathAfterSwitch('/oportunidades'), null)
   assert.equal(pathAfterSwitch('/tablero'), null)
 })
+
+// ---------------------------------------------------------------------------
+// Platform-admin "ver como" (M3): read-only, verified on every request.
+// ---------------------------------------------------------------------------
+
+const staffOwner: ContextUserRow = {
+  id: 's',
+  role: 'ADMIN',
+  memberships: [{ organizationId: 'orgA', role: 'OWNER', scope: 'ALL', assignedCompanies: [] }],
+  companyAccesses: [],
+}
+
+test('admin view: platform ADMIN + existing company → read-only view of that company', () => {
+  const ctx = ctxWith(staffOwner, { companyId: 'a1', adminViewCompanyId: 'b1' })
+  const active = resolveActiveCompany(ctx, accessibleCompanies(ctx, [a1]), b1)
+  assert.equal(active?.companyId, 'b1')
+  assert.equal(active?.mode, 'ADMIN_VIEW')
+  assert.deepEqual([...(active?.capabilities ?? [])], ['READ'])
+  assert.equal(canManageActive(active), false)
+})
+
+test('admin view: stays read-only even on a company the admin also owns', () => {
+  const ctx = ctxWith(staffOwner, { adminViewCompanyId: 'a1' })
+  const active = resolveActiveCompany(ctx, accessibleCompanies(ctx, [a1]), a1)
+  assert.equal(active?.mode, 'ADMIN_VIEW')
+  assert.equal(canManageActive(active), false)
+})
+
+test('admin view: ignored for a non-admin (falls back to own companies)', () => {
+  const ctx = ctxWith(owner, { adminViewCompanyId: 'b1' })
+  const active = resolveActiveCompany(ctx, accessibleCompanies(ctx, [a1]), b1)
+  assert.equal(active?.companyId, 'a1')
+  assert.equal(active?.mode, 'MEMBER')
+})
+
+test('admin view: a deleted or mismatched company row is ignored', () => {
+  const ctx = ctxWith(staffOwner, { adminViewCompanyId: 'gone' })
+  assert.equal(resolveActiveCompany(ctx, accessibleCompanies(ctx, [a1]), null)?.mode, 'MEMBER')
+  assert.equal(resolveActiveCompany(ctx, accessibleCompanies(ctx, [a1]), b1)?.companyId, 'a1')
+})

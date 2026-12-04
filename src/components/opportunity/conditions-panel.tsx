@@ -5,6 +5,7 @@ import { useRouter } from 'next/navigation'
 import { Card, CardBody } from '@/components/ui/card'
 import { Button } from '@/components/ui/button'
 import { Toast, type ToastType } from '@/components/ui/toast'
+import { useCanManage } from '@/components/company/read-only-context'
 import { analyzeConditions } from '@/lib/actions/opportunities'
 import type { ConditionsAnalysis } from '@/lib/conditions'
 
@@ -26,6 +27,7 @@ export function ConditionsPanel({ opportunityId, analysis }: ConditionsPanelProp
   const router = useRouter()
   const [isPending, startTransition] = useTransition()
   const [toast, setToast] = useState<{ message: string; type: ToastType } | null>(null)
+  const canManage = useCanManage()
 
   function run() {
     startTransition(async () => {
@@ -43,23 +45,25 @@ export function ConditionsPanel({ opportunityId, analysis }: ConditionsPanelProp
       <CardBody className="space-y-4">
         <div className="flex flex-wrap items-center justify-between gap-3">
           <h3 className="font-semibold text-[#0c1e3c]">Condiciones para presentarse</h3>
-          <Button
-            variant={analysis ? 'secondary' : 'primary'}
-            size="sm"
-            onClick={run}
-            disabled={isPending}
-          >
-            {isPending ? (
-              <>
-                <span className="h-4 w-4 animate-spin rounded-full border-2 border-current border-t-transparent" />
-                Analizando…
-              </>
-            ) : analysis ? (
-              'Regenerar'
-            ) : (
-              'Analizar condiciones'
-            )}
-          </Button>
+          {canManage && (
+            <Button
+              variant={analysis ? 'secondary' : 'primary'}
+              size="sm"
+              onClick={run}
+              disabled={isPending}
+            >
+              {isPending ? (
+                <>
+                  <span className="h-4 w-4 animate-spin rounded-full border-2 border-current border-t-transparent" />
+                  Analizando…
+                </>
+              ) : analysis ? (
+                'Regenerar'
+              ) : (
+                'Analizar condiciones'
+              )}
+            </Button>
+          )}
         </div>
 
         {analysis ? (

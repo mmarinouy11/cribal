@@ -18,8 +18,9 @@ function firstValue(value: string | string[] | undefined): string | undefined {
 
 export default async function ProfilePage({ searchParams }: { searchParams: SearchParams }) {
   const ctx = await getPageContext()
-  // "Mi empresa" edits the company profile: managing the company is required.
-  const scope = await tryActiveCompanyScope(ctx, 'MANAGE_COMPANY')
+  // Readable with READ; saving needs MANAGE (the forms are disabled read-only and
+  // updateCompanyProfile re-checks MANAGE_COMPANY on the server).
+  const scope = await tryActiveCompanyScope(ctx, 'READ')
   if (!scope) return <NoAccess />
 
   const [profile, company] = await Promise.all([
