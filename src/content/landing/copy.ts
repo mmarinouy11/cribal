@@ -124,7 +124,8 @@ export function visibleFacts(facts: readonly Fact[] = PROBLEM.facts): (Fact & { 
   return facts.filter((f): f is Fact & { sourceUrl: string } => typeof f.sourceUrl === 'string' && f.sourceUrl.length > 0)
 }
 
-export const SOCIO_STEPS: { title: string }[] = [
+/** Socio steps, used on /socios (the home page uses HOW_IT_WORKS). */
+export const SOCIO_STEPS_PAGE: { title: string }[] = [
   { title: 'Cargás a tus clientes: la IA arma cada perfil.' },
   { title: 'Cribal revisa ARCE y clasifica cada llamado para cada cliente.' },
   { title: 'Recibís alertas y un informe mensual con tu marca.' },
@@ -133,25 +134,85 @@ export const SOCIO_STEPS: { title: string }[] = [
 export interface Differentiator {
   title: string
   body: string
+  /** 'shared': every customer; 'socio': studios/consultants only. */
+  audience: 'shared' | 'socio'
 }
 
 export const DIFFERENTIATORS: Differentiator[] = [
   {
     title: 'Nichos',
     body: 'Licitaciones desiertas y ofertas rechazadas: demanda que nadie cubrió.',
+    audience: 'shared',
   },
-  { title: 'Tablero de varias empresas', body: 'Todos tus clientes en una sola pantalla.' },
+  {
+    title: 'Tablero de varias empresas',
+    body: 'Todos tus clientes en una sola pantalla.',
+    audience: 'socio',
+  },
   {
     title: 'Precios de referencia',
     body: 'A cuánto se adjudicó antes, por artículo y unidad.',
+    audience: 'shared',
   },
-  { title: 'Chat con el pliego', body: 'Preguntale al pliego en vez de leerlo entero.' },
-  { title: 'Propuestas exportables', body: 'Generás la propuesta y la bajás en Word.' },
+  {
+    title: 'Chat con el pliego',
+    body: 'Preguntale al pliego en vez de leerlo entero.',
+    audience: 'shared',
+  },
+  {
+    title: 'Propuestas exportables',
+    body: 'Generás la propuesta y la bajás en Word.',
+    audience: 'shared',
+  },
   {
     title: 'Informe con tu marca',
     body: 'Cada mes, un informe por cliente con tu logo: oportunidades, ofertas y nichos.',
+    audience: 'socio',
   },
 ]
+
+/** The functions every customer gets (home "Lo que te da Cribal", 2x2). */
+export function sharedDifferentiators(): Differentiator[] {
+  return DIFFERENTIATORS.filter((d) => d.audience === 'shared')
+}
+
+function differentiator(title: string): Differentiator {
+  const found = DIFFERENTIATORS.find((d) => d.title === title)
+  if (!found) throw new Error(`Unknown differentiator: ${title}`)
+  return found
+}
+
+/** Home band for studios and consultants, after "Lo que te da Cribal". */
+export const SOCIO_BAND = {
+  title: 'Para estudios y consultores: lo que nadie más tiene',
+  items: [
+    differentiator('Tablero de varias empresas'),
+    differentiator('Informe con tu marca'),
+    {
+      title: 'Clientes como lectores',
+      body: 'Tu cliente ve solo su empresa, si lo invitás.',
+      audience: 'socio',
+    },
+  ] satisfies Differentiator[],
+  cta: { label: 'Probá 30 días gratis', href: '/register?plan=socio' },
+  more: { label: 'Ver más para estudios', href: '/socios' },
+} as const
+
+/** Generic "Cómo funciona" of the home page (any customer). */
+export function howItWorks(): { title: string; steps: string[]; note: string } {
+  return {
+    title: 'Cómo funciona',
+    steps: [
+      'Contanos a qué se dedica tu empresa: la IA arma tu perfil.',
+      ocdsLive()
+        ? 'Cribal revisa ARCE en tiempo real y clasifica cada llamado.'
+        : 'Cribal revisa ARCE todos los días hábiles y clasifica cada llamado.',
+      'Recibís alertas de lo que conviene y de lo que vence.',
+    ],
+    note: '¿Gestionás clientes? Se repite por cada uno, en el mismo tablero, con informe mensual con tu marca.',
+  }
+}
+
 
 /** /empresas hero copy (the home page uses PERSONA_CARDS instead). */
 export const EMPRESA_BLOCK = {

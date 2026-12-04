@@ -12,8 +12,11 @@ import {
   HERO,
   HERO_ILLUSTRATION,
   PROBLEM,
-  SOCIO_STEPS,
+  SOCIO_STEPS_PAGE,
+  SOCIO_BAND,
   DIFFERENTIATORS,
+  howItWorks,
+  type Differentiator,
   PERSONA_CARDS,
   type PersonaCardCopy,
   FINAL_CTA,
@@ -256,30 +259,59 @@ export function ProblemFacts() {
   )
 }
 
+function StepList({ steps }: { steps: readonly string[] }) {
+  return (
+    <ol className="mt-8 grid gap-4 sm:grid-cols-3">
+      {steps.map((step, i) => (
+        <li key={step} className="rounded-2xl border border-[#e0f2fe] bg-white p-5">
+          <div className="flex h-8 w-8 items-center justify-center rounded-full bg-[#0c1e3c] text-sm font-bold text-white">
+            {i + 1}
+          </div>
+          <p className="mt-3 text-[#0c1e3c]">{step}</p>
+        </li>
+      ))}
+    </ol>
+  )
+}
+
+/** Socio steps (/socios). */
 export function SocioSteps() {
   return (
     <Section labelledBy="como-funciona">
       <SectionHeading id="como-funciona">Cómo funciona para socios</SectionHeading>
-      <ol className="mt-8 grid gap-4 sm:grid-cols-3">
-        {SOCIO_STEPS.map((step, i) => (
-          <li key={i} className="rounded-2xl border border-[#e0f2fe] bg-white p-5">
-            <div className="flex h-8 w-8 items-center justify-center rounded-full bg-[#0c1e3c] text-sm font-bold text-white">
-              {i + 1}
-            </div>
-            <p className="mt-3 text-[#0c1e3c]">{step.title}</p>
-          </li>
-        ))}
-      </ol>
+      <StepList steps={SOCIO_STEPS_PAGE.map((s) => s.title)} />
     </Section>
   )
 }
 
-export function Differentiators() {
+/** Generic "Cómo funciona" (home), with a note for those who manage clients. */
+export function HowItWorks() {
+  const copy = howItWorks()
+  return (
+    <Section labelledBy="como-funciona">
+      <SectionHeading id="como-funciona">{copy.title}</SectionHeading>
+      <StepList steps={copy.steps} />
+      <p className="mt-5 text-sm text-[#475569]">{copy.note}</p>
+    </Section>
+  )
+}
+
+/** "Lo que te da Cribal". The home page passes only the shared functions (2x2). */
+export function Differentiators({
+  items = DIFFERENTIATORS,
+}: {
+  items?: readonly Differentiator[]
+}) {
   return (
     <Section labelledBy="diferenciales" className="bg-white">
       <SectionHeading id="diferenciales">Lo que te da Cribal</SectionHeading>
-      <div className="mt-8 grid gap-4 sm:grid-cols-2 lg:grid-cols-3">
-        {DIFFERENTIATORS.map((d) => (
+      <div
+        className={cn(
+          'mt-8 grid gap-4 sm:grid-cols-2',
+          items.length === 4 ? 'lg:max-w-4xl' : 'lg:grid-cols-3'
+        )}
+      >
+        {items.map((d) => (
           <div key={d.title} className="rounded-2xl border border-[#e0f2fe] bg-[#f8fafc] p-5">
             <h3 className="font-semibold text-[#0c1e3c]">{d.title}</h3>
             <p className="mt-1 text-sm text-[#475569]">{d.body}</p>
@@ -287,6 +319,51 @@ export function Differentiators() {
         ))}
       </div>
     </Section>
+  )
+}
+
+/** Dark band: what only studios and consultants get. */
+export function SocioBand({ persona = 'neutral' }: { persona?: Persona }) {
+  return (
+    <section className="bg-[#0c1e3c] px-4 py-14 text-white sm:py-20" aria-labelledby="socio-band">
+      <div className="mx-auto grid max-w-6xl items-center gap-10 md:grid-cols-2">
+        <div>
+          <h2 id="socio-band" className="text-balance text-2xl font-semibold tracking-[-0.3px] sm:text-3xl">
+            {SOCIO_BAND.title}
+          </h2>
+          <ul className="mt-6 space-y-4">
+            {SOCIO_BAND.items.map((item) => (
+              <li key={item.title} className="flex items-start gap-3">
+                <i className="ti ti-circle-check mt-0.5 text-lg text-[#06b6d4]" aria-hidden />
+                <div>
+                  <div className="font-semibold text-white">{item.title}</div>
+                  <p className="text-sm text-[#cbd5e1]">{item.body}</p>
+                </div>
+              </li>
+            ))}
+          </ul>
+          <div className="mt-7 flex flex-col items-start gap-3 sm:flex-row sm:items-center">
+            <TrackedLink
+              href={SOCIO_BAND.cta.href}
+              event="cta_partner_click"
+              eventProps={{ location: 'socio_band', persona }}
+              className={cn(buttonClass('primary', 'md'), 'w-full sm:w-auto')}
+            >
+              {SOCIO_BAND.cta.label}
+            </TrackedLink>
+            <TrackedLink
+              href={SOCIO_BAND.more.href}
+              className="text-sm font-medium text-[#67e8f9] hover:underline"
+            >
+              {SOCIO_BAND.more.label} →
+            </TrackedLink>
+          </div>
+        </div>
+        <div className="pb-24 md:pb-0">
+          <HeroIllustration selectorOpen />
+        </div>
+      </div>
+    </section>
   )
 }
 

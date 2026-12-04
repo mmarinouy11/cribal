@@ -15,6 +15,10 @@ import {
   ivaFaq,
   trustLines,
   visibleFacts,
+  SOCIO_BAND,
+  SOCIO_STEPS_PAGE,
+  howItWorks,
+  sharedDifferentiators,
   type Fact,
 } from '../copy'
 
@@ -68,6 +72,7 @@ test('six differentiators, the last one is the branded report', () => {
   assert.deepEqual(DIFFERENTIATORS[5], {
     title: 'Informe con tu marca',
     body: 'Cada mes, un informe por cliente con tu logo: oportunidades, ofertas y nichos.',
+    audience: 'socio',
   })
 })
 
@@ -108,4 +113,46 @@ test('FAQ (home and precios): trial end, cancellation and payment', () => {
       assert.equal(faq.find((f) => f.q === q)?.a, a, q)
     }
   }
+})
+
+test('home "Lo que te da Cribal": only the shared functions (2x2)', () => {
+  assert.deepEqual(
+    sharedDifferentiators().map((d) => d.title),
+    ['Nichos', 'Precios de referencia', 'Chat con el pliego', 'Propuestas exportables']
+  )
+})
+
+test('socio band: three exclusive items, CTA and link to /socios', () => {
+  assert.equal(SOCIO_BAND.title, 'Para estudios y consultores: lo que nadie más tiene')
+  assert.deepEqual(
+    SOCIO_BAND.items.map((i) => [i.title, i.body]),
+    [
+      ['Tablero de varias empresas', 'Todos tus clientes en una sola pantalla.'],
+      ['Informe con tu marca', 'Cada mes, un informe por cliente con tu logo: oportunidades, ofertas y nichos.'],
+      ['Clientes como lectores', 'Tu cliente ve solo su empresa, si lo invitás.'],
+    ]
+  )
+  assert.deepEqual(SOCIO_BAND.cta, { label: 'Probá 30 días gratis', href: '/register?plan=socio' })
+  assert.deepEqual(SOCIO_BAND.more, { label: 'Ver más para estudios', href: '/socios' })
+})
+
+test('Cómo funciona (generic) and the OCDS wording; /socios keeps its steps', () => {
+  const saved = process.env.LANDING_OCDS_LIVE
+  try {
+    delete process.env.LANDING_OCDS_LIVE
+    const copy = howItWorks()
+    assert.equal(copy.title, 'Cómo funciona')
+    assert.deepEqual(copy.steps, [
+      'Contanos a qué se dedica tu empresa: la IA arma tu perfil.',
+      'Cribal revisa ARCE todos los días hábiles y clasifica cada llamado.',
+      'Recibís alertas de lo que conviene y de lo que vence.',
+    ])
+    assert.equal(copy.note, '¿Gestionás clientes? Se repite por cada uno, en el mismo tablero, con informe mensual con tu marca.')
+    process.env.LANDING_OCDS_LIVE = 'true'
+    assert.equal(howItWorks().steps[1], 'Cribal revisa ARCE en tiempo real y clasifica cada llamado.')
+  } finally {
+    if (saved === undefined) delete process.env.LANDING_OCDS_LIVE
+    else process.env.LANDING_OCDS_LIVE = saved
+  }
+  assert.equal(SOCIO_STEPS_PAGE[0].title, 'Cargás a tus clientes: la IA arma cada perfil.')
 })

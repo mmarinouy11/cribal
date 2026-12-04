@@ -4,7 +4,8 @@ import { LandingAnalytics } from '@/components/landing/analytics'
 import {
   Hero,
   ProblemFacts,
-  SocioSteps,
+  HowItWorks,
+  SocioBand,
   Differentiators,
   PersonaCards,
   TrustSection,
@@ -18,7 +19,7 @@ import {
 import { PricingTable } from '@/components/landing/pricing-table'
 import { NewsletterSection } from '@/components/landing/newsletter-section'
 import { LandingJsonLd } from '@/components/landing/json-ld'
-import { homeFaq, SEO } from '@/content/landing/copy'
+import { homeFaq, SEO, sharedDifferentiators } from '@/content/landing/copy'
 import { resolvePersona, type SearchParams } from '@/content/landing/persona'
 
 export const metadata: Metadata = {
@@ -52,8 +53,9 @@ export default function LandingPage({ searchParams }: { searchParams?: SearchPar
         <Hero persona={persona} />
         <PersonaCards persona={persona} />
         <ProblemFacts />
-        <SocioSteps />
-        <Differentiators />
+        <HowItWorks />
+        <Differentiators items={sharedDifferentiators()} />
+        <SocioBand persona={persona} />
 
         <Section labelledBy="precios" className="bg-white">
           <SectionHeading id="precios">Precios</SectionHeading>
