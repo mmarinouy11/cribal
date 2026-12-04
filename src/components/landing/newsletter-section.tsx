@@ -7,7 +7,8 @@ import { track } from '@/lib/track'
 import { useUtm } from '@/components/landing/use-utm'
 import { ARCE_FAMILIES } from '@/lib/arce/catalog'
 import { submitNewsletterLead } from '@/lib/actions/leads'
-import { NEWSLETTER, CONSENT_TEXT } from '@/content/landing/copy'
+import { NEWSLETTER } from '@/content/landing/copy'
+import { ConsentLabel } from '@/components/landing/consent-label'
 
 const RUBROS = Object.values(ARCE_FAMILIES).map((f) => f.name)
 
@@ -102,7 +103,7 @@ export function NewsletterSection() {
                 onChange={(e) => setConsent(e.target.checked)}
                 className="mt-0.5 h-4 w-4 rounded border-[#cbd5e1] text-[#06b6d4] focus:ring-[#06b6d4]"
               />
-              {CONSENT_TEXT}
+              <ConsentLabel />
             </label>
 
             {error && <p className="text-sm text-[#dc2626]">{error}</p>}

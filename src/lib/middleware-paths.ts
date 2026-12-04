@@ -30,6 +30,9 @@ export function isPublicPath(pathname: string): boolean {
     pathname === '/empresas' ||
     pathname === '/precios' ||
     pathname === '/boletin-de-nichos' ||
+    // Legal pages.
+    pathname === '/privacidad' ||
+    pathname === '/terminos' ||
     pathname.startsWith('/login') ||
     pathname.startsWith('/register') ||
     // Self-service password reset (request page + single-use token page).

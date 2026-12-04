@@ -358,6 +358,12 @@ export function LandingFooter() {
           <TrackedLink href="/precios" className="hover:text-[#0c1e3c]">
             Precios
           </TrackedLink>
+          <TrackedLink href="/privacidad" className="hover:text-[#0c1e3c]">
+            Privacidad
+          </TrackedLink>
+          <TrackedLink href="/terminos" className="hover:text-[#0c1e3c]">
+            Términos
+          </TrackedLink>
           <TrackedLink href="/login" className="hover:text-[#0c1e3c]">
             Iniciar sesión
           </TrackedLink>

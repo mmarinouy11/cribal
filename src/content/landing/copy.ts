@@ -2,8 +2,20 @@
 // inlined in JSX. Data-source wording depends on LANDING_OCDS_LIVE (default false):
 // until the OCDS feed is live we never say "tiempo real" nor "histórico desde 2002".
 
-export const CONSENT_TEXT =
-  'Acepto que Cribal me contacte por email. Podés darte de baja cuando quieras.'
+/** Consent checkbox label for lead forms, with links to the legal pages. */
+export const CONSENT_TEXT = {
+  lead: 'Acepto que Cribal me contacte por email, según la',
+  privacy: { label: 'Política de privacidad', href: '/privacidad' },
+  and: 'y los',
+  terms: { label: 'Términos y condiciones', href: '/terminos' },
+  tail: '. Podés darte de baja cuando quieras.',
+} as const
+
+/** The consent label as plain text (e.g. for tests and logs). */
+export function consentPlainText(): string {
+  const c = CONSENT_TEXT
+  return `${c.lead} ${c.privacy.label} ${c.and} ${c.terms.label}${c.tail}`
+}
 
 export function ocdsLive(): boolean {
   return process.env.LANDING_OCDS_LIVE === 'true'
@@ -274,3 +286,221 @@ export const REGISTER_COPY = {
   studioNameRequired: 'El nombre de tu estudio o consultora es obligatorio',
   firstClientHint: 'La empresa que cargás a continuación es tu primer cliente.',
 } as const
+
+// ---------------------------------------------------------------------------
+// Legal pages (/privacidad, /terminos). Company data comes from environment
+// variables; when one is missing a neutral phrase is used, never a placeholder.
+// TODO: revisión legal (have a lawyer review both texts before relying on them).
+// ---------------------------------------------------------------------------
+
+export const LEGAL_UPDATED_ON = '4 de diciembre de 2026'
+
+export interface LegalEntity {
+  /** "Nombre (RUT …), con domicilio en …" or a neutral phrase. */
+  description: string
+  /** Short name to refer to the controller in the text. */
+  shortName: string
+  contactEmail: string | null
+}
+
+function envValue(name: string): string | null {
+  const value = process.env[name]?.trim()
+  return value ? value : null
+}
+
+export function legalEntity(): LegalEntity {
+  const name = envValue('LEGAL_ENTITY_NAME')
+  const rut = envValue('LEGAL_ENTITY_RUT')
+  const address = envValue('LEGAL_ENTITY_ADDRESS')
+  const base = name ?? 'el titular del servicio Cribal'
+  const details = [rut ? `RUT ${rut}` : null, address ? `con domicilio en ${address}` : null].filter(
+    (d): d is string => d !== null
+  )
+  return {
+    description: details.length > 0 ? `${base} (${details.join(', ')})` : base,
+    shortName: name ?? 'el titular del servicio',
+    contactEmail: contactEmail(),
+  }
+}
+
+/** Public contact address (LANDING_CONTACT_EMAIL), or null when unset. */
+export function contactEmail(): string | null {
+  return envValue('LANDING_CONTACT_EMAIL')
+}
+
+/** "escribiendo a x@y" or the contact form, for "how to contact us" sentences. */
+export function contactChannel(): string {
+  const email = contactEmail()
+  return email ? `escribiendo a ${email}` : 'a través del formulario de contacto de la página de Precios'
+}
+
+export interface LegalSection {
+  heading: string
+  paragraphs?: string[]
+  items?: string[]
+}
+
+export interface LegalDocument {
+  title: string
+  intro: string
+  sections: LegalSection[]
+}
+
+export function privacyPolicy(): LegalDocument {
+  const entity = legalEntity()
+  return {
+    title: 'Política de privacidad',
+    intro: `Esta política explica qué datos personales trata Cribal, para qué y cuáles son tus derechos, de acuerdo con la Ley N.º 18.331 de Protección de Datos Personales y su reglamentación.`,
+    sections: [
+      {
+        heading: 'Responsable',
+        paragraphs: [
+          `El responsable de la base de datos es ${entity.description}. Podés contactarnos ${contactChannel()}.`,
+        ],
+      },
+      {
+        heading: 'Para qué usamos tus datos',
+        items: [
+          'Crear y administrar tu cuenta y la de tu empresa o estudio.',
+          'Prestar el servicio: revisar las publicaciones de ARCE, clasificarlas según el perfil de cada empresa, enviarte alertas e informes y generar análisis y propuestas.',
+          'Responder tus consultas y, si lo aceptaste, enviarte el boletín y comunicaciones sobre Cribal.',
+          'Facturar el servicio y cumplir obligaciones legales.',
+          'Mejorar el servicio con estadísticas de uso agregadas.',
+        ],
+      },
+      {
+        heading: 'Qué datos recolectamos',
+        items: [
+          'Datos de cuenta: nombre, email y contraseña (guardada cifrada, nunca en texto plano).',
+          'Datos de la empresa o de tus clientes: nombre, descripción, rubro, capacidades, palabras clave, datos de contacto y, si los cargás, razón social, RUT, logo y textos para propuestas.',
+          'Lo que generás en Cribal: estados de las oportunidades, notas, consultas al pliego, propuestas y su historial.',
+          'Datos de formularios públicos: email, rubro, nombre, organización y mensaje.',
+          'Datos técnicos mínimos para operar y proteger el servicio (por ejemplo, registros de acceso).',
+        ],
+        paragraphs: [
+          'Las licitaciones, pliegos y adjudicaciones que mostramos son información pública publicada por ARCE.',
+        ],
+      },
+      {
+        heading: 'Tus derechos',
+        paragraphs: [
+          'Según la Ley N.º 18.331 tenés derecho de acceso, rectificación, actualización, inclusión y supresión de tus datos personales. También podés retirar en cualquier momento tu consentimiento para recibir comunicaciones (cada email incluye un enlace para darte de baja).',
+          `Para ejercerlos, escribinos ${contactChannel()} indicando tu nombre, el derecho que querés ejercer y un medio para responderte; podemos pedirte que acredites tu identidad. Respondemos en los plazos que establece la ley. Si no quedás conforme, podés recurrir a la Unidad Reguladora y de Control de Datos Personales (URCDP).`,
+        ],
+      },
+      {
+        heading: 'Cuánto tiempo los conservamos',
+        paragraphs: [
+          'Conservamos los datos de tu cuenta mientras esté activa. Si la cerrás, los eliminamos o anonimizamos en un plazo razonable, salvo los que debamos conservar por obligaciones legales (por ejemplo, la documentación de facturación). Los datos de formularios públicos se conservan hasta que pidas la baja.',
+        ],
+      },
+      {
+        heading: 'Proveedores y transferencias',
+        paragraphs: [
+          'Para prestar el servicio usamos proveedores que tratan datos por cuenta nuestra (encargados), con acceso limitado a lo necesario:',
+        ],
+        items: [
+          'Alojamiento de la aplicación y de la base de datos: Railway.',
+          'Envío de emails: Resend.',
+          'Procesamiento con inteligencia artificial (clasificación, análisis, chat con el pliego y propuestas): Anthropic. Le enviamos el texto necesario para cada tarea, no tus credenciales.',
+        ],
+      },
+      {
+        heading: 'Transferencias internacionales',
+        paragraphs: [
+          'Algunos de estos proveedores operan fuera de Uruguay, por lo que tus datos pueden transferirse a otros países. Lo hacemos con las garantías previstas en la normativa uruguaya. No vendemos tus datos ni los cedemos a terceros para su propia publicidad.',
+        ],
+      },
+      {
+        heading: 'Seguridad',
+        paragraphs: [
+          'Usamos conexiones cifradas (HTTPS), contraseñas cifradas, control de acceso por empresa y acceso restringido a los datos dentro de nuestro equipo. Ningún sistema es infalible: si detectamos un incidente que afecte tus datos, te lo vamos a comunicar.',
+        ],
+      },
+      {
+        heading: 'Cambios y contacto',
+        paragraphs: [
+          'Si cambiamos esta política, publicamos la nueva versión en esta página con su fecha de actualización y, si el cambio es relevante, te avisamos por email.',
+          `Por cualquier consulta sobre privacidad, contactanos ${contactChannel()}.`,
+        ],
+      },
+    ],
+  }
+}
+
+export function termsOfService(): LegalDocument {
+  const entity = legalEntity()
+  return {
+    title: 'Términos y condiciones',
+    intro: `Estos términos regulan el uso de Cribal, el servicio de seguimiento de compras estatales prestado por ${entity.description}. Al crear una cuenta o usar el servicio los aceptás.`,
+    sections: [
+      {
+        heading: 'El servicio',
+        paragraphs: [
+          'Cribal revisa las publicaciones de compras estatales de Uruguay, las clasifica según el perfil de cada empresa y ofrece alertas, nichos, precios de referencia, análisis del pliego y generación de propuestas.',
+        ],
+      },
+      {
+        heading: 'Prueba gratis',
+        items: [
+          'Plan Socio: 30 días de prueba, con hasta 5 clientes.',
+          'Plan Empresa: 14 días de prueba.',
+          'La prueba no requiere tarjeta. Al terminar, si querés seguir, activás tu suscripción; si no, la cuenta deja de procesar llamados.',
+        ],
+      },
+      {
+        heading: 'Precios, pago y facturación',
+        items: [
+          'Los precios están expresados en dólares estadounidenses (USD) y no incluyen IVA, que se suma según la normativa vigente.',
+          'El pago se realiza con tarjeta de crédito.',
+          'Emitimos factura electrónica (e-factura) por cada cobro.',
+          'Podemos cambiar los precios avisándote con anticipación; el cambio se aplica desde la siguiente renovación.',
+        ],
+      },
+      {
+        heading: 'Renovación y cancelación',
+        items: [
+          'Plan mensual: se renueva cada mes y podés cancelarlo cuando quieras; al cancelar no se renueva.',
+          'Plan anual: se paga por adelantado; si cancelás, seguís usando el año ya pago y no se renueva.',
+          'No hacemos reembolsos proporcionales por períodos ya pagos, salvo que la ley lo exija.',
+        ],
+      },
+      {
+        heading: 'Tu cuenta y uso aceptable',
+        items: [
+          'Sos responsable de la veracidad de los datos que cargás y de mantener la confidencialidad de tu contraseña.',
+          'Si gestionás empresas de terceros, declarás contar con su autorización para cargar sus datos.',
+          'No podés usar Cribal para fines ilícitos, intentar acceder a datos de otras cuentas, sobrecargar o vulnerar el sistema, ni revender el acceso sin un acuerdo con nosotros.',
+          'Podemos suspender una cuenta que incumpla estos términos.',
+        ],
+      },
+      {
+        heading: 'Independencia de ARCE',
+        paragraphs: [
+          'Cribal es un servicio independiente, sin vínculo con la Agencia Reguladora de Compras Estatales (ARCE) ni con ningún organismo del Estado. La información de las compras proviene de publicaciones oficiales; la fuente válida siempre es la publicación original.',
+        ],
+      },
+      {
+        heading: 'Limitación de responsabilidad',
+        paragraphs: [
+          'Hacemos lo posible para que el servicio funcione de forma continua y la información sea correcta, pero no garantizamos que esté libre de errores, demoras u omisiones, ni que detecte todas las oportunidades. Las clasificaciones, análisis y propuestas generados con inteligencia artificial son una ayuda y pueden contener errores.',
+          'Antes de presentar una oferta, verificá siempre el pliego y las condiciones en la publicación oficial. Las decisiones comerciales y las ofertas son tu responsabilidad. En la medida permitida por la ley, nuestra responsabilidad total se limita al monto que pagaste por el servicio en los últimos 12 meses.',
+        ],
+      },
+      {
+        heading: 'Datos personales',
+        paragraphs: [
+          'Tratamos los datos personales según nuestra Política de privacidad.',
+        ],
+      },
+      {
+        heading: 'Cambios, ley aplicable y contacto',
+        paragraphs: [
+          'Podemos actualizar estos términos; publicamos la nueva versión en esta página y, si el cambio es relevante, te avisamos por email.',
+          'Estos términos se rigen por las leyes de la República Oriental del Uruguay.',
+          `Por cualquier consulta, contactanos ${contactChannel()}.`,
+        ],
+      },
+    ],
+  }
+}

@@ -6,7 +6,8 @@ import { buttonClass } from '@/components/ui/button-styles'
 import { track } from '@/lib/track'
 import { useUtm } from '@/components/landing/use-utm'
 import { submitContactLead } from '@/lib/actions/leads'
-import { CONTACT_FORM, CONSENT_TEXT } from '@/content/landing/copy'
+import { CONTACT_FORM } from '@/content/landing/copy'
+import { ConsentLabel } from '@/components/landing/consent-label'
 
 const inputClass =
   'w-full rounded-lg border border-[#e0f2fe] bg-white px-3 py-2 text-sm text-[#0c1e3c] outline-none focus:border-[#06b6d4] focus:ring-1 focus:ring-[#06b6d4]'
@@ -97,7 +98,7 @@ export function ContactForm({ interestPlan }: { interestPlan?: string }) {
           onChange={(e) => setConsent(e.target.checked)}
           className="mt-0.5 h-4 w-4 rounded border-[#cbd5e1] text-[#06b6d4] focus:ring-[#06b6d4]"
         />
-        {CONSENT_TEXT}
+        <ConsentLabel />
       </label>
 
       {error && <p className="text-sm text-[#dc2626]">{error}</p>}
