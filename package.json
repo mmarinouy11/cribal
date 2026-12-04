@@ -18,6 +18,7 @@
     "backfill:global-tenders": "ts-node src/lib/scripts/backfill-global-tenders.ts",
     "recompute:niches": "ts-node src/lib/scripts/recompute-niches.ts",
     "delete:company": "ts-node src/lib/scripts/delete-company.ts",
+    "backfill:organizations": "ts-node src/lib/scripts/backfill-organizations.ts",
     "audit:orphans": "ts-node src/lib/scripts/audit-orphans.ts",
     "fix:feeds": "ts-node src/lib/scripts/fix-feeds.ts",
     "reenrich": "ts-node src/lib/scripts/reenrich.ts",
