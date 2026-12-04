@@ -20,6 +20,7 @@ import type { ClassifiedValidationItem } from '@/lib/register/validation'
 import { feedToLabel } from '@/lib/arce/catalog'
 import { track } from '@/lib/track'
 import { getPlan, planPriceLabel, type PlanId } from '@/content/landing/pricing'
+import { REGISTER_COPY } from '@/content/landing/copy'
 
 const VALID_PLANS: PlanId[] = ['socio', 'empresa']
 
@@ -69,7 +70,8 @@ export default function RegisterPage() {
     track('register_start', { plan: chosen ?? 'none' })
   }, [])
 
-  // Step 1
+  // Step 1 (studioName only for plan=socio)
+  const [studioName, setStudioName] = useState('')
   const [companyName, setCompanyName] = useState('')
   const [country, setCountry] = useState(COUNTRIES[0])
   const [description, setDescription] = useState('')
@@ -191,6 +193,7 @@ export default function RegisterPage() {
 
   function validateStep(current: number): string | null {
     if (current === 0) {
+      if (planId === 'socio' && !studioName.trim()) return REGISTER_COPY.studioNameRequired
       if (!companyName.trim()) return 'El nombre de la empresa es obligatorio'
     }
     if (current === 1) {
@@ -249,6 +252,8 @@ export default function RegisterPage() {
     setLoading(true)
 
     const result = await registerCompany({
+      plan: planId === 'socio' || planId === 'empresa' ? planId : null,
+      studioName: planId === 'socio' ? studioName : undefined,
       companyName,
       description: buildDescription(),
       userName,
@@ -306,8 +311,9 @@ export default function RegisterPage() {
           <p className="mt-2 text-sm text-[#64748b]">Creá tu cuenta</p>
           {planId && (
             <p className="mt-1 text-xs font-medium text-[#0e7490]">
-              Plan elegido: {getPlan(planId).name} ·{' '}
-              {planPriceLabel(getPlan(planId), 'monthly')}
+              {planId === 'socio'
+                ? REGISTER_COPY.socioPlanLine
+                : `Plan elegido: ${getPlan(planId).name} · ${planPriceLabel(getPlan(planId), 'monthly')}`}
             </p>
           )}
         </div>
@@ -330,6 +336,22 @@ export default function RegisterPage() {
 
         {step === 0 && (
           <div className="space-y-4">
+            {planId === 'socio' && (
+              <div>
+                <label htmlFor="studio-name" className={labelClass}>
+                  {REGISTER_COPY.studioNameLabel} *
+                </label>
+                <input
+                  id="studio-name"
+                  type="text"
+                  required
+                  value={studioName}
+                  onChange={(e) => setStudioName(e.target.value)}
+                  className={inputClass}
+                />
+                <p className="mt-1 text-xs text-[#6b7280]">{REGISTER_COPY.firstClientHint}</p>
+              </div>
+            )}
             <div>
               <label className={labelClass}>Nombre de la empresa *</label>
               <input

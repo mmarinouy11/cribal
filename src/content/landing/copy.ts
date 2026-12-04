@@ -263,3 +263,14 @@ export const SEO = {
     ogDescription: 'Planes para estudios, consultores y empresas. Anual con 2 meses gratis.',
   },
 } as const
+
+// ---------------------------------------------------------------------------
+// Registration (/register?plan=…).
+// ---------------------------------------------------------------------------
+
+export const REGISTER_COPY = {
+  socioPlanLine: 'Plan elegido: Socio · 30 días gratis, hasta 5 clientes',
+  studioNameLabel: 'Nombre de tu estudio o consultora',
+  studioNameRequired: 'El nombre de tu estudio o consultora es obligatorio',
+  firstClientHint: 'La empresa que cargás a continuación es tu primer cliente.',
+} as const

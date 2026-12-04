@@ -3,7 +3,12 @@
 import assert from 'node:assert/strict'
 import test from 'node:test'
 import type { DbTransaction } from '../../db/prisma'
-import { createCompanyAccount, DUPLICATE_EMAIL } from '../create-company-account'
+import {
+  chooseRegistrationOrganization,
+  createCompanyAccount,
+  DUPLICATE_EMAIL,
+  STUDIO_NAME_REQUIRED,
+} from '../create-company-account'
 
 interface Call {
   model: string
@@ -77,4 +82,43 @@ test('a duplicate email aborts before anything is written', async () => {
   const { tx, calls } = fakeTx('ana@rr.uy')
   await assert.rejects(createCompanyAccount(tx, input), new Error(DUPLICATE_EMAIL))
   assert.equal(calls.length, 0)
+})
+
+// ---------------------------------------------------------------------------
+// Organization kind / name by plan (landing v3)
+// ---------------------------------------------------------------------------
+
+test('plan=socio: SOCIO organization named after the studio (company = first client)', () => {
+  assert.deepEqual(chooseRegistrationOrganization('socio', '  Estudio Pérez  ', 'RR Etiquetas'), {
+    ok: true,
+    organization: { kind: 'SOCIO', name: 'Estudio Pérez' },
+  })
+})
+
+test('plan=socio without a studio name is refused', () => {
+  for (const name of [undefined, '', '   ']) {
+    assert.deepEqual(chooseRegistrationOrganization('socio', name, 'RR Etiquetas'), {
+      ok: false,
+      error: STUDIO_NAME_REQUIRED,
+    })
+  }
+})
+
+test('plan=empresa or no plan: EMPRESA organization named after the company', () => {
+  for (const plan of ['empresa', null] as const) {
+    assert.deepEqual(chooseRegistrationOrganization(plan, 'ignored', ' RR Etiquetas '), {
+      ok: true,
+      organization: { kind: 'EMPRESA', name: 'RR Etiquetas' },
+    })
+  }
+})
+
+test('createCompanyAccount creates the chosen SOCIO organization, company as its first client', async () => {
+  const { tx, calls } = fakeTx()
+  await createCompanyAccount(tx, { ...input, organization: { kind: 'SOCIO', name: 'Estudio Pérez' } })
+  const [org, company, , membership] = calls
+  assert.deepEqual(org.data, { name: 'Estudio Pérez', kind: 'SOCIO' })
+  assert.equal(company.data.companyName, 'RR Etiquetas')
+  assert.equal(company.data.organizationId, 'organization-id')
+  assert.equal(membership.data.role, 'OWNER')
 })

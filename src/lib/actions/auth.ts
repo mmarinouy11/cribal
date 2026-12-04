@@ -6,13 +6,21 @@ import { prisma } from '@/lib/db/prisma'
 import { sendWelcomeEmail } from '@/lib/email/welcome'
 import { saveOnboardingOpportunities } from '@/lib/actions/onboarding-opportunities'
 import type { ClassifiedValidationItem } from '@/lib/register/validation'
-import { createCompanyAccount, DUPLICATE_EMAIL } from '@/lib/orgs/create-company-account'
+import {
+  chooseRegistrationOrganization,
+  createCompanyAccount,
+  DUPLICATE_EMAIL,
+  type RegistrationPlan,
+} from '@/lib/orgs/create-company-account'
 import { RATE_LIMIT_MESSAGE, recordRegistration, registrationLimited } from '@/lib/public-limits'
 
 // Fallback feed used only when the form supplies no RSS feeds at all.
 const FALLBACK_RSS_FEED = 'https://www.comprasestatales.gub.uy/consultas/rss/tipo-pub/ALL/familia/3'
 
 export interface RegisterCompanyInput {
+  // Chosen plan (?plan=…). 'socio' creates a SOCIO organization named studioName.
+  plan?: RegistrationPlan
+  studioName?: string
   // Step 1
   companyName: string
   description: string
@@ -57,6 +65,9 @@ export async function registerCompany(
   const notificationEmail = (data.notificationEmail || email).trim().toLowerCase()
 
   if (!companyName) return { success: false, error: 'El nombre de la empresa es obligatorio' }
+  const plan: RegistrationPlan = data.plan === 'socio' || data.plan === 'empresa' ? data.plan : null
+  const orgChoice = chooseRegistrationOrganization(plan, data.studioName, companyName)
+  if (!orgChoice.ok) return { success: false, error: orgChoice.error }
   if (!userName) return { success: false, error: 'Tu nombre es obligatorio' }
   if (!email) return { success: false, error: 'El email es obligatorio' }
   if (!data.password || data.password.length < 8) {
@@ -97,6 +108,7 @@ export async function registerCompany(
         email,
         userName,
         passwordHash,
+        organization: orgChoice.organization,
         company: {
           companyName,
           description: data.description.trim() || null,
