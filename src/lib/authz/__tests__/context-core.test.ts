@@ -12,7 +12,7 @@ import {
   type ContextUserRow,
 } from '../context-core'
 import { UnauthorizedError } from '../errors'
-import { pathAfterSwitch } from '../../company/switch-path'
+import { pathAfterAdminView, pathAfterSwitch } from '../../company/switch-path'
 
 const owner: ContextUserRow = {
   id: 'u1',
@@ -126,6 +126,12 @@ test('switching company: detail pages go back to their list, other pages stay', 
   assert.equal(pathAfterSwitch('/ejecuciones/r1'), '/ejecuciones')
   assert.equal(pathAfterSwitch('/oportunidades'), null)
   assert.equal(pathAfterSwitch('/tablero'), null)
+})
+
+test('entering the admin view from /admin lands on /tablero (/admin ends the view)', () => {
+  assert.equal(pathAfterAdminView('/admin'), '/tablero')
+  assert.equal(pathAfterAdminView('/oportunidades/abc'), '/oportunidades')
+  assert.equal(pathAfterAdminView('/nichos'), null)
 })
 
 // ---------------------------------------------------------------------------

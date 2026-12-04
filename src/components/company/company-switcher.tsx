@@ -5,7 +5,7 @@ import { usePathname, useRouter } from 'next/navigation'
 import { enterAdminView, selectCompany } from '@/lib/actions/company-selection'
 import { cn } from '@/lib/cn'
 import type { ActionResult } from '@/lib/authz/action-result'
-import { pathAfterSwitch } from '@/lib/company/switch-path'
+import { pathAfterAdminView, pathAfterSwitch } from '@/lib/company/switch-path'
 
 export interface CompanyChoice {
   id: string
@@ -67,7 +67,7 @@ export function CompanySwitcher({ companies, activeId, activeName, allCompanies,
     )
   }
 
-  function switchTo(action: () => Promise<ActionResult>) {
+  function switchTo(action: () => Promise<ActionResult>, landing: (path: string) => string | null) {
     setOpen(false)
     setQuery('')
     setError(null)
@@ -78,7 +78,7 @@ export function CompanySwitcher({ companies, activeId, activeName, allCompanies,
           setError(result.message)
           return
         }
-        const target = pathAfterSwitch(pathname)
+        const target = landing(pathname)
         if (target) router.push(target)
         router.refresh()
       } catch {
@@ -92,7 +92,7 @@ export function CompanySwitcher({ companies, activeId, activeName, allCompanies,
       setOpen(false)
       return
     }
-    switchTo(() => selectCompany(id))
+    switchTo(() => selectCompany(id), pathAfterSwitch)
   }
 
   function chooseAdminView(id: string) {
@@ -100,7 +100,7 @@ export function CompanySwitcher({ companies, activeId, activeName, allCompanies,
       setOpen(false)
       return
     }
-    switchTo(() => enterAdminView(id))
+    switchTo(() => enterAdminView(id), pathAfterAdminView)
   }
 
   const itemClass = (selected: boolean) =>

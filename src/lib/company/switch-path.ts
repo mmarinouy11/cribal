@@ -8,3 +8,12 @@ export function pathAfterSwitch(pathname: string): string | null {
   const match = DETAIL_PAGE.exec(pathname)
   return match ? `/${match[1]}` : null
 }
+
+/**
+ * Where to land after entering the admin "ver como" view: like a company
+ * switch, except that /admin itself ends the view, so it goes to /tablero.
+ */
+export function pathAfterAdminView(pathname: string): string | null {
+  if (pathname === '/admin' || pathname.startsWith('/admin/')) return '/tablero'
+  return pathAfterSwitch(pathname)
+}
