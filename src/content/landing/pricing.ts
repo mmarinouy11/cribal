@@ -20,7 +20,10 @@ export interface Plan {
   annualUsd: number
   /** Launch annual USD override (e.g. Empresa 249), if any. */
   launchAnnualUsd?: number
+  /** Included companies / clients (the per-extra price is added by period). */
   empresas: string
+  /** Monthly USD per client beyond the included ones (annual = 10 ×). */
+  extraClientMonthlyUsd?: number
   usuarios: string
   trialDays?: number
   /** What the free trial includes, shown on the card (e.g. client limit). */
@@ -63,7 +66,8 @@ export const PLANS: Plan[] = [
     priceKind: 'fixed',
     monthlyUsd: 99,
     annualUsd: annualFromMonthly(99), // 990
-    empresas: '5 clientes incluidos · USD 15/mes por cliente extra',
+    empresas: '5 clientes incluidos',
+    extraClientMonthlyUsd: 15,
     usuarios: '5 usuarios',
     trialDays: 30,
     trialNote: 'Hasta 5 clientes durante la prueba',
@@ -132,18 +136,55 @@ export const LAUNCH_MONTHLY_EQUIVALENT = monthlyEquivalent(249) // 20.75
 
 export const PRICING_COPY = {
   headline: `Desde USD ${formatUsd(LAUNCH_MONTHLY_EQUIVALENT, { decimals: 2 })}/mes en el anual de lanzamiento.`,
-  foundersBadge: 'Socios fundadores: precio de lanzamiento',
+  foundersBadge: 'Precio de lanzamiento',
   toggleMonthly: 'Mensual',
   toggleAnnual: 'Anual (2 meses gratis)',
   footnote: `Precios en dólares. No incluyen IVA (${IVA_PERCENT}%).`,
 } as const
 
-/** Short, display-ready price line for a plan + billing period. */
-export function planPriceLabel(plan: Plan, period: 'monthly' | 'annual'): string {
-  const prefix = plan.priceKind === 'from' ? 'desde ' : ''
-  if (period === 'monthly') {
-    return `${prefix}USD ${formatUsd(plan.monthlyUsd)}/mes`
+export type BillingPeriod = 'monthly' | 'annual'
+
+/** USD with decimals only when needed: 99 → "99", 82.5 → "82,50". */
+function usd(amount: number): string {
+  return `USD ${formatUsd(amount, { decimals: Number.isInteger(amount) ? 0 : 2 })}`
+}
+
+export interface PriceDisplay {
+  /** The big number: always per month. */
+  main: string
+  /** Secondary line (annual total, launch terms…), when there is one. */
+  sub: string | null
+}
+
+/**
+ * The price as shown on a card: the main line is always per month; in the
+ * annual period the yearly amount goes on the secondary line. "Desde" plans
+ * (Socio Red) show the monthly floor and "anual a convenir" in both periods.
+ */
+export function planPriceDisplay(plan: Plan, period: BillingPeriod): PriceDisplay {
+  if (plan.priceKind === 'from') {
+    return { main: `desde ${usd(plan.monthlyUsd)}/mes`, sub: 'anual a convenir' }
   }
-  const annual = plan.launchAnnualUsd ?? plan.annualUsd
-  return `${prefix}USD ${formatUsd(annual)}/año`
+  if (period === 'monthly') return { main: `${usd(plan.monthlyUsd)}/mes`, sub: null }
+  if (plan.launchAnnualUsd !== undefined) {
+    return {
+      main: `${usd(monthlyEquivalent(plan.launchAnnualUsd))}/mes`,
+      sub: `${usd(plan.launchAnnualUsd)} el primer año si contratás al terminar la prueba · renueva a ${usd(plan.annualUsd)}`,
+    }
+  }
+  return {
+    main: `${usd(monthlyEquivalent(plan.annualUsd))}/mes`,
+    sub: `${usd(plan.annualUsd)} facturados por año`,
+  }
+}
+
+/** The companies line, with the per-extra-client price for the period. */
+export function planCompaniesLine(plan: Plan, period: BillingPeriod): string {
+  if (plan.extraClientMonthlyUsd === undefined) return plan.empresas
+  const extra = plan.extraClientMonthlyUsd
+  const extraLine =
+    period === 'monthly'
+      ? `${usd(extra)}/mes por cliente extra`
+      : `${usd(monthlyEquivalent(annualFromMonthly(extra)))}/mes por cliente extra (${usd(annualFromMonthly(extra))}/año)`
+  return `${plan.empresas} · ${extraLine}`
 }

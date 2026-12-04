@@ -8,7 +8,8 @@ import {
   formatUsd,
   annualFromMonthly,
   monthlyEquivalent,
-  planPriceLabel,
+  planPriceDisplay,
+  planCompaniesLine,
   LAUNCH_MONTHLY_EQUIVALENT,
   PRICING_COPY,
 } from '../pricing'
@@ -39,12 +40,44 @@ test('headline advertises the launch per-month equivalent', () => {
   assert.equal(PRICING_COPY.headline, 'Desde USD 20,75/mes en el anual de lanzamiento.')
 })
 
-test('price labels: fixed and "desde"', () => {
-  assert.equal(planPriceLabel(getPlan('socio'), 'monthly'), 'USD 99/mes')
-  assert.equal(planPriceLabel(getPlan('socio'), 'annual'), 'USD 990/año')
-  assert.equal(planPriceLabel(getPlan('socio-red'), 'monthly'), 'desde USD 349/mes')
-  // Empresa annual shows the launch price, not the base 290.
-  assert.equal(planPriceLabel(getPlan('empresa'), 'annual'), 'USD 249/año')
+test('the big price is always per month; the annual total goes on the secondary line', () => {
+  assert.deepEqual(planPriceDisplay(getPlan('socio'), 'monthly'), { main: 'USD 99/mes', sub: null })
+  assert.deepEqual(planPriceDisplay(getPlan('socio'), 'annual'), {
+    main: 'USD 82,50/mes',
+    sub: 'USD 990 facturados por año',
+  })
+  assert.deepEqual(planPriceDisplay(getPlan('empresa'), 'monthly'), { main: 'USD 29/mes', sub: null })
+  assert.deepEqual(planPriceDisplay(getPlan('empresa'), 'annual'), {
+    main: 'USD 20,75/mes',
+    sub: 'USD 249 el primer año si contratás al terminar la prueba · renueva a USD 290',
+  })
+  for (const plan of PLANS) {
+    for (const period of ['monthly', 'annual'] as const) {
+      assert.ok(planPriceDisplay(plan, period).main.endsWith('/mes'), `${plan.id} ${period}`)
+    }
+  }
+})
+
+test('Socio Red: "desde USD 349/mes" + "anual a convenir" in both periods', () => {
+  for (const period of ['monthly', 'annual'] as const) {
+    assert.deepEqual(planPriceDisplay(getPlan('socio-red'), period), {
+      main: 'desde USD 349/mes',
+      sub: 'anual a convenir',
+    })
+  }
+})
+
+test('extra clients: USD 15/mes monthly; USD 12,50/mes (USD 150/año) annual', () => {
+  assert.equal(planCompaniesLine(getPlan('socio'), 'monthly'), '5 clientes incluidos · USD 15/mes por cliente extra')
+  assert.equal(
+    planCompaniesLine(getPlan('socio'), 'annual'),
+    '5 clientes incluidos · USD 12,50/mes por cliente extra (USD 150/año)'
+  )
+  assert.equal(planCompaniesLine(getPlan('empresa'), 'annual'), '1 empresa')
+})
+
+test('founders badge reads "Precio de lanzamiento"', () => {
+  assert.equal(PRICING_COPY.foundersBadge, 'Precio de lanzamiento')
 })
 
 test('every plan has a CTA pointing at the right destination', () => {

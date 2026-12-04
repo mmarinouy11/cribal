@@ -19,7 +19,7 @@ import { ValidationStep } from '@/components/register/validation-step'
 import type { ClassifiedValidationItem } from '@/lib/register/validation'
 import { feedToLabel } from '@/lib/arce/catalog'
 import { track } from '@/lib/track'
-import { getPlan, planPriceLabel, type PlanId } from '@/content/landing/pricing'
+import { getPlan, planPriceDisplay, type PlanId } from '@/content/landing/pricing'
 import { REGISTER_COPY } from '@/content/landing/copy'
 
 const VALID_PLANS: PlanId[] = ['socio', 'empresa']
@@ -313,7 +313,7 @@ export default function RegisterPage() {
             <p className="mt-1 text-xs font-medium text-[#0e7490]">
               {planId === 'socio'
                 ? REGISTER_COPY.socioPlanLine
-                : `Plan elegido: ${getPlan(planId).name} · ${planPriceLabel(getPlan(planId), 'monthly')}`}
+                : `Plan elegido: ${getPlan(planId).name} · ${planPriceDisplay(getPlan(planId), 'monthly').main}`}
             </p>
           )}
         </div>
