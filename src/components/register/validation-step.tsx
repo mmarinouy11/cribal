@@ -71,7 +71,8 @@ export function ValidationStep({
   const [showSelector, setShowSelector] = useState(false)
   const [suggestions, setSuggestions] = useState<AdjustmentSuggestions | null>(null)
   const [analyzing, setAnalyzing] = useState(false)
-  const [suggestError, setSuggestError] = useState(false)
+  // Error message for "Analizar mis marcaciones" (null = no error).
+  const [suggestError, setSuggestError] = useState<string | null>(null)
   const [applied, setApplied] = useState(false)
   // uiKey → checked. "add" default checked, "exc" default unchecked.
   const [checked, setChecked] = useState<Record<string, boolean>>({})
@@ -144,7 +145,7 @@ export function ValidationStep({
         setAiReasons(nextReasons)
         setAiStatus(nextStatus)
         setSuggestions(null)
-        setSuggestError(false)
+        setSuggestError(null)
         setChecked({})
       } catch {
         if (requestRef.current === id) {
@@ -218,7 +219,7 @@ export function ValidationStep({
   // One AI call, then code-validated suggestions (never a sample reclassification).
   async function analyzeMarks() {
     setAnalyzing(true)
-    setSuggestError(false)
+    setSuggestError(null)
     setApplied(false)
     setSuggestions(null)
     try {
@@ -230,7 +231,9 @@ export function ValidationStep({
         marked
       )
       if (result.status === 'error') {
-        setSuggestError(true)
+        setSuggestError(
+          result.message ?? 'No pudimos analizar tus marcaciones en este momento. Probá de nuevo más tarde.'
+        )
         return
       }
       if (result.status === 'empty') {
@@ -635,7 +638,7 @@ export function ValidationStep({
 
           {suggestError && (
             <p className="rounded-lg border border-[#fecaca] bg-[#fef2f2] px-3 py-2 text-xs text-[#b91c1c]">
-              No pudimos analizar tus marcaciones en este momento. Probá de nuevo más tarde.
+              {suggestError}
             </p>
           )}
 

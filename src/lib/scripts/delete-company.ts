@@ -24,7 +24,7 @@ async function main(): Promise<void> {
 
   const company = await prisma.companyConfig.findUnique({
     where: { id: companyId },
-    select: { id: true, companyName: true },
+    select: { id: true, companyName: true, organizationId: true },
   })
   if (!company) {
     console.error(`[CRIBAL][ADMIN] Empresa ${companyId} no encontrada`)
@@ -57,6 +57,19 @@ async function main(): Promise<void> {
       const users = await tx.user.deleteMany({ where: { companyId } })
       await tx.companyConfig.delete({ where: { id: companyId } })
 
+      // Drop the company's organization when this was its last company, so no
+      // empty organization is left behind (its memberships cascade).
+      let organizations = 0
+      if (company.organizationId) {
+        const remaining = await tx.companyConfig.count({
+          where: { organizationId: company.organizationId },
+        })
+        if (remaining === 0) {
+          await tx.organization.delete({ where: { id: company.organizationId } })
+          organizations = 1
+        }
+      }
+
       return {
         proposals: proposals.count,
         marketAnalyses: marketAnalyses.count,
@@ -67,6 +80,7 @@ async function main(): Promise<void> {
         niches: niches.count,
         profiles: profiles.count,
         users: users.count,
+        organizations,
       }
     },
     { timeout: 60000 }
@@ -84,6 +98,7 @@ async function main(): Promise<void> {
   console.log(`  company_profiles: ${summary.profiles}`)
   console.log(`  users:            ${summary.users}`)
   console.log('  company_configs:  1')
+  console.log(`  organizations:    ${summary.organizations}`)
 }
 
 main()

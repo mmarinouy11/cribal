@@ -143,7 +143,8 @@ export default function RegisterPage() {
         result.status === 'ok'
           ? 'Información encontrada — podés editarla antes de continuar'
           : result.status === 'error'
-            ? 'No pudimos consultar la información en este momento. Completá los campos manualmente.'
+            ? (result.message ??
+              'No pudimos consultar la información en este momento. Completá los campos manualmente.')
             : 'No encontramos información pública. Completá los campos manualmente.'
       )
     } catch {
@@ -175,6 +176,11 @@ export default function RegisterPage() {
         description: buildDescription(),
         capabilities,
       })
+      if (result.error) {
+        setConfig(null)
+        setConfigError(result.error)
+        return
+      }
       setConfig(result)
     } catch {
       setConfigError('No se pudo generar la configuración. Intentá de nuevo.')

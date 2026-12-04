@@ -22,6 +22,7 @@ import { sendAdminFeedsDownAlert, sendAdminAiBillingAlert } from './email/admin-
 import { enrichOpportunity, fetchTenderClosing } from './scraper/enricher'
 import { delay } from './scraper/fetch-arce'
 import { isDueToRun, daysUntilNextRun, effectiveLookbackDays } from './cadence'
+import { hasAccessHolders } from './pipeline/access-holders'
 import { isClosingInPast } from './dates'
 import { AiServiceError, aiErrorReason } from './ai/errors'
 
@@ -874,7 +875,10 @@ export async function runPipelineAllCompanies(
   const trigger: RunTrigger = triggeredBy === 'cron' ? 'SCHEDULED' : 'MANUAL'
   const companies = await prisma.companyConfig.findMany({
     where: { isActive: true },
-    include: { _count: { select: { users: true } } },
+    include: {
+      _count: { select: { users: true, accesses: true } },
+      organization: { select: { _count: { select: { memberships: true } } } },
+    },
   })
 
   console.log(`${prefix} Iniciando pipeline para ${companies.length} empresas activas...`)
@@ -886,7 +890,14 @@ export async function runPipelineAllCompanies(
   // Decide which companies run this pass, so the shared ingestion only warms the
   // feeds they actually need.
   const dueCompanies = companies.filter((company) => {
-    if (company._count.users === 0) {
+    // Skip only when nobody can see the results by any path: no direct user
+    // (User.companyId), no membership in its organization, no VIEWER access.
+    const reachable = hasAccessHolders({
+      directUsers: company._count.users,
+      orgMemberships: company.organization?._count.memberships ?? 0,
+      companyAccesses: company._count.accesses,
+    })
+    if (!reachable) {
       console.log(`[CRIBAL] Omitiendo ${company.companyName} — sin usuarios asociados`)
       skipped++
       return false

@@ -25,4 +25,4 @@ export interface MarkedTenderInput {
 export type SuggestResult =
   | { status: 'ok'; suggestions: AdjustmentSuggestions }
   | { status: 'empty' } // nothing survived validation
-  | { status: 'error' } // the AI call failed
+  | { status: 'error'; message?: string } // the AI call failed or was rate limited

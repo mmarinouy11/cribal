@@ -60,6 +60,20 @@ async function seed(): Promise<void> {
     console.log(`[CRIBAL][SEED] Empresa creada: ${tenarai.companyName}`)
   }
 
+  // Every company belongs to an organization (M1): give the seed company its own
+  // EMPRESA organization if it does not have one yet. Idempotent.
+  const current = await prisma.companyConfig.findUnique({
+    where: { id: companyId },
+    select: { organizationId: true },
+  })
+  if (!current?.organizationId) {
+    const org = await prisma.organization.create({
+      data: { name: tenarai.companyName, kind: 'EMPRESA' },
+    })
+    await prisma.companyConfig.update({ where: { id: companyId }, data: { organizationId: org.id } })
+    console.log(`[CRIBAL][SEED] Organización creada: ${tenarai.companyName}`)
+  }
+
   const profile = {
     longDescription:
       'Tenarai LATAM es una empresa de tecnología y servicios digitales con presencia en Uruguay y operaciones nearshore para el mercado norteamericano. Especializada en desarrollo de software, servicios de soporte técnico gestionado, transformación digital y soluciones de datos e inteligencia artificial.',

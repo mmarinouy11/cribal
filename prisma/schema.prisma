@@ -46,14 +46,120 @@ model CompanyConfig {
   createdAt             DateTime           @default(now())
   updatedAt             DateTime           @updatedAt
 
-  runs          Run[]
-  opportunities Opportunity[]
-  users         User[]
-  profile       CompanyProfile?
-  failedTenders FailedTender[]
-  niches        Niche[]
+  // Owning organization. Nullable during the expand phase (backfilled by
+  // scripts/backfill-organizations.ts); becomes required in M3.
+  organizationId String?
+  organization   Organization? @relation(fields: [organizationId], references: [id], onDelete: Restrict)
 
+  runs            Run[]
+  opportunities   Opportunity[]
+  users           User[]
+  profile         CompanyProfile?
+  failedTenders   FailedTender[]
+  niches          Niche[]
+  assignedMembers MemberCompany[]
+  accesses        CompanyAccess[]
+
+  // Target of MemberCompany's composite FK (companyId, organizationId): it lets
+  // the database guarantee an assigned company belongs to the member's own
+  // organization. Redundant with the PK for uniqueness, required for the FK.
+  @@unique([id, organizationId])
+  @@index([organizationId])
   @@map("company_configs")
+}
+
+// ---------------------------------------------------------------------------
+// Multi-company tenancy (M1, expand phase). Organization sits above
+// CompanyConfig; CompanyConfig stays the unit of classification and
+// opportunities. Platform staff are still identified by User.role = ADMIN;
+// organization roles live only on Membership and never grant platform bypasses.
+// ---------------------------------------------------------------------------
+
+enum OrgKind {
+  SOCIO // partner (studio/consultant) managing several client companies
+  EMPRESA // a single company managing itself
+  RED // network / chamber grouping companies
+}
+
+enum OrgRole {
+  OWNER
+  ADMIN
+  MEMBER
+}
+
+// For MEMBER: ALL companies of the organization, or only the ASSIGNED ones
+// (MemberCompany rows). OWNER and ADMIN always see every company of the org.
+enum MemberScope {
+  ALL
+  ASSIGNED
+}
+
+// Per-company access for end clients outside the organization (read-only).
+enum CompanyRole {
+  VIEWER
+}
+
+model Organization {
+  id        String   @id @default(uuid())
+  name      String
+  kind      OrgKind
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  companies   CompanyConfig[]
+  memberships Membership[]
+
+  @@map("organizations")
+}
+
+model Membership {
+  userId         String
+  user           User         @relation(fields: [userId], references: [id], onDelete: Cascade)
+  organizationId String
+  organization   Organization @relation(fields: [organizationId], references: [id], onDelete: Cascade)
+  role           OrgRole
+  scope          MemberScope  @default(ALL)
+  createdAt      DateTime     @default(now())
+
+  assignedCompanies MemberCompany[]
+
+  @@id([userId, organizationId])
+  @@index([organizationId])
+  @@map("memberships")
+}
+
+// A company assigned to a MEMBER with scope = ASSIGNED. Both foreign keys share
+// organizationId, so the database rejects assigning a company of another
+// organization: (userId, organizationId) must be a membership and
+// (companyId, organizationId) must match the company's own organization.
+// Moving a company to another organization is blocked while it has assignments
+// (onUpdate: Restrict) — remove them first.
+model MemberCompany {
+  userId         String
+  organizationId String
+  companyId      String
+  createdAt      DateTime @default(now())
+
+  membership Membership    @relation(fields: [userId, organizationId], references: [userId, organizationId], onDelete: Cascade)
+  company    CompanyConfig @relation(fields: [companyId, organizationId], references: [id, organizationId], onDelete: Cascade, onUpdate: Restrict)
+
+  @@id([userId, organizationId, companyId])
+  @@index([companyId])
+  @@map("member_companies")
+}
+
+// Read-only access to a single company for an end client (VIEWER).
+model CompanyAccess {
+  userId    String
+  user      User          @relation(fields: [userId], references: [id], onDelete: Cascade)
+  companyId String
+  company   CompanyConfig @relation(fields: [companyId], references: [id], onDelete: Cascade)
+  role      CompanyRole
+  createdAt DateTime      @default(now())
+
+  @@id([userId, companyId])
+  @@index([companyId])
+  @@map("company_accesses")
 }
 
 enum RegistrationStatus {
@@ -101,6 +207,8 @@ model User {
   updatedAt    DateTime      @updatedAt
 
   passwordResetTokens PasswordResetToken[]
+  memberships         Membership[]
+  companyAccesses     CompanyAccess[]
 
   @@map("users")
 }

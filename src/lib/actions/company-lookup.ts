@@ -2,6 +2,7 @@
 
 import Anthropic from '@anthropic-ai/sdk'
 import { logAiError } from '@/lib/ai/errors'
+import { publicAiCallLimited, RATE_LIMIT_MESSAGE } from '@/lib/public-limits'
 
 export interface CompanyLookupResult {
   description: string
@@ -9,6 +10,8 @@ export interface CompanyLookupResult {
   found: boolean
   // 'ok' = info found, 'not_found' = no public info, 'error' = AI call failed.
   status: 'ok' | 'not_found' | 'error'
+  // Spanish message to show instead of the default one (e.g. rate limited).
+  message?: string
 }
 
 const NOT_FOUND_RESULT: CompanyLookupResult = {
@@ -50,6 +53,7 @@ export async function lookupCompany(
   companyName: string,
   country: string
 ): Promise<CompanyLookupResult> {
+  if (publicAiCallLimited('lookupCompany')) return { ...ERROR_RESULT, message: RATE_LIMIT_MESSAGE }
   try {
     const client = new Anthropic()
 

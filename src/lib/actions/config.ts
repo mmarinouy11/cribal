@@ -7,6 +7,7 @@ import Anthropic from '@anthropic-ai/sdk'
 import { auth } from '@/lib/auth'
 import { prisma } from '@/lib/db/prisma'
 import { normalizeFeedToFamily } from '@/lib/arce/catalog'
+import { publicAiCallLimited, RATE_LIMIT_MESSAGE } from '@/lib/public-limits'
 
 /**
  * Force feeds to family-level and drop anything that is not a family feed. ARCE
@@ -177,6 +178,8 @@ export interface GeneratedCompanyConfig {
   rssFeeds: string[]
   minimumScore: number
   reasoning: string
+  /** Set (with safe defaults) when the call was refused, e.g. rate limited. */
+  error?: string
 }
 
 const SAFE_CONFIG_DEFAULTS: GeneratedCompanyConfig = {
@@ -243,6 +246,13 @@ export async function generateCompanyConfig(input: {
   description: string
   capabilities: string[]
 }): Promise<GeneratedCompanyConfig> {
+  // Public (registration) callers are rate limited per IP; signed-in users
+  // regenerating from Configuración are not.
+  const session = await auth()
+  if (!session && publicAiCallLimited('generateCompanyConfig')) {
+    return { ...SAFE_CONFIG_DEFAULTS, error: RATE_LIMIT_MESSAGE }
+  }
+
   const userMessage = `Empresa: ${input.companyName}
 Descripción: ${input.description}
 Capacidades y servicios: ${input.capabilities.join(', ')}
