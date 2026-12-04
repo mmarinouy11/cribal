@@ -7,6 +7,7 @@ import { sendWelcomeEmail } from '@/lib/email/welcome'
 import { saveOnboardingOpportunities } from '@/lib/actions/onboarding-opportunities'
 import type { ClassifiedValidationItem } from '@/lib/register/validation'
 import { createCompanyAccount, DUPLICATE_EMAIL } from '@/lib/orgs/create-company-account'
+import { RATE_LIMIT_MESSAGE, recordRegistration, registrationLimited } from '@/lib/public-limits'
 
 // Fallback feed used only when the form supplies no RSS feeds at all.
 const FALLBACK_RSS_FEED = 'https://www.comprasestatales.gub.uy/consultas/rss/tipo-pub/ALL/familia/3'
@@ -46,6 +47,9 @@ export interface RegisterCompanyResult {
 export async function registerCompany(
   data: RegisterCompanyInput
 ): Promise<RegisterCompanyResult> {
+  // At most a few completed registrations per IP per day.
+  if (registrationLimited()) return { success: false, error: RATE_LIMIT_MESSAGE }
+
   // 1. Validate required fields.
   const companyName = data.companyName.trim()
   const userName = data.userName.trim()
@@ -126,6 +130,9 @@ export async function registerCompany(
     console.error(`[CRIBAL][REGISTER] Error creando cuenta para ${email}: ${message}`)
     return { success: false, error: 'No se pudo crear la cuenta. Intentá nuevamente.' }
   }
+
+  // Count only registrations that actually committed.
+  recordRegistration()
 
   // 6. Persist the user's onboarding marks (relevant and not-relevant) as
   // source="onboarding" calibration data for the daily pipeline classifier.

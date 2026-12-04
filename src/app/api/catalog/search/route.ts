@@ -69,6 +69,7 @@ interface CatalogSearchItem {
 export async function GET(request: Request): Promise<NextResponse> {
   const ip = clientIp(request)
   if (rateLimited(ip)) {
+    console.warn(`[CRIBAL][RATE] límite de búsqueda de catálogo alcanzado ip=${ip}`)
     return NextResponse.json(
       { error: 'Demasiadas búsquedas. Esperá un momento e intentá de nuevo.' },
       { status: 429 }

@@ -14,6 +14,7 @@ import { batchClassify, type IdentifiedResult } from '@/lib/ai/batch-classify'
 import { getTenderObjectText } from '@/lib/tenders/object-text'
 import { fetchFeedWithRetries, type RssItem } from '@/lib/pipeline/fetcher'
 import { getCachedFeedItems } from '@/lib/pipeline/global-ingestion'
+import { publicAiCallLimited, RATE_LIMIT_MESSAGE } from '@/lib/public-limits'
 import type {
   ValidationItem,
   ClassifiedValidationItem,
@@ -323,6 +324,10 @@ export async function reclassifyValidationItems(
   extra: { keywords: string[]; exclusions?: string[]; userExamples?: UserExample[] }
 ): Promise<{ classifications: AiClassification[]; unclassifiedIds: string[] }> {
   if (items.length === 0) return { classifications: [], unclassifiedIds: [] }
+  // Rate limited: leave the items unclassified (the UI keeps its retry button).
+  if (publicAiCallLimited('reclassifyValidationItems')) {
+    return { classifications: [], unclassifiedIds: items.map((i) => i.id) }
+  }
   try {
     const { byId, unclassifiedIds } = await classifyItems(items, companyProfile, {
       keywords: extra.keywords,
@@ -362,6 +367,19 @@ export async function fetchAndClassifyValidationSample(
       source: 'arce',
       fromCache: false,
       message: 'No hay categorías configuradas para buscar licitaciones.',
+    }
+  }
+
+  // Rate limited: reuse the read-error state, which the wizard already renders
+  // with the message and a "Reintentar" button (no new UI).
+  if (publicAiCallLimited('fetchAndClassifyValidationSample')) {
+    return {
+      status: 'arce_error',
+      items: [],
+      usedFallback: false,
+      source: 'arce',
+      fromCache: false,
+      message: RATE_LIMIT_MESSAGE,
     }
   }
 

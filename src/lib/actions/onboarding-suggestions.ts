@@ -7,6 +7,7 @@
 
 import Anthropic from '@anthropic-ai/sdk'
 import { logAiError } from '@/lib/ai/errors'
+import { publicAiCallLimited, RATE_LIMIT_MESSAGE } from '@/lib/public-limits'
 import { getTenderObjectText, buyerTokensFromTitles } from '@/lib/tenders/object-text'
 import {
   validateAddPhrases,
@@ -90,6 +91,9 @@ export async function suggestAdjustmentsFromMarks(
   const relevant = withObject.filter((m) => m.relevant).slice(0, MAX_PER_SIDE)
   const notRelevant = withObject.filter((m) => !m.relevant).slice(0, MAX_PER_SIDE)
   if (relevant.length === 0 && notRelevant.length === 0) return { status: 'empty' }
+  if (publicAiCallLimited('suggestAdjustmentsFromMarks')) {
+    return { status: 'error', message: RATE_LIMIT_MESSAGE }
+  }
 
   const buyerTokens = buyerTokensFromTitles(marked.map((m) => m.title))
 
