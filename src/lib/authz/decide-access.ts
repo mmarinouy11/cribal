@@ -9,7 +9,7 @@ import type { CompanyRole, MemberScope, OrgRole, UserRole } from '@prisma/client
 //  - Org MEMBER, scope ALL: MANAGE every company of their organization.
 //  - Org MEMBER, scope ASSIGNED: MANAGE only the companies assigned to them.
 //  - CompanyAccess VIEWER: READ that single company.
-//  - Anything else, including a company without an organization: NONE.
+//  - Anything else: NONE.
 //
 // Platform staff (User.role = ADMIN) get NOTHING extra here on purpose: the
 // platform bypasses stay explicit and separate (e.g. the /admin panel), so an
@@ -39,7 +39,8 @@ export interface AccessPrincipal {
 
 export interface CompanyRef {
   id: string
-  organizationId: string | null
+  /** Required since M3 (migration 32_require_company_org). */
+  organizationId: string
 }
 
 const RANK: Record<CompanyAccessLevel, number> = { NONE: 0, READ: 1, MANAGE: 2 }
@@ -75,7 +76,6 @@ export function companyCapabilities(
   company: CompanyRef
 ): ReadonlySet<Capability> {
   const caps = new Set<Capability>()
-  if (company.organizationId === null) return caps
 
   for (const m of principal.memberships) {
     if (membershipGrants(m, company) !== 'MANAGE') continue
@@ -101,9 +101,6 @@ export function decideCompanyAccess(
   principal: AccessPrincipal,
   company: CompanyRef
 ): CompanyAccessLevel {
-  // Every reachable company belongs to an organization (required from M3).
-  if (company.organizationId === null) return 'NONE'
-
   let level: CompanyAccessLevel = 'NONE'
   for (const m of principal.memberships) level = strongest(level, membershipGrants(m, company))
   if (level === 'MANAGE') return level

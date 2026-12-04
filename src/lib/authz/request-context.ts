@@ -1,17 +1,24 @@
 import { AsyncLocalStorage } from 'node:async_hooks'
 import * as React from 'react'
+import { cookies } from 'next/headers'
 import { redirect } from 'next/navigation'
 import { auth } from '@/lib/auth'
 import { prisma } from '@/lib/db/prisma'
 import type { Capability, CompanyRef } from './decide-access'
 import { ForbiddenError, UnauthorizedError } from './errors'
-import { authorizeCompany, type CompanyScope } from './guards'
+import { authorizeCompany, platformAdminViewCompany, type CompanyScope } from './guards'
 import {
+  accessibleCompanies,
   buildRequestContext,
-  resolveActiveCompanyId,
+  NO_SELECTION,
+  resolveActiveCompany,
+  type ActiveCompany,
+  type CompanyOption,
+  type CompanySelection,
   type RequestContext,
   type SessionIdentity,
 } from './context-core'
+import { ACTIVE_COMPANY_COOKIE, ADMIN_VIEW_COOKIE } from './selection-cookies'
 
 // SERVER-ONLY. The request context: who is calling, loaded from the database on
 // every request. Only the session's user id is trusted from the JWT; role,
@@ -38,6 +45,19 @@ export function withRequestContext<T>(ctx: RequestContext, fn: () => PromiseLike
   return contextOverride.run(ctx, async () => await fn())
 }
 
+/** The raw selection cookies (none outside a request, e.g. scripts). */
+function readSelection(): CompanySelection {
+  try {
+    const jar = cookies()
+    return {
+      companyId: jar.get(ACTIVE_COMPANY_COOKIE)?.value || null,
+      adminViewCompanyId: jar.get(ADMIN_VIEW_COOKIE)?.value || null,
+    }
+  } catch {
+    return NO_SELECTION
+  }
+}
+
 const loadRequestContext = requestCache(async (): Promise<RequestContext> => {
   const session = await auth()
   const identity: SessionIdentity | null = session?.user?.id
@@ -61,7 +81,7 @@ const loadRequestContext = requestCache(async (): Promise<RequestContext> => {
       companyAccesses: { select: { companyId: true, role: true } },
     },
   })
-  return buildRequestContext(identity, user)
+  return buildRequestContext(identity, user, readSelection())
 })
 
 /**
@@ -81,13 +101,53 @@ export const loadCompanyRef = requestCache(
     })
 )
 
+const companyOptionSelect = { id: true, companyName: true, organizationId: true } as const
+
+function toOption(row: { id: string; companyName: string; organizationId: string }): CompanyOption {
+  return { id: row.id, name: row.companyName, organizationId: row.organizationId }
+}
+
 /**
- * The active company (until the M3 selector): the session hint, verified against
- * the database. Throws ForbiddenError when the user has no access to it.
+ * Every company the caller can access (org companies per role/scope, plus
+ * CompanyAccess), verified with decideCompanyAccess, in the selector's order.
+ * Cached per request.
  */
+export const listAccessibleCompanies = requestCache(
+  async (ctx: RequestContext): Promise<CompanyOption[]> => {
+    const orgIds = ctx.memberships.map((m) => m.organizationId)
+    const accessIds = ctx.companyAccesses.map((a) => a.companyId)
+    if (orgIds.length === 0 && accessIds.length === 0) return []
+    const rows = await prisma.companyConfig.findMany({
+      where: { OR: [{ organizationId: { in: orgIds } }, { id: { in: accessIds } }] },
+      select: companyOptionSelect,
+    })
+    return accessibleCompanies(ctx, rows.map(toOption))
+  }
+)
+
+/**
+ * The active company for this request: the selection cookies, VERIFIED against
+ * the database on every request (see resolveActiveCompany). Null when the
+ * caller can access no company. Cached per request.
+ */
+export const getActiveCompany = requestCache(
+  async (ctx: RequestContext): Promise<ActiveCompany | null> => {
+    const adminViewId = ctx.platformRole === 'ADMIN' ? ctx.selection.adminViewCompanyId : null
+    const [accessible, adminRow] = await Promise.all([
+      listAccessibleCompanies(ctx),
+      adminViewId
+        ? prisma.companyConfig.findUnique({ where: { id: adminViewId }, select: companyOptionSelect })
+        : Promise.resolve(null),
+    ])
+    return resolveActiveCompany(ctx, accessible, adminRow ? toOption(adminRow) : null)
+  }
+)
+
+/** The verified active company id, or ForbiddenError when there is none. */
 export async function getActiveCompanyId(ctx: RequestContext): Promise<string> {
-  const company = ctx.companyHint ? await loadCompanyRef(ctx.companyHint) : null
-  return resolveActiveCompanyId(ctx, company)
+  const active = await getActiveCompany(ctx)
+  if (!active) throw new ForbiddenError()
+  return active.companyId
 }
 
 /**
@@ -99,6 +159,17 @@ export async function requireCompanyAccess(
   companyId: string,
   capability: Capability
 ): Promise<CompanyScope> {
+  const active = await getActiveCompany(ctx)
+  if (active?.mode === 'ADMIN_VIEW') {
+    // The admin "ver como" mode is read-only everywhere, whatever else the
+    // caller holds; it reads only the viewed company (verified in getActiveCompany).
+    if (capability !== 'READ') throw new ForbiddenError()
+    if (companyId === active.companyId) {
+      const scope = platformAdminViewCompany(ctx, companyId)
+      if (!scope) throw new ForbiddenError()
+      return scope
+    }
+  }
   const company = companyId ? await loadCompanyRef(companyId) : null
   return authorizeCompany(ctx, company, capability)
 }
@@ -117,12 +188,17 @@ export async function tryCompanyAccess(
   }
 }
 
-/** The verified active company (session hint) with `capability`, or ForbiddenError. */
+/**
+ * The verified active company with `capability`, or ForbiddenError. In the
+ * admin "ver como" mode only READ is ever granted.
+ */
 export async function getActiveCompanyScope(
   ctx: RequestContext,
   capability: Capability
 ): Promise<CompanyScope> {
-  return requireCompanyAccess(ctx, await getActiveCompanyId(ctx), capability)
+  const active = await getActiveCompany(ctx)
+  if (!active) throw new ForbiddenError()
+  return requireCompanyAccess(ctx, active.companyId, capability)
 }
 
 /** getActiveCompanyScope, returning null instead of throwing ForbiddenError (pages). */
@@ -136,6 +212,29 @@ export async function tryActiveCompanyScope(
     if (error instanceof ForbiddenError) return null
     throw error
   }
+}
+
+/**
+ * For detail pages: a record (owned by `ownerCompanyId`) is shown only inside
+ * its own company. 'ok' with a READ scope when it belongs to the active company;
+ * 'other-company' when it belongs to another company the caller can access
+ * (the page redirects to its list); 'no-access' otherwise.
+ */
+export type RecordPageAccess =
+  | { kind: 'ok'; scope: CompanyScope }
+  | { kind: 'other-company' }
+  | { kind: 'no-access' }
+
+export async function recordPageAccess(
+  ctx: RequestContext,
+  ownerCompanyId: string
+): Promise<RecordPageAccess> {
+  const active = await getActiveCompany(ctx)
+  if (active && active.companyId === ownerCompanyId) {
+    return { kind: 'ok', scope: await getActiveCompanyScope(ctx, 'READ') }
+  }
+  const accessible = await listAccessibleCompanies(ctx)
+  return accessible.some((c) => c.id === ownerCompanyId) ? { kind: 'other-company' } : { kind: 'no-access' }
 }
 
 /** For server components: the context, or a redirect to /login (as before). */

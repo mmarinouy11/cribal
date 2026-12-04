@@ -7,6 +7,14 @@ import { getRequestContext } from '@/lib/authz/request-context'
 import { opportunityScope } from '@/lib/authz/records'
 import { scopedWhere, type CompanyScope } from '@/lib/authz/guards'
 import { logAiError } from '@/lib/ai/errors'
+import {
+  ActionError,
+  NotFoundError,
+  runAction,
+  type ActionResult,
+} from '@/lib/authz/action-result'
+
+const OPPORTUNITY_NOT_FOUND = 'No encontramos esa oportunidad.'
 
 const MODEL = 'claude-sonnet-4-6'
 
@@ -74,18 +82,18 @@ async function buildProposalContext(opportunityId: string): Promise<{
   context: string
 }> {
   const scope = await opportunityScope(await getRequestContext(), opportunityId, 'MANAGE_COMPANY')
-  if (!scope) throw new Error('No autorizado')
+  if (!scope) throw new NotFoundError(OPPORTUNITY_NOT_FOUND)
 
   const opportunity = await prisma.opportunity.findFirst({
     where: scopedWhere(scope, { id: opportunityId }),
   })
-  if (!opportunity) throw new Error('No autorizado')
+  if (!opportunity) throw new NotFoundError(OPPORTUNITY_NOT_FOUND)
 
   const company = await prisma.companyConfig.findUnique({
     where: { id: scope.companyId },
     include: { profile: true },
   })
-  if (!company) throw new Error('Empresa no encontrada')
+  if (!company) throw new NotFoundError()
 
   const profile = company.profile
 
@@ -130,41 +138,45 @@ async function saveFullText(
  * Generate a complete proposal as a single text string (not structured JSON),
  * persist it on the opportunity's proposal draft, and return it. Company-scoped.
  */
-export async function generateProposal(opportunityId: string): Promise<string> {
-  const { scope, context } = await buildProposalContext(opportunityId)
+export async function generateProposal(opportunityId: string): Promise<ActionResult<string>> {
+  return runAction(async () => {
+    const { scope, context } = await buildProposalContext(opportunityId)
 
-  const callModel = async (): Promise<string> => {
-    try {
-      const response = await getClient().messages.create({
-        model: MODEL,
-        max_tokens: 4096,
-        system: GENERATE_SYSTEM_PROMPT,
-        messages: [{ role: 'user', content: context }],
-      })
-      return textFromResponse(response)
-    } catch (error) {
-      logAiError('generación de propuesta', error)
-      throw error
+    const callModel = async (): Promise<string> => {
+      try {
+        const response = await getClient().messages.create({
+          model: MODEL,
+          max_tokens: 4096,
+          system: GENERATE_SYSTEM_PROMPT,
+          messages: [{ role: 'user', content: context }],
+        })
+        return textFromResponse(response)
+      } catch (error) {
+        logAiError('generación de propuesta', error)
+        throw new ActionError('FAILED', 'No se pudo generar la propuesta. Intentá nuevamente.')
+      }
     }
-  }
 
-  let fullText = await callModel()
-  if (!fullText) fullText = await callModel()
-  if (!fullText) throw new Error('La IA no devolvió una propuesta')
+    let fullText = await callModel()
+    if (!fullText) fullText = await callModel()
+    if (!fullText) throw new ActionError('FAILED', 'La IA no devolvió una propuesta')
 
-  await saveFullText(opportunityId, scope, fullText)
-  revalidatePath(`/oportunidades/${opportunityId}`)
+    await saveFullText(opportunityId, scope, fullText)
+    revalidatePath(`/oportunidades/${opportunityId}`)
 
-  return fullText
+    return fullText
+  })
 }
 
 /** Save a manually edited proposal draft. Company-scoped. */
-export async function saveProposal(opportunityId: string, fullText: string): Promise<void> {
-  const scope = await opportunityScope(await getRequestContext(), opportunityId, 'MANAGE_COMPANY')
-  if (!scope) throw new Error('No autorizado')
+export async function saveProposal(opportunityId: string, fullText: string): Promise<ActionResult> {
+  return runAction(async () => {
+    const scope = await opportunityScope(await getRequestContext(), opportunityId, 'MANAGE_COMPANY')
+    if (!scope) throw new NotFoundError(OPPORTUNITY_NOT_FOUND)
 
-  await saveFullText(opportunityId, scope, fullText)
-  revalidatePath(`/oportunidades/${opportunityId}`)
+    await saveFullText(opportunityId, scope, fullText)
+    revalidatePath(`/oportunidades/${opportunityId}`)
+  })
 }
 
 function parseEditResult(text: string): { updatedProposal: string; message: string } {
@@ -190,62 +202,67 @@ export async function editProposalWithChat(
   currentProposal: string,
   userInstruction: string,
   chatHistory: { role: string; content: string }[]
-): Promise<{ updatedProposal: string; assistantMessage: string }> {
-  const instruction = userInstruction.trim()
-  if (!instruction) throw new Error('La instrucción no puede estar vacía')
+): Promise<ActionResult<{ updatedProposal: string; assistantMessage: string }>> {
+  return runAction(async () => {
+    const instruction = userInstruction.trim()
+    if (!instruction) throw new ActionError('INVALID', 'La instrucción no puede estar vacía')
 
-  const { scope, context } = await buildProposalContext(opportunityId)
-  const companyId = scope.companyId
+    const { scope, context } = await buildProposalContext(opportunityId)
+    const companyId = scope.companyId
 
-  const userMessage = `=== CONTEXTO DE LA LICITACIÓN ===
-${context}
+    const userMessage = `=== CONTEXTO DE LA LICITACIÓN ===
+  ${context}
 
-=== PROPUESTA ACTUAL ===
-${currentProposal || '(todavía no hay propuesta; generá una desde cero según la instrucción)'}
+  === PROPUESTA ACTUAL ===
+  ${currentProposal || '(todavía no hay propuesta; generá una desde cero según la instrucción)'}
 
-=== INSTRUCCIÓN DEL USUARIO ===
-${instruction}`
+  === INSTRUCCIÓN DEL USUARIO ===
+  ${instruction}`
 
-  // Send recent chat turns for continuity, then the new instruction with full context.
-  const recent = chatHistory.slice(-EDIT_CONTEXT_MESSAGES)
-  const claudeMessages: Anthropic.MessageParam[] = [
-    ...recent.map((m) => ({
-      role: (m.role === 'ASSISTANT' || m.role === 'assistant' ? 'assistant' : 'user') as
-        | 'user'
-        | 'assistant',
-      content: m.content,
-    })),
-    { role: 'user', content: userMessage },
-  ]
+    // Send recent chat turns for continuity, then the new instruction with full context.
+    const recent = chatHistory.slice(-EDIT_CONTEXT_MESSAGES)
+    const claudeMessages: Anthropic.MessageParam[] = [
+      ...recent.map((m) => ({
+        role: (m.role === 'ASSISTANT' || m.role === 'assistant' ? 'assistant' : 'user') as
+          | 'user'
+          | 'assistant',
+        content: m.content,
+      })),
+      { role: 'user', content: userMessage },
+    ]
 
-  const callModel = async (): Promise<string> => {
-    try {
-      const response = await getClient().messages.create({
-        model: MODEL,
-        max_tokens: 4096,
-        system: EDIT_SYSTEM_PROMPT,
-        messages: claudeMessages,
-      })
-      return textFromResponse(response)
-    } catch (error) {
-      logAiError('edición de propuesta', error)
-      throw error
+    const callModel = async (): Promise<string> => {
+      try {
+        const response = await getClient().messages.create({
+          model: MODEL,
+          max_tokens: 4096,
+          system: EDIT_SYSTEM_PROMPT,
+          messages: claudeMessages,
+        })
+        return textFromResponse(response)
+      } catch (error) {
+        logAiError('edición de propuesta', error)
+        throw error
+      }
     }
-  }
 
-  let result: { updatedProposal: string; message: string }
-  try {
-    result = parseEditResult(await callModel())
-  } catch {
-    // Retry once on malformed JSON.
-    result = parseEditResult(await callModel())
-  }
+    let result: { updatedProposal: string; message: string }
+    try {
+      try {
+        result = parseEditResult(await callModel())
+      } catch {
+        // Retry once on malformed JSON.
+        result = parseEditResult(await callModel())
+      }
+    } catch {
+      throw new ActionError('FAILED', 'No se pudo aplicar el cambio. Intentá nuevamente.')
+    }
 
-  // Persist the chat turn (user instruction + assistant explanation).
-  const chat = await prisma.proposalChat.upsert({
-    where: { opportunityId_companyId: { opportunityId, companyId } },
-    create: { opportunityId, companyId },
-    update: { updatedAt: new Date() },
+    // Persist the chat turn (user instruction + assistant explanation).
+    const chat = await prisma.proposalChat.upsert({
+      where: { opportunityId_companyId: { opportunityId, companyId } },
+      create: { opportunityId, companyId },
+      update: { updatedAt: new Date() },
   })
   await prisma.proposalChatMessage.create({
     data: { chatId: chat.id, role: 'USER', content: instruction },
@@ -259,4 +276,5 @@ ${instruction}`
   revalidatePath(`/oportunidades/${opportunityId}`)
 
   return { updatedProposal: result.updatedProposal, assistantMessage: result.message }
+  })
 }

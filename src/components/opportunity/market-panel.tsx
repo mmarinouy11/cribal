@@ -4,6 +4,7 @@ import { useState } from 'react'
 import { useRouter } from 'next/navigation'
 import { Button } from '@/components/ui/button'
 import { Toast, type ToastType } from '@/components/ui/toast'
+import { useCanManage } from '@/components/company/read-only-context'
 import { triggerMarketAnalysis } from '@/lib/actions/market'
 import { formatWallDate } from '@/lib/dates'
 import type {
@@ -48,6 +49,7 @@ export function MarketPanel({ opportunityId, status, analysis }: MarketPanelProp
   const router = useRouter()
   const [isAnalyzing, setIsAnalyzing] = useState(false)
   const [toast, setToast] = useState<{ message: string; type: ToastType } | null>(null)
+  const canManage = useCanManage()
 
   const unlocked = status === 'PROCESANDO' || status === 'PENDIENTE_RESPUESTA'
 
@@ -58,11 +60,11 @@ export function MarketPanel({ opportunityId, status, analysis }: MarketPanelProp
     setIsAnalyzing(true)
     try {
       const result = await triggerMarketAnalysis(opportunityId)
-      if (result.success) {
+      if (result.ok) {
         setToast({ message: 'Análisis de mercado completado', type: 'success' })
         router.refresh()
       } else {
-        setToast({ message: result.error ?? 'No se pudo analizar el mercado', type: 'error' })
+        setToast({ message: result.message, type: 'error' })
       }
     } catch {
       setToast({ message: 'No se pudo analizar el mercado', type: 'error' })
@@ -110,16 +112,22 @@ export function MarketPanel({ opportunityId, status, analysis }: MarketPanelProp
             Buscá licitaciones históricas similares, identificá competidores y obtené
             referencias de precio para preparar tu oferta.
           </p>
-          <div className="mt-4">
-            <Button onClick={() => runAnalysis(false)}>
-              <i className="ti ti-search" aria-hidden />
-              Analizar mercado
-            </Button>
-          </div>
-          <p className="mt-3 flex items-center gap-1 text-xs text-[#d97706]">
-            <i className="ti ti-alert-triangle" aria-hidden />
-            Esta función consume créditos de API. Usala cuando hayas decidido postular.
-          </p>
+          {canManage ? (
+            <>
+              <div className="mt-4">
+                <Button onClick={() => runAnalysis(false)}>
+                  <i className="ti ti-search" aria-hidden />
+                  Analizar mercado
+                </Button>
+              </div>
+              <p className="mt-3 flex items-center gap-1 text-xs text-[#d97706]">
+                <i className="ti ti-alert-triangle" aria-hidden />
+                Esta función consume créditos de API. Usala cuando hayas decidido postular.
+              </p>
+            </>
+          ) : (
+            <p className="mt-3 text-sm text-[#94a3b8]">Todavía no hay análisis de mercado.</p>
+          )}
         </Card>
         {toast && <Toast message={toast.message} type={toast.type} onClose={() => setToast(null)} />}
       </>
@@ -279,11 +287,13 @@ export function MarketPanel({ opportunityId, status, analysis }: MarketPanelProp
         </div>
       )}
 
-      <div>
-        <Button variant="secondary" onClick={() => runAnalysis(true)}>
-          Actualizar análisis
-        </Button>
-      </div>
+      {canManage && (
+        <div>
+          <Button variant="secondary" onClick={() => runAnalysis(true)}>
+            Actualizar análisis
+          </Button>
+        </div>
+      )}
 
       {toast && <Toast message={toast.message} type={toast.type} onClose={() => setToast(null)} />}
     </div>

@@ -4,6 +4,7 @@ import { useState, useTransition } from 'react'
 import { useRouter } from 'next/navigation'
 import { Button } from '@/components/ui/button'
 import { Toast, type ToastType } from '@/components/ui/toast'
+import { useCanManage } from '@/components/company/read-only-context'
 import { cn } from '@/lib/cn'
 import { triggerEnrichment } from '@/lib/actions/enrichment'
 
@@ -11,11 +12,16 @@ export function EnrichButton({ opportunityId }: { opportunityId: string }) {
   const router = useRouter()
   const [isPending, startTransition] = useTransition()
   const [toast, setToast] = useState<{ message: string; type: ToastType } | null>(null)
+  const canManage = useCanManage()
 
   function handleClick() {
     startTransition(async () => {
       try {
-        await triggerEnrichment(opportunityId)
+        const result = await triggerEnrichment(opportunityId)
+        if (!result.ok) {
+          setToast({ message: result.message, type: 'error' })
+          return
+        }
         setToast({ message: 'Datos actualizados desde ARCE', type: 'success' })
         router.refresh()
       } catch {
@@ -23,6 +29,8 @@ export function EnrichButton({ opportunityId }: { opportunityId: string }) {
       }
     })
   }
+
+  if (!canManage) return null
 
   return (
     <>

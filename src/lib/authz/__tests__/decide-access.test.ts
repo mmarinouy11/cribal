@@ -13,7 +13,6 @@ import {
 const coA1: CompanyRef = { id: 'a1', organizationId: 'orgA' }
 const coA2: CompanyRef = { id: 'a2', organizationId: 'orgA' }
 const coB1: CompanyRef = { id: 'b1', organizationId: 'orgB' }
-const noOrg: CompanyRef = { id: 'legacy', organizationId: null }
 
 function principal(
   memberships: MembershipFact[] = [],
@@ -91,14 +90,9 @@ test('no memberships and no accesses → NONE', () => {
   for (const c of [coA1, coA2, coB1]) assert.equal(decideCompanyAccess(p, c), 'NONE')
 })
 
-test('company without an organization → NONE for everyone', () => {
-  const p = principal([member('OWNER')], [{ companyId: 'legacy', role: 'VIEWER' }])
-  assert.equal(decideCompanyAccess(p, noOrg), 'NONE')
-})
-
 test('platform ADMIN gets no implicit access (bypasses stay separate)', () => {
   const p = principal([], [], 'ADMIN')
-  for (const c of [coA1, coB1, noOrg]) assert.equal(decideCompanyAccess(p, c), 'NONE')
+  for (const c of [coA1, coB1]) assert.equal(decideCompanyAccess(p, c), 'NONE')
   // And with a membership, exactly the membership's access — nothing more.
   const withOrg = principal([member('MEMBER', 'ASSIGNED', ['a1'])], [], 'ADMIN')
   assert.equal(decideCompanyAccess(withOrg, coA2), 'NONE')

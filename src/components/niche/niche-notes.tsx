@@ -3,6 +3,7 @@
 import { useState, useTransition } from 'react'
 import { Button } from '@/components/ui/button'
 import { Toast, type ToastType } from '@/components/ui/toast'
+import { useCanManage } from '@/components/company/read-only-context'
 import { updateNicheNotes } from '@/lib/actions/niches'
 
 interface NicheNotesProps {
@@ -16,19 +17,32 @@ export function NicheNotes({ nicheId, initialNotes }: NicheNotesProps) {
   const [saved, setSaved] = useState(initialNotes)
   const [isPending, startTransition] = useTransition()
   const [toast, setToast] = useState<{ message: string; type: ToastType } | null>(null)
+  const canManage = useCanManage()
 
   const dirty = notes !== saved
 
   function save() {
     startTransition(async () => {
       try {
-        await updateNicheNotes(nicheId, notes)
+        const result = await updateNicheNotes(nicheId, notes)
+        if (!result.ok) {
+          setToast({ message: result.message, type: 'error' })
+          return
+        }
         setSaved(notes)
         setToast({ message: 'Notas guardadas', type: 'success' })
       } catch {
         setToast({ message: 'No se pudieron guardar las notas', type: 'error' })
       }
     })
+  }
+
+  if (!canManage) {
+    return (
+      <p className="whitespace-pre-wrap text-sm text-[#0c1e3c]">
+        {saved || <span className="text-[#94a3b8]">Sin notas.</span>}
+      </p>
+    )
   }
 
   return (

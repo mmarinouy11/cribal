@@ -4,6 +4,7 @@ import { useState } from 'react'
 import { useRouter } from 'next/navigation'
 import type { ButtonVariant } from '@/components/ui/button'
 import { Toast, type ToastType } from '@/components/ui/toast'
+import { useCanManage } from '@/components/company/read-only-context'
 import { triggerRun, getLatestRunStatus } from '@/lib/actions/runs'
 import { cn } from '@/lib/cn'
 
@@ -30,13 +31,20 @@ export function RunPipelineButton({ label = 'Correr la criba ahora' }: RunPipeli
   const router = useRouter()
   const [state, setState] = useState<RunState>('idle')
   const [toast, setToast] = useState<{ message: string; type: ToastType } | null>(null)
+  // Read-only (viewer or admin "ver como"): running the criba is managing.
+  const canManage = useCanManage()
 
   async function handleRun() {
     if (state !== 'idle') return
     setState('running')
     const clickedAt = Date.now()
     try {
-      await triggerRun()
+      const started = await triggerRun()
+      if (!started.ok) {
+        setState('idle')
+        setToast({ message: started.message, type: 'error' })
+        return
+      }
     } catch {
       setState('idle')
       setToast({ message: 'No se pudo iniciar la criba', type: 'error' })
@@ -48,7 +56,9 @@ export function RunPipelineButton({ label = 'Correr la criba ahora' }: RunPipeli
     try {
       for (let attempt = 0; attempt < POLL_MAX_ATTEMPTS; attempt++) {
         await wait(POLL_INTERVAL_MS)
-        const latest = await getLatestRunStatus()
+        const result = await getLatestRunStatus()
+        if (!result.ok) break
+        const latest = result.data
         // A run of ours that has finished since we clicked.
         const finishedForUs =
           latest?.finishedAt && new Date(latest.finishedAt).getTime() >= clickedAt - 2000
@@ -80,6 +90,8 @@ export function RunPipelineButton({ label = 'Correr la criba ahora' }: RunPipeli
       : state === 'running'
         ? 'bg-[#06b6d4] opacity-60'
         : 'bg-[#06b6d4] hover:bg-[#0891b2] active:scale-[0.98]'
+
+  if (!canManage) return null
 
   return (
     <>

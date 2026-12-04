@@ -7,7 +7,21 @@ import { prisma } from '@/lib/db/prisma'
 import { getRequestContext } from '@/lib/authz/request-context'
 import { nicheScope } from '@/lib/authz/records'
 import { scopedWhere, type CompanyScope } from '@/lib/authz/guards'
-import { accessErrorMessage } from '@/lib/authz/errors'
+import {
+  ActionError,
+  NotFoundError,
+  runAction,
+  type ActionResult,
+} from '@/lib/authz/action-result'
+
+const NICHE_NOT_FOUND = 'No encontramos ese nicho.'
+
+/** The verified scope of a niche the caller may work on, or NotFound/Forbidden. */
+async function requireManagedNiche(nicheId: string): Promise<CompanyScope> {
+  const scope = await nicheScope(await getRequestContext(), nicheId, 'MANAGE_COMPANY')
+  if (!scope) throw new NotFoundError(NICHE_NOT_FOUND)
+  return scope
+}
 
 const MODEL = 'claude-sonnet-4-6'
 
@@ -50,31 +64,22 @@ function formatDate(date: Date | null): string {
  * Generate an on-demand AI analysis for a niche and persist it. Always
  * company-scoped: a user can only analyze niches owned by their company.
  */
-export async function analyzeNiche(
-  nicheId: string
-): Promise<{ success: boolean; error?: string }> {
-  let scope: CompanyScope | null
-  try {
-    scope = await nicheScope(await getRequestContext(), nicheId, 'MANAGE_COMPANY')
-  } catch (error) {
-    const message = accessErrorMessage(error)
-    if (message) return { success: false, error: message }
-    throw error
-  }
-  if (!scope) return { success: false, error: 'No autorizado' }
-  const companyId = scope.companyId
+export async function analyzeNiche(nicheId: string): Promise<ActionResult> {
+  return runAction(async () => {
+    const scope = await requireManagedNiche(nicheId)
+    const companyId = scope.companyId
 
-  const niche = await prisma.niche.findFirst({
-    where: scopedWhere(scope, { id: nicheId }),
-    include: { failures: { orderBy: { publicationDate: 'asc' } } },
+    const niche = await prisma.niche.findFirst({
+      where: scopedWhere(scope, { id: nicheId }),
+      include: { failures: { orderBy: { publicationDate: 'asc' } } },
   })
-  if (!niche) return { success: false, error: 'No autorizado' }
+  if (!niche) throw new NotFoundError(NICHE_NOT_FOUND)
 
   const [company, profile] = await Promise.all([
     prisma.companyConfig.findUnique({ where: { id: companyId } }),
     prisma.companyProfile.findUnique({ where: { companyId } }),
   ])
-  if (!company) return { success: false, error: 'Empresa no encontrada' }
+  if (!company) throw new NotFoundError()
 
   const failuresContext = niche.failures.map((failure) => ({
     titulo: failure.title,
@@ -101,6 +106,7 @@ Nicho:
 Llamados fallidos:
 ${JSON.stringify(failuresContext, null, 2)}`
 
+  let analysis: string
   try {
     const client = new Anthropic({ apiKey: process.env.ANTHROPIC_API_KEY })
     const response = await client.messages.create({
@@ -109,50 +115,52 @@ ${JSON.stringify(failuresContext, null, 2)}`
       system: SYSTEM_PROMPT,
       messages: [{ role: 'user', content: userMessage }],
     })
-    const analysis = response.content
+    analysis = response.content
       .filter((block): block is Anthropic.TextBlock => block.type === 'text')
       .map((block) => block.text)
       .join('')
       .trim()
 
-    if (!analysis) return { success: false, error: 'La IA no devolvió análisis' }
-
-    await prisma.niche.update({
-      where: scopedWhere(scope, { id: niche.id }),
-      data: { aiAnalysis: analysis, analyzedAt: new Date() },
-    })
-    revalidatePath(`/nichos/${nicheId}`)
-    return { success: true }
   } catch (error) {
     const message = error instanceof Error ? error.message : String(error)
     console.error(`[CRIBAL][NICHOS] Error analizando nicho ${nicheId}: ${message}`)
-    return { success: false, error: 'No se pudo completar el análisis del nicho' }
+    throw new ActionError('FAILED', 'No se pudo completar el análisis del nicho')
   }
+  if (!analysis) throw new ActionError('FAILED', 'La IA no devolvió análisis')
+
+  await prisma.niche.update({
+    where: scopedWhere(scope, { id: niche.id }),
+    data: { aiAnalysis: analysis, analyzedAt: new Date() },
+  })
+  revalidatePath(`/nichos/${nicheId}`)
+  })
 }
 
 /** Update a niche's status. Company-scoped. */
-export async function updateNicheStatus(nicheId: string, status: NicheStatus): Promise<void> {
-  const scope = await nicheScope(await getRequestContext(), nicheId, 'MANAGE_COMPANY')
-  if (!scope) throw new Error('No autorizado')
+export async function updateNicheStatus(nicheId: string, status: NicheStatus): Promise<ActionResult> {
+  return runAction(async () => {
+    const scope = await requireManagedNiche(nicheId)
 
-  const result = await prisma.niche.updateMany({
-    where: scopedWhere(scope, { id: nicheId }),
-    data: { status },
+    const result = await prisma.niche.updateMany({
+      where: scopedWhere(scope, { id: nicheId }),
+      data: { status },
   })
-  if (result.count === 0) throw new Error('No autorizado')
+  if (result.count === 0) throw new NotFoundError(NICHE_NOT_FOUND)
   revalidatePath('/nichos')
   revalidatePath(`/nichos/${nicheId}`)
+  })
 }
 
 /** Update a niche's notes. Company-scoped. */
-export async function updateNicheNotes(nicheId: string, notes: string): Promise<void> {
-  const scope = await nicheScope(await getRequestContext(), nicheId, 'MANAGE_COMPANY')
-  if (!scope) throw new Error('No autorizado')
+export async function updateNicheNotes(nicheId: string, notes: string): Promise<ActionResult> {
+  return runAction(async () => {
+    const scope = await requireManagedNiche(nicheId)
 
-  const result = await prisma.niche.updateMany({
-    where: scopedWhere(scope, { id: nicheId }),
-    data: { notes: notes.trim() || null },
+    const result = await prisma.niche.updateMany({
+      where: scopedWhere(scope, { id: nicheId }),
+      data: { notes: notes.trim() || null },
   })
-  if (result.count === 0) throw new Error('No autorizado')
+  if (result.count === 0) throw new NotFoundError(NICHE_NOT_FOUND)
   revalidatePath(`/nichos/${nicheId}`)
+  })
 }

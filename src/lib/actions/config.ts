@@ -9,6 +9,7 @@ import { prisma } from '@/lib/db/prisma'
 import { normalizeFeedToFamily } from '@/lib/arce/catalog'
 import { getActiveCompanyScope, getRequestContext } from '@/lib/authz/request-context'
 import type { CompanyScope } from '@/lib/authz/guards'
+import { runAction, type ActionResult } from '@/lib/authz/action-result'
 import { publicAiCallLimited, RATE_LIMIT_MESSAGE } from '@/lib/public-limits'
 
 /**
@@ -301,37 +302,39 @@ export interface CompanyConfigInput {
   emailOnlyWhenRelevant?: boolean
 }
 
-export async function updateCompanyConfig(data: CompanyConfigInput): Promise<void> {
-  const { companyId } = await requireManagedCompany()
+export async function updateCompanyConfig(data: CompanyConfigInput): Promise<ActionResult> {
+  return runAction(async () => {
+    const { companyId } = await requireManagedCompany()
 
-  const updateData: Prisma.CompanyConfigUpdateInput = {}
-  if (data.companyName !== undefined) updateData.companyName = data.companyName
-  if (data.description !== undefined) updateData.description = data.description || null
-  if (data.capabilities !== undefined) updateData.capabilities = data.capabilities
-  if (data.relevantKeywords !== undefined) updateData.relevantKeywords = data.relevantKeywords
-  if (data.excludedKeywords !== undefined) updateData.excludedKeywords = data.excludedKeywords
-  if (data.excludedProducts !== undefined) updateData.excludedProducts = data.excludedProducts
-  if (data.minimumScore !== undefined) updateData.minimumScore = data.minimumScore
-  if (data.lookbackDays !== undefined) {
-    // Cadence is limited to 1-7 days.
-    updateData.lookbackDays = Math.min(7, Math.max(1, Math.round(data.lookbackDays)))
-  }
-  if (data.rssFeeds !== undefined) updateData.rssFeeds = data.rssFeeds
-  if (data.customAiPrompt !== undefined) updateData.customAiPrompt = data.customAiPrompt || null
-  if (data.notificationEmails !== undefined) {
-    updateData.notificationEmails = data.notificationEmails
-  }
-  if (data.emailOnlyWhenRelevant !== undefined) {
-    updateData.emailOnlyWhenRelevant = data.emailOnlyWhenRelevant
-  }
+    const updateData: Prisma.CompanyConfigUpdateInput = {}
+    if (data.companyName !== undefined) updateData.companyName = data.companyName
+    if (data.description !== undefined) updateData.description = data.description || null
+    if (data.capabilities !== undefined) updateData.capabilities = data.capabilities
+    if (data.relevantKeywords !== undefined) updateData.relevantKeywords = data.relevantKeywords
+    if (data.excludedKeywords !== undefined) updateData.excludedKeywords = data.excludedKeywords
+    if (data.excludedProducts !== undefined) updateData.excludedProducts = data.excludedProducts
+    if (data.minimumScore !== undefined) updateData.minimumScore = data.minimumScore
+    if (data.lookbackDays !== undefined) {
+      // Cadence is limited to 1-7 days.
+      updateData.lookbackDays = Math.min(7, Math.max(1, Math.round(data.lookbackDays)))
+    }
+    if (data.rssFeeds !== undefined) updateData.rssFeeds = data.rssFeeds
+    if (data.customAiPrompt !== undefined) updateData.customAiPrompt = data.customAiPrompt || null
+    if (data.notificationEmails !== undefined) {
+      updateData.notificationEmails = data.notificationEmails
+    }
+    if (data.emailOnlyWhenRelevant !== undefined) {
+      updateData.emailOnlyWhenRelevant = data.emailOnlyWhenRelevant
+    }
 
-  await prisma.companyConfig.update({
-    where: { id: companyId },
-    data: updateData,
+    await prisma.companyConfig.update({
+      where: { id: companyId },
+      data: updateData,
   })
 
   revalidatePath('/configuracion')
   revalidatePath('/tablero')
+  })
 }
 
 export interface CompanyProfileInput {
@@ -357,29 +360,30 @@ export interface CompanyProfileInput {
   relevantKeywords?: string[]
 }
 
-export async function updateCompanyProfile(data: CompanyProfileInput): Promise<void> {
-  const { companyId } = await requireManagedCompany()
+export async function updateCompanyProfile(data: CompanyProfileInput): Promise<ActionResult> {
+  return runAction(async () => {
+    const { companyId } = await requireManagedCompany()
 
-  const fields = {
-    legalName: data.legalName || null,
-    rut: data.rut || null,
-    isPyme: data.isPyme ?? false,
-    logoUrl: data.logoUrl || null,
-    brandColorPrimary: data.brandColorPrimary || null,
-    brandColorSecondary: data.brandColorSecondary || null,
-    longDescription: data.longDescription || null,
-    founded: data.founded || null,
-    teamSize: data.teamSize || null,
-    caseStudies: data.caseStudies || null,
-    certifications: data.certifications || null,
-    differentiators: data.differentiators || null,
-    proposalTemplate: data.proposalTemplate || null,
-  }
+    const fields = {
+      legalName: data.legalName || null,
+      rut: data.rut || null,
+      isPyme: data.isPyme ?? false,
+      logoUrl: data.logoUrl || null,
+      brandColorPrimary: data.brandColorPrimary || null,
+      brandColorSecondary: data.brandColorSecondary || null,
+      longDescription: data.longDescription || null,
+      founded: data.founded || null,
+      teamSize: data.teamSize || null,
+      caseStudies: data.caseStudies || null,
+      certifications: data.certifications || null,
+      differentiators: data.differentiators || null,
+      proposalTemplate: data.proposalTemplate || null,
+    }
 
-  await prisma.companyProfile.upsert({
-    where: { companyId },
-    create: { companyId, ...fields },
-    update: fields,
+    await prisma.companyProfile.upsert({
+      where: { companyId },
+      create: { companyId, ...fields },
+      update: fields,
   })
 
   // Capabilities and relevant keywords live on CompanyConfig but are edited here.
@@ -393,6 +397,7 @@ export async function updateCompanyProfile(data: CompanyProfileInput): Promise<v
   revalidatePath('/perfil')
   revalidatePath('/configuracion')
   revalidatePath('/tablero')
+  })
 }
 
 export interface FeedTestResult {
@@ -401,23 +406,25 @@ export interface FeedTestResult {
   error?: string
 }
 
-export async function testRssFeeds(feeds: string[]): Promise<FeedTestResult[]> {
-  // Requires managing the active company, but the feeds come from the form.
-  await requireManagedCompany()
+export async function testRssFeeds(feeds: string[]): Promise<ActionResult<FeedTestResult[]>> {
+  return runAction(async () => {
+    // Requires managing the active company, but the feeds come from the form.
+    await requireManagedCompany()
 
-  const parser = new Parser({ timeout: 30000 })
+    const parser = new Parser({ timeout: 30000 })
 
-  const results = await Promise.all(
-    feeds.map(async (feed): Promise<FeedTestResult> => {
-      try {
-        const parsed = await parser.parseURL(feed)
-        return { feed, itemCount: parsed.items?.length ?? 0 }
-      } catch (error) {
-        const message = error instanceof Error ? error.message : String(error)
-        return { feed, itemCount: 0, error: message }
-      }
-    })
-  )
+    const results = await Promise.all(
+      feeds.map(async (feed): Promise<FeedTestResult> => {
+        try {
+          const parsed = await parser.parseURL(feed)
+          return { feed, itemCount: parsed.items?.length ?? 0 }
+        } catch (error) {
+          const message = error instanceof Error ? error.message : String(error)
+          return { feed, itemCount: 0, error: message }
+        }
+      })
+    )
 
-  return results
+    return results
+  })
 }

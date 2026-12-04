@@ -1,9 +1,9 @@
 import Link from 'next/link'
-import { notFound } from 'next/navigation'
+import { notFound, redirect } from 'next/navigation'
 import { Prisma } from '@prisma/client'
 import { prisma } from '@/lib/db/prisma'
-import { getPageContext, tryCompanyAccess } from '@/lib/authz/request-context'
-import { platformAdminViewCompany, scopedWhere } from '@/lib/authz/guards'
+import { getPageContext, recordPageAccess } from '@/lib/authz/request-context'
+import { scopedWhere } from '@/lib/authz/guards'
 import { runOwner } from '@/lib/authz/records'
 import { NoAccess } from '@/components/ui/no-access'
 import { Card, CardBody } from '@/components/ui/card'
@@ -96,14 +96,14 @@ export default async function RunDetailPage({
 }) {
   const ctx = await getPageContext()
 
-  // Authorize on the run's OWN company: membership/viewer access first, then the
-  // read-only platform-staff view. Anyone else sees "no access".
+  // Shown only inside its own company: another company of the caller's goes
+  // back to the list (e.g. after switching company); anyone else sees "no access".
   const ownerCompanyId = await runOwner(params.id)
   if (!ownerCompanyId) notFound()
-  const scope =
-    (await tryCompanyAccess(ctx, ownerCompanyId, 'READ')) ??
-    platformAdminViewCompany(ctx, ownerCompanyId)
-  if (!scope) return <NoAccess />
+  const access = await recordPageAccess(ctx, ownerCompanyId)
+  if (access.kind === 'other-company') redirect('/ejecuciones')
+  if (access.kind === 'no-access') return <NoAccess />
+  const { scope } = access
 
   const run = await prisma.run.findFirst({ where: scopedWhere(scope, { id: params.id }) })
   if (!run) notFound()

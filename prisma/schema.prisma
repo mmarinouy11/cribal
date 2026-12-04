@@ -46,10 +46,9 @@ model CompanyConfig {
   createdAt             DateTime           @default(now())
   updatedAt             DateTime           @updatedAt
 
-  // Owning organization. Nullable during the expand phase (backfilled by
-  // scripts/backfill-organizations.ts); becomes required in M3.
-  organizationId String?
-  organization   Organization? @relation(fields: [organizationId], references: [id], onDelete: Restrict)
+  // Owning organization. Required since M3 (migration 32_require_company_org).
+  organizationId String
+  organization   Organization @relation(fields: [organizationId], references: [id], onDelete: Restrict)
 
   runs            Run[]
   opportunities   Opportunity[]

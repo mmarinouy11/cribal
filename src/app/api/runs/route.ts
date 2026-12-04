@@ -1,13 +1,8 @@
 import { NextResponse } from 'next/server'
 import type { Prisma } from '@prisma/client'
 import { prisma } from '@/lib/db/prisma'
-import { runUnscoped } from '@/lib/db/unscoped'
-import {
-  getActiveCompanyScope,
-  getRequestContext,
-  tryCompanyAccess,
-} from '@/lib/authz/request-context'
-import { isPlatformAdmin, platformAdminViewCompany, scopedWhere } from '@/lib/authz/guards'
+import { getActiveCompanyScope, getRequestContext } from '@/lib/authz/request-context'
+import { scopedWhere } from '@/lib/authz/guards'
 import type { RequestContext } from '@/lib/authz/context-core'
 import { ForbiddenError, NO_ACCESS_MESSAGE, UnauthorizedError } from '@/lib/authz/errors'
 import { runPipeline, runPipelineAllCompanies } from '@/lib/pipeline'
@@ -17,14 +12,11 @@ import { isMontevideoWeekday } from '@/lib/schedule'
 // the Node.js runtime rather than the Edge runtime.
 export const runtime = 'nodejs'
 
-interface PostBody {
-  companyId?: string
-}
-
 /**
  * POST /api/runs — trigger a pipeline run. Two valid callers:
  *  1. Railway cron (Bearer CRON_SECRET) → runs every active company.
- *  2. Authenticated dashboard user → runs their own company (admins: any).
+ *  2. Authenticated dashboard user → runs the verified active company (needs
+ *     MANAGE_COMPANY; never in the read-only admin view).
  * The pipeline always runs in the background so the request returns fast.
  */
 export async function POST(request: Request): Promise<NextResponse> {
@@ -51,24 +43,10 @@ export async function POST(request: Request): Promise<NextResponse> {
   const ctx = await contextOrNull()
   if (!ctx) return NextResponse.json({ error: 'No autorizado' }, { status: 401 })
 
-  let body: PostBody = {}
-  try {
-    body = (await request.json()) as PostBody
-  } catch {
-    body = {}
-  }
-
-  // The requested (or verified active) company must be manageable by the
-  // caller; platform staff may trigger any company, as before.
+  // Always the verified active company (no company id is taken from the request).
   let companyId: string
   try {
-    if (body.companyId) {
-      const scope = await tryCompanyAccess(ctx, body.companyId, 'MANAGE_COMPANY')
-      if (!scope && !isPlatformAdmin(ctx)) throw new ForbiddenError()
-      companyId = body.companyId
-    } else {
-      companyId = (await getActiveCompanyScope(ctx, 'MANAGE_COMPANY')).companyId
-    }
+    companyId = (await getActiveCompanyScope(ctx, 'MANAGE_COMPANY')).companyId
   } catch (error) {
     if (error instanceof ForbiddenError) {
       return NextResponse.json({ error: NO_ACCESS_MESSAGE }, { status: 403 })
@@ -85,33 +63,19 @@ export async function POST(request: Request): Promise<NextResponse> {
 }
 
 /**
- * GET /api/runs?companyId=xxx&limit=10 — run history with all counters, ordered
- * by startedAt descending. Regular users only see their own company; admins may
- * pass a companyId to see any company, or omit it to see all.
+ * GET /api/runs?limit=10 — run history of the verified active company with all
+ * counters, ordered by startedAt descending (the admin "ver como" company for
+ * platform staff in that mode).
  */
 export async function GET(request: Request): Promise<NextResponse> {
   const ctx = await contextOrNull()
   if (!ctx) return NextResponse.json({ error: 'No autorizado' }, { status: 401 })
 
   const { searchParams } = new URL(request.url)
-  const requestedCompanyId = searchParams.get('companyId')
   const limitParam = searchParams.get('limit')
   const limit = limitParam ? Math.max(1, Math.min(100, Number(limitParam))) : 10
   const query = { orderBy: { startedAt: 'desc' as const }, take: limit }
 
-  // Platform staff: one company (read-only view) or, with no companyId, every
-  // company — an explicit cross-tenant read.
-  if (isPlatformAdmin(ctx)) {
-    const adminScope = platformAdminViewCompany(ctx, requestedCompanyId)
-    const runs = adminScope
-      ? await prisma.run.findMany({ where: scopedWhere(adminScope), ...query })
-      : await runUnscoped('platform admin: run history across all companies', () =>
-          prisma.run.findMany(query)
-        )
-    return NextResponse.json({ runs })
-  }
-
-  // Everyone else: the verified active company (the parameter is ignored).
   try {
     const scope = await getActiveCompanyScope(ctx, 'READ')
     const where: Prisma.RunWhereInput = scopedWhere(scope)

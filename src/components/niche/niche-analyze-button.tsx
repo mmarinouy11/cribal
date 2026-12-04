@@ -4,6 +4,7 @@ import { useState, useTransition } from 'react'
 import { useRouter } from 'next/navigation'
 import { Button } from '@/components/ui/button'
 import { Toast, type ToastType } from '@/components/ui/toast'
+import { useCanManage } from '@/components/company/read-only-context'
 import { analyzeNiche } from '@/lib/actions/niches'
 
 interface NicheAnalyzeButtonProps {
@@ -16,18 +17,25 @@ export function NicheAnalyzeButton({ nicheId, hasAnalysis }: NicheAnalyzeButtonP
   const router = useRouter()
   const [isPending, startTransition] = useTransition()
   const [toast, setToast] = useState<{ message: string; type: ToastType } | null>(null)
+  const canManage = useCanManage()
 
   function run() {
     startTransition(async () => {
-      const result = await analyzeNiche(nicheId)
-      if (result.success) {
-        setToast({ message: 'Análisis del nicho completado', type: 'success' })
-        router.refresh()
-      } else {
-        setToast({ message: result.error ?? 'No se pudo analizar el nicho', type: 'error' })
+      try {
+        const result = await analyzeNiche(nicheId)
+        if (result.ok) {
+          setToast({ message: 'Análisis del nicho completado', type: 'success' })
+          router.refresh()
+        } else {
+          setToast({ message: result.message, type: 'error' })
+        }
+      } catch {
+        setToast({ message: 'No se pudo analizar el nicho', type: 'error' })
       }
     })
   }
+
+  if (!canManage) return null
 
   return (
     <>

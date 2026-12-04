@@ -12,7 +12,7 @@ import { OpportunitiesFilters } from '@/components/opportunities-filters'
 import { OpportunityTabs, type OpportunityTab } from '@/components/opportunity/opportunity-tabs'
 import { OpportunityRowActions } from '@/components/opportunity/opportunity-row-actions'
 import { getPageContext, tryActiveCompanyScope } from '@/lib/authz/request-context'
-import { platformAdminViewCompany, scopedWhere } from '@/lib/authz/guards'
+import { scopedWhere } from '@/lib/authz/guards'
 import { NoAccess } from '@/components/ui/no-access'
 import { truncate } from '@/lib/format'
 import { formatWallDate } from '@/lib/dates'
@@ -66,11 +66,8 @@ export default async function OpportunitiesPage({
 }) {
   const ctx = await getPageContext()
 
-  // Platform staff may view another company read-only via ?companyId=;
-  // everyone else (and staff without the param) sees the verified active company.
-  const companyIdParam = firstValue(searchParams.companyId)
-  const scope =
-    platformAdminViewCompany(ctx, companyIdParam) ?? (await tryActiveCompanyScope(ctx, 'READ'))
+  // Always the verified active company (selector or admin "ver como").
+  const scope = await tryActiveCompanyScope(ctx, 'READ')
   if (!scope) return <NoAccess />
 
   const tab = parseTab(firstValue(searchParams.tab))
@@ -165,7 +162,6 @@ export default async function OpportunitiesPage({
     minScore: minScoreParam,
     category: categoryParam,
     q: qParam,
-    companyId: companyIdParam,
     orden: ordenParam,
   }
   const currentSearchParams: Record<string, string | undefined> = {

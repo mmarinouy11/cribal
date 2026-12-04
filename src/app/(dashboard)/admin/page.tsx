@@ -9,10 +9,10 @@ import { runUnscoped } from '@/lib/db/unscoped'
 import { Card, CardBody } from '@/components/ui/card'
 import { Badge } from '@/components/ui/badge'
 import { Table, THead, TBody, Tr, Th, Td } from '@/components/ui/table'
-import { buttonClass } from '@/components/ui/button-styles'
 import {
   CompanyStatusToggle,
   CompanyRunButton,
+  ViewAsButton,
   UserRoleToggle,
   UserResetPasswordButton,
   RunAllButton,
@@ -102,7 +102,12 @@ export default async function AdminPage({ searchParams }: { searchParams: Search
                 const meta = REGISTRATION_META[company.registrationStatus]
                 return (
                   <Tr key={company.id}>
-                    <Td className="font-medium text-[#0c1e3c]">{company.companyName}</Td>
+                    <Td
+                      className="max-w-[160px] truncate font-medium text-[#0c1e3c]"
+                      title={company.companyName}
+                    >
+                      {company.companyName}
+                    </Td>
                     <Td>
                       <Badge className={meta.className}>{meta.label}</Badge>
                     </Td>
@@ -114,18 +119,13 @@ export default async function AdminPage({ searchParams }: { searchParams: Search
                     <Td className="whitespace-nowrap text-[#6b7280]">
                       {formatDateDMY(company.registeredAt ?? company.createdAt)}
                     </Td>
-                    <Td>
-                      <div className="flex flex-wrap gap-2">
+                    <Td className="whitespace-nowrap">
+                      <div className="flex flex-nowrap items-center gap-1.5">
                         <CompanyStatusToggle
                           companyId={company.id}
                           status={company.registrationStatus}
                         />
-                        <Link
-                          href={`/oportunidades?companyId=${company.id}`}
-                          className={buttonClass('secondary', 'sm')}
-                        >
-                          Ver oportunidades
-                        </Link>
+                        <ViewAsButton companyId={company.id} />
                         <CompanyRunButton companyId={company.id} />
                       </div>
                     </Td>
@@ -172,8 +172,8 @@ export default async function AdminPage({ searchParams }: { searchParams: Search
                   <Td className="whitespace-nowrap text-[#6b7280]">
                     {formatDateDMY(user.createdAt)}
                   </Td>
-                  <Td>
-                    <div className="flex flex-wrap gap-2">
+                  <Td className="whitespace-nowrap">
+                    <div className="flex flex-nowrap items-center gap-1.5">
                       <UserRoleToggle userId={user.id} role={user.role} />
                       <UserResetPasswordButton userId={user.id} />
                     </div>

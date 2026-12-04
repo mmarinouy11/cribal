@@ -1,6 +1,7 @@
 'use client'
 
 import { useEffect, useRef, useState } from 'react'
+import { useCanManage } from '@/components/company/read-only-context'
 import { Button } from '@/components/ui/button'
 import { Toast, type ToastType } from '@/components/ui/toast'
 import { cn } from '@/lib/cn'
@@ -57,6 +58,8 @@ export function ProposalGenerator({
   const [isSaving, setIsSaving] = useState(false)
   const [isSending, setIsSending] = useState(false)
   const [toast, setToast] = useState<{ message: string; type: ToastType } | null>(null)
+  // Read-only (viewer or admin "ver como"): view and download only.
+  const canManage = useCanManage()
 
   const editorRef = useRef<HTMLTextAreaElement>(null)
   const scrollRef = useRef<HTMLDivElement>(null)
@@ -85,7 +88,11 @@ export function ProposalGenerator({
     setIsGenerating(true)
     try {
       const result = await generateProposal(opportunityId)
-      setProposal(result)
+      if (!result.ok) {
+        setToast({ message: result.message, type: 'error' })
+        return
+      }
+      setProposal(result.data)
       setToast({ message: 'Propuesta generada', type: 'success' })
     } catch {
       setToast({ message: 'No se pudo generar la propuesta', type: 'error' })
@@ -97,8 +104,12 @@ export function ProposalGenerator({
   async function handleSave() {
     setIsSaving(true)
     try {
-      await saveProposal(opportunityId, proposal)
-      setToast({ message: 'Borrador guardado', type: 'success' })
+      const result = await saveProposal(opportunityId, proposal)
+      setToast(
+        result.ok
+          ? { message: 'Borrador guardado', type: 'success' }
+          : { message: result.message, type: 'error' }
+      )
     } catch {
       setToast({ message: 'No se pudo guardar el borrador', type: 'error' })
     } finally {
@@ -128,10 +139,17 @@ export function ProposalGenerator({
     try {
       const history = messages.map((m) => ({ role: m.role, content: m.content }))
       const result = await editProposalWithChat(opportunityId, proposal, text, history)
-      setProposal(result.updatedProposal)
+      if (!result.ok) {
+        setMessages((prev) => prev.filter((m) => m.id !== optimistic.id))
+        setInput(text)
+        setToast({ message: result.message, type: 'error' })
+        return
+      }
+      const { updatedProposal, assistantMessage } = result.data
+      setProposal(updatedProposal)
       setMessages((prev) => [
         ...prev,
-        { id: `a-${Date.now()}`, role: 'ASSISTANT', content: result.assistantMessage },
+        { id: `a-${Date.now()}`, role: 'ASSISTANT', content: assistantMessage },
       ])
     } catch {
       setMessages((prev) => prev.filter((m) => m.id !== optimistic.id))
@@ -161,7 +179,7 @@ export function ProposalGenerator({
         </div>
 
         <div className="space-y-4 p-5">
-          {!hasProposal && (
+          {canManage && !hasProposal && (
             <p className="text-sm text-[#6b7280]">
               Generá un borrador de propuesta con IA a partir del perfil de tu empresa y los
               detalles de esta licitación. Después podés editarlo directamente o pedirle cambios
@@ -173,33 +191,38 @@ export function ProposalGenerator({
             ref={editorRef}
             value={proposal}
             onChange={(e) => setProposal(e.target.value)}
+            readOnly={!canManage}
             placeholder="El texto de la propuesta aparecerá acá. Generalo con IA o escribilo vos."
             className="min-h-[320px] w-full resize-none rounded-lg border border-[#e0f2fe] px-4 py-3 text-sm leading-relaxed text-[#0c1e3c] outline-none focus:border-[#06b6d4] focus:ring-1 focus:ring-[#06b6d4]"
           />
 
           <div className="flex flex-wrap gap-2">
-            <Button onClick={() => void runGeneration()} disabled={isGenerating}>
-              {isGenerating ? (
-                <span className="inline-flex items-center gap-2">
-                  <span className="h-4 w-4 animate-spin rounded-full border-2 border-white border-t-transparent" />
-                  Generando…
-                </span>
-              ) : (
-                <span className="inline-flex items-center gap-2">
-                  <i className="ti ti-sparkles" aria-hidden />
-                  {hasProposal ? 'Regenerar con IA' : 'Generar con IA'}
-                </span>
-              )}
-            </Button>
+            {canManage && (
+              <Button onClick={() => void runGeneration()} disabled={isGenerating}>
+                {isGenerating ? (
+                  <span className="inline-flex items-center gap-2">
+                    <span className="h-4 w-4 animate-spin rounded-full border-2 border-white border-t-transparent" />
+                    Generando…
+                  </span>
+                ) : (
+                  <span className="inline-flex items-center gap-2">
+                    <i className="ti ti-sparkles" aria-hidden />
+                    {hasProposal ? 'Regenerar con IA' : 'Generar con IA'}
+                  </span>
+                )}
+              </Button>
+            )}
             <Button variant="secondary" onClick={() => void handleExport()} disabled={!hasProposal}>
               <span className="inline-flex items-center gap-2">
                 <i className="ti ti-download" aria-hidden />
                 Descargar Word
               </span>
             </Button>
-            <Button variant="secondary" onClick={() => void handleSave()} disabled={isSaving}>
-              {isSaving ? 'Guardando…' : 'Guardar'}
-            </Button>
+            {canManage && (
+              <Button variant="secondary" onClick={() => void handleSave()} disabled={isSaving}>
+                {isSaving ? 'Guardando…' : 'Guardar'}
+              </Button>
+            )}
           </div>
         </div>
       </div>
@@ -239,7 +262,7 @@ export function ProposalGenerator({
           )}
         </div>
 
-        {messages.length === 0 && (
+        {canManage && messages.length === 0 && (
           <div className="border-t border-[#e0f2fe] px-4 pt-3">
             <div className="mb-2 text-xs font-medium text-[#6b7280]">Sugerencias</div>
             <div className="flex flex-wrap gap-2">
@@ -261,33 +284,39 @@ export function ProposalGenerator({
         )}
 
         <div className="border-t border-[#e0f2fe] p-3">
-          <div className="flex items-end gap-2">
-            <textarea
-              ref={inputRef}
-              value={input}
-              onChange={(e) => setInput(e.target.value)}
-              onKeyDown={handleKeyDown}
-              rows={1}
-              disabled={isSending}
-              placeholder="Pedí un cambio a la propuesta…"
-              className="max-h-28 flex-1 resize-none rounded-lg border border-[#e0f2fe] px-3 py-2 text-sm text-[#0c1e3c] focus:border-[#06b6d4] focus:outline-none disabled:opacity-60"
-            />
-            <button
-              type="button"
-              onClick={() => void sendInstruction()}
-              disabled={isSending || input.trim().length === 0}
-              className="flex h-9 shrink-0 items-center gap-1 rounded-lg bg-[#0c1e3c] px-4 text-sm font-medium text-white transition-opacity hover:opacity-90 disabled:opacity-50"
-            >
-              {isSending ? (
-                <span className="h-4 w-4 animate-spin rounded-full border-2 border-white border-t-transparent" />
-              ) : (
-                <>
-                  Enviar
-                  <span aria-hidden>→</span>
-                </>
-              )}
-            </button>
-          </div>
+          {!canManage ? (
+            <div className="py-2 text-center text-sm text-[#6b7280]">
+              Solo lectura: no se pueden pedir cambios.
+            </div>
+          ) : (
+            <div className="flex items-end gap-2">
+              <textarea
+                ref={inputRef}
+                value={input}
+                onChange={(e) => setInput(e.target.value)}
+                onKeyDown={handleKeyDown}
+                rows={1}
+                disabled={isSending}
+                placeholder="Pedí un cambio a la propuesta…"
+                className="max-h-28 flex-1 resize-none rounded-lg border border-[#e0f2fe] px-3 py-2 text-sm text-[#0c1e3c] focus:border-[#06b6d4] focus:outline-none disabled:opacity-60"
+              />
+              <button
+                type="button"
+                onClick={() => void sendInstruction()}
+                disabled={isSending || input.trim().length === 0}
+                className="flex h-9 shrink-0 items-center gap-1 rounded-lg bg-[#0c1e3c] px-4 text-sm font-medium text-white transition-opacity hover:opacity-90 disabled:opacity-50"
+              >
+                {isSending ? (
+                  <span className="h-4 w-4 animate-spin rounded-full border-2 border-white border-t-transparent" />
+                ) : (
+                  <>
+                    Enviar
+                    <span aria-hidden>→</span>
+                  </>
+                )}
+              </button>
+            </div>
+          )}
         </div>
       </div>
 
