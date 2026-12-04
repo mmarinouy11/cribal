@@ -12,6 +12,7 @@ import {
   dismissOpportunity,
   registerOutcome,
 } from '@/lib/actions/opportunities'
+import type { ActionResult } from '@/lib/authz/action-result'
 
 // One quick action per row, by EFFECTIVE status, plus a "Desestimar" icon where
 // valid. Optimistic via useTransition; Spanish error toast on failure.
@@ -36,17 +37,19 @@ export function OpportunityRowActions({
   const [resultadoOpen, setResultadoOpen] = useState(false)
   const canManage = useCanManage()
 
-  function errorToast(error: unknown, fallback: string) {
-    setToast({ message: error instanceof Error && error.message ? error.message : fallback, type: 'error' })
-  }
-
-  function run(action: () => Promise<void>, fallback: string) {
+  // Access and business errors come back as results (Spanish message); only an
+  // unexpected failure throws, and then the generic fallback is shown.
+  function run(action: () => Promise<ActionResult>, fallback: string) {
     startTransition(async () => {
       try {
-        await action()
+        const result = await action()
+        if (!result.ok) {
+          setToast({ message: result.message, type: 'error' })
+          return
+        }
         router.refresh()
-      } catch (error) {
-        errorToast(error, fallback)
+      } catch {
+        setToast({ message: fallback, type: 'error' })
       }
     })
   }

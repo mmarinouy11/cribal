@@ -29,13 +29,14 @@ export function NicheStatusActions({ id, status }: { id: string; status: NicheSt
   function change(next: NicheStatus) {
     startTransition(async () => {
       try {
-        await updateNicheStatus(id, next)
+        const result = await updateNicheStatus(id, next)
+        if (!result.ok) {
+          setToast({ message: result.message, type: 'error' })
+          return
+        }
         router.refresh()
-      } catch (error) {
-        setToast({
-          message: error instanceof Error && error.message ? error.message : 'No se pudo actualizar',
-          type: 'error',
-        })
+      } catch {
+        setToast({ message: 'No se pudo actualizar', type: 'error' })
       }
     })
   }

@@ -4,6 +4,7 @@ import { useEffect, useMemo, useRef, useState, useTransition } from 'react'
 import { usePathname, useRouter } from 'next/navigation'
 import { enterAdminView, selectCompany } from '@/lib/actions/company-selection'
 import { cn } from '@/lib/cn'
+import type { ActionResult } from '@/lib/authz/action-result'
 import { pathAfterSwitch } from '@/lib/company/switch-path'
 
 export interface CompanyChoice {
@@ -66,13 +67,17 @@ export function CompanySwitcher({ companies, activeId, activeName, allCompanies,
     )
   }
 
-  function switchTo(action: () => Promise<void>) {
+  function switchTo(action: () => Promise<ActionResult>) {
     setOpen(false)
     setQuery('')
     setError(null)
     startTransition(async () => {
       try {
-        await action()
+        const result = await action()
+        if (!result.ok) {
+          setError(result.message)
+          return
+        }
         const target = pathAfterSwitch(pathname)
         if (target) router.push(target)
         router.refresh()

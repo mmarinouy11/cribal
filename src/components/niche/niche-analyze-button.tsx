@@ -21,12 +21,16 @@ export function NicheAnalyzeButton({ nicheId, hasAnalysis }: NicheAnalyzeButtonP
 
   function run() {
     startTransition(async () => {
-      const result = await analyzeNiche(nicheId)
-      if (result.success) {
-        setToast({ message: 'Análisis del nicho completado', type: 'success' })
-        router.refresh()
-      } else {
-        setToast({ message: result.error ?? 'No se pudo analizar el nicho', type: 'error' })
+      try {
+        const result = await analyzeNiche(nicheId)
+        if (result.ok) {
+          setToast({ message: 'Análisis del nicho completado', type: 'success' })
+          router.refresh()
+        } else {
+          setToast({ message: result.message, type: 'error' })
+        }
+      } catch {
+        setToast({ message: 'No se pudo analizar el nicho', type: 'error' })
       }
     })
   }

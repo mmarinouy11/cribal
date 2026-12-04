@@ -38,7 +38,11 @@ export function CompanyStatusToggle({
   function handleToggle() {
     startTransition(async () => {
       try {
-        await setCompanyRegistrationStatus(companyId, nextStatus)
+        const result = await setCompanyRegistrationStatus(companyId, nextStatus)
+        if (!result.ok) {
+          setToast({ message: result.message, type: 'error' })
+          return
+        }
         router.refresh()
       } catch {
         setToast({ message: 'No se pudo cambiar el estado', type: 'error' })
@@ -70,7 +74,11 @@ export function ViewAsButton({ companyId }: { companyId: string }) {
   function handleView() {
     startTransition(async () => {
       try {
-        await enterAdminView(companyId)
+        const result = await enterAdminView(companyId)
+        if (!result.ok) {
+          setToast({ message: result.message, type: 'error' })
+          return
+        }
         router.push('/tablero')
         router.refresh()
       } catch {
@@ -97,7 +105,11 @@ export function CompanyRunButton({ companyId }: { companyId: string }) {
   function handleRun() {
     startTransition(async () => {
       try {
-        await triggerCompanyPipeline(companyId)
+        const result = await triggerCompanyPipeline(companyId)
+        if (!result.ok) {
+          setToast({ message: result.message, type: 'error' })
+          return
+        }
         setToast({ message: 'Criba iniciada', type: 'success' })
       } catch {
         setToast({ message: 'No se pudo iniciar la criba', type: 'error' })
@@ -125,7 +137,11 @@ export function UserRoleToggle({ userId, role }: { userId: string; role: UserRol
   function handleToggle() {
     startTransition(async () => {
       try {
-        await setUserRole(userId, nextRole)
+        const result = await setUserRole(userId, nextRole)
+        if (!result.ok) {
+          setToast({ message: result.message, type: 'error' })
+          return
+        }
         router.refresh()
       } catch {
         setToast({ message: 'No se pudo cambiar el rol', type: 'error' })
@@ -153,7 +169,11 @@ export function UserResetPasswordButton({ userId }: { userId: string }) {
     }
     startTransition(async () => {
       try {
-        await resetUserPassword(userId)
+        const result = await resetUserPassword(userId)
+        if (!result.ok) {
+          setToast({ message: result.message, type: 'error' })
+          return
+        }
         setToast({ message: 'Contraseña reseteada y email enviado', type: 'success' })
       } catch {
         setToast({ message: 'No se pudo resetear la contraseña', type: 'error' })
@@ -178,7 +198,11 @@ export function RunAllButton() {
   function handleRunAll() {
     startTransition(async () => {
       try {
-        await triggerAllPipelines()
+        const result = await triggerAllPipelines()
+        if (!result.ok) {
+          setToast({ message: result.message, type: 'error' })
+          return
+        }
         setToast({ message: 'Criba iniciada para todas las empresas', type: 'success' })
       } catch {
         setToast({ message: 'No se pudo iniciar la criba', type: 'error' })

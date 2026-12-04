@@ -118,7 +118,7 @@ export function ConfigForm({
     savingRef.current = true
     setSaveStatus('saving')
     try {
-      await updateCompanyConfig({
+      const result = await updateCompanyConfig({
         notificationEmails: state.notificationEmails,
         minimumScore: state.minimumScore,
         lookbackDays: state.lookbackDays,
@@ -128,6 +128,11 @@ export function ConfigForm({
         customAiPrompt: state.customAiPrompt,
         emailOnlyWhenRelevant: state.emailOnlyWhenRelevant,
       })
+      if (!result.ok) {
+        setSaveStatus('error')
+        setToast({ message: result.message, type: 'error' })
+        return
+      }
       setSaveStatus('saved')
       setTimeout(() => setSaveStatus((s) => (s === 'saved' ? 'idle' : s)), 3000)
     } catch {
@@ -232,8 +237,9 @@ export function ConfigForm({
   function handleTestFeeds() {
     startTesting(async () => {
       try {
-        const results = await testRssFeeds(form.rssFeeds)
-        setFeedResults(results)
+        const result = await testRssFeeds(form.rssFeeds)
+        if (result.ok) setFeedResults(result.data)
+        else setToast({ message: result.message, type: 'error' })
       } catch {
         setToast({ message: 'No se pudieron probar los feeds', type: 'error' })
       }

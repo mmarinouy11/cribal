@@ -13,6 +13,7 @@ import {
   dismissOpportunity,
   registerOutcome,
 } from '@/lib/actions/opportunities'
+import type { ActionResult } from '@/lib/authz/action-result'
 
 type AdvanceTarget = 'PROCESANDO' | 'PENDIENTE_RESPUESTA' | 'OFERTADA' | 'NUEVA'
 
@@ -46,44 +47,37 @@ export function OpportunityActions({
   // Computed CERRADA: an auto-closing status whose closing instant has passed.
   const computedClosed = AUTO_CLOSING.includes(status) && closingHasPassed
 
-  function errorToast(error: unknown, fallback: string) {
-    const message = error instanceof Error && error.message ? error.message : fallback
-    setToast({ message, type: 'error' })
+  // Access and business errors come back as results (Spanish message); only an
+  // unexpected failure throws, and then the generic fallback is shown.
+  function run(action: () => Promise<ActionResult>, fallback: string, onDone?: () => void) {
+    startTransition(async () => {
+      try {
+        const result = await action()
+        if (!result.ok) {
+          setToast({ message: result.message, type: 'error' })
+          return
+        }
+        onDone?.()
+        router.refresh()
+      } catch {
+        setToast({ message: fallback, type: 'error' })
+      }
+    })
   }
 
   function advance(target: AdvanceTarget) {
-    startTransition(async () => {
-      try {
-        await advanceOpportunity(id, target)
-        router.refresh()
-      } catch (error) {
-        errorToast(error, 'No se pudo actualizar la oportunidad')
-      }
-    })
+    run(() => advanceOpportunity(id, target), 'No se pudo actualizar la oportunidad')
   }
 
   function setOutcome(result: OpportunityOutcome) {
-    startTransition(async () => {
-      try {
-        await registerOutcome(id, result)
-        router.refresh()
-      } catch (error) {
-        errorToast(error, 'No se pudo registrar el resultado')
-      }
-    })
+    run(() => registerOutcome(id, result), 'No se pudo registrar el resultado')
   }
 
   function confirmDismiss(reason: string, comment: string) {
     if (!reason) return
-    startTransition(async () => {
-      try {
-        await dismissOpportunity(id, reason, comment)
-        setDialogOpen(false)
-        router.refresh()
-      } catch (error) {
-        errorToast(error, 'No se pudo desestimar la oportunidad')
-      }
-    })
+    run(() => dismissOpportunity(id, reason, comment), 'No se pudo desestimar la oportunidad', () =>
+      setDialogOpen(false)
+    )
   }
 
   const dismissButton = (

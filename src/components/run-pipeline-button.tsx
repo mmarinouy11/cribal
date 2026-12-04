@@ -39,7 +39,12 @@ export function RunPipelineButton({ label = 'Correr la criba ahora' }: RunPipeli
     setState('running')
     const clickedAt = Date.now()
     try {
-      await triggerRun()
+      const started = await triggerRun()
+      if (!started.ok) {
+        setState('idle')
+        setToast({ message: started.message, type: 'error' })
+        return
+      }
     } catch {
       setState('idle')
       setToast({ message: 'No se pudo iniciar la criba', type: 'error' })
@@ -51,7 +56,9 @@ export function RunPipelineButton({ label = 'Correr la criba ahora' }: RunPipeli
     try {
       for (let attempt = 0; attempt < POLL_MAX_ATTEMPTS; attempt++) {
         await wait(POLL_INTERVAL_MS)
-        const latest = await getLatestRunStatus()
+        const result = await getLatestRunStatus()
+        if (!result.ok) break
+        const latest = result.data
         // A run of ours that has finished since we clicked.
         const finishedForUs =
           latest?.finishedAt && new Date(latest.finishedAt).getTime() >= clickedAt - 2000

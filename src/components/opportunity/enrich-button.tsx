@@ -17,7 +17,11 @@ export function EnrichButton({ opportunityId }: { opportunityId: string }) {
   function handleClick() {
     startTransition(async () => {
       try {
-        await triggerEnrichment(opportunityId)
+        const result = await triggerEnrichment(opportunityId)
+        if (!result.ok) {
+          setToast({ message: result.message, type: 'error' })
+          return
+        }
         setToast({ message: 'Datos actualizados desde ARCE', type: 'success' })
         router.refresh()
       } catch {

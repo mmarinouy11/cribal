@@ -132,11 +132,15 @@ export function CompanyForms({
     event.preventDefault()
     startSaving(async () => {
       try {
-        await updateCompanyConfig({
+        const result = await updateCompanyConfig({
           description: search.description,
           capabilities: search.capabilities,
           relevantKeywords: search.relevantKeywords,
         })
+        if (!result.ok) {
+          setToast({ message: result.message, type: 'error' })
+          return
+        }
         setSearchSaved(search)
         setToast({ message: 'Perfil de búsqueda guardado', type: 'success' })
       } catch {
@@ -149,7 +153,11 @@ export function CompanyForms({
     event.preventDefault()
     startSaving(async () => {
       try {
-        await updateCompanyProfile({ ...proposal })
+        const result = await updateCompanyProfile({ ...proposal })
+        if (!result.ok) {
+          setToast({ message: result.message, type: 'error' })
+          return
+        }
         setProposalSaved(proposal)
         setToast({ message: 'Datos para propuestas guardados', type: 'success' })
       } catch {

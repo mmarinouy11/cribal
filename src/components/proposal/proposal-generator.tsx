@@ -88,7 +88,11 @@ export function ProposalGenerator({
     setIsGenerating(true)
     try {
       const result = await generateProposal(opportunityId)
-      setProposal(result)
+      if (!result.ok) {
+        setToast({ message: result.message, type: 'error' })
+        return
+      }
+      setProposal(result.data)
       setToast({ message: 'Propuesta generada', type: 'success' })
     } catch {
       setToast({ message: 'No se pudo generar la propuesta', type: 'error' })
@@ -100,8 +104,12 @@ export function ProposalGenerator({
   async function handleSave() {
     setIsSaving(true)
     try {
-      await saveProposal(opportunityId, proposal)
-      setToast({ message: 'Borrador guardado', type: 'success' })
+      const result = await saveProposal(opportunityId, proposal)
+      setToast(
+        result.ok
+          ? { message: 'Borrador guardado', type: 'success' }
+          : { message: result.message, type: 'error' }
+      )
     } catch {
       setToast({ message: 'No se pudo guardar el borrador', type: 'error' })
     } finally {
@@ -131,10 +139,17 @@ export function ProposalGenerator({
     try {
       const history = messages.map((m) => ({ role: m.role, content: m.content }))
       const result = await editProposalWithChat(opportunityId, proposal, text, history)
-      setProposal(result.updatedProposal)
+      if (!result.ok) {
+        setMessages((prev) => prev.filter((m) => m.id !== optimistic.id))
+        setInput(text)
+        setToast({ message: result.message, type: 'error' })
+        return
+      }
+      const { updatedProposal, assistantMessage } = result.data
+      setProposal(updatedProposal)
       setMessages((prev) => [
         ...prev,
-        { id: `a-${Date.now()}`, role: 'ASSISTANT', content: result.assistantMessage },
+        { id: `a-${Date.now()}`, role: 'ASSISTANT', content: assistantMessage },
       ])
     } catch {
       setMessages((prev) => prev.filter((m) => m.id !== optimistic.id))

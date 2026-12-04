@@ -11,7 +11,7 @@ import assert from 'node:assert/strict'
 import test from 'node:test'
 import { readdirSync, readFileSync, statSync } from 'node:fs'
 import { join, relative } from 'node:path'
-import { analyzeEntryPoints, destructuredExports } from '../entrypoint-scan'
+import { analyzeEntryPoints, destructuredExports, scanFunctions } from '../entrypoint-scan'
 
 const ROOT = join(__dirname, '..', '..', '..', '..')
 const SRC = join(ROOT, 'src')
@@ -113,6 +113,23 @@ test('platform-admin entries still check the DB-loaded platform role', () => {
     const found = all.find((e) => e.key === key)
     assert.ok(found?.hasContext && found.hasPlatformCheck, `${key} must call getRequestContext + requirePlatformAdmin/isPlatformAdmin`)
   }
+})
+
+test('every guarded server action returns a typed result (runAction), never throws access errors', () => {
+  const sources = new Map<string, string>()
+  const checked = actions.filter(
+    (e) => (e.hasContext && e.hasGuard) || ALLOW_LIST[e.key]?.kind === 'platform-admin'
+  )
+  assert.ok(checked.length >= 20, `only ${checked.length} actions checked`)
+  const missing = checked
+    .filter((e) => {
+      const [file, name] = e.key.split('#')
+      if (!sources.has(file)) sources.set(file, readFileSync(join(ROOT, file), 'utf8'))
+      const fn = scanFunctions(sources.get(file) ?? '').find((f) => f.exported && f.name === name)
+      return !fn || !/\brunAction\s*\(/.test(fn.body)
+    })
+    .map((e) => e.key)
+  assert.deepEqual(missing, [])
 })
 
 test('the allow-list has no stale entries', () => {

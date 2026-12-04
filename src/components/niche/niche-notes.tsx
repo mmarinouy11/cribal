@@ -24,7 +24,11 @@ export function NicheNotes({ nicheId, initialNotes }: NicheNotesProps) {
   function save() {
     startTransition(async () => {
       try {
-        await updateNicheNotes(nicheId, notes)
+        const result = await updateNicheNotes(nicheId, notes)
+        if (!result.ok) {
+          setToast({ message: result.message, type: 'error' })
+          return
+        }
         setSaved(notes)
         setToast({ message: 'Notas guardadas', type: 'success' })
       } catch {

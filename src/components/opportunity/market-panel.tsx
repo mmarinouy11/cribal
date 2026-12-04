@@ -60,11 +60,11 @@ export function MarketPanel({ opportunityId, status, analysis }: MarketPanelProp
     setIsAnalyzing(true)
     try {
       const result = await triggerMarketAnalysis(opportunityId)
-      if (result.success) {
+      if (result.ok) {
         setToast({ message: 'Análisis de mercado completado', type: 'success' })
         router.refresh()
       } else {
-        setToast({ message: result.error ?? 'No se pudo analizar el mercado', type: 'error' })
+        setToast({ message: result.message, type: 'error' })
       }
     } catch {
       setToast({ message: 'No se pudo analizar el mercado', type: 'error' })

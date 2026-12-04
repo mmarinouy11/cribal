@@ -11,9 +11,12 @@ export function AdminViewBanner({ companyName }: { companyName: string }) {
 
   function exit() {
     startTransition(async () => {
-      await exitAdminView()
-      router.push('/admin')
-      router.refresh()
+      try {
+        await exitAdminView()
+      } finally {
+        router.push('/admin')
+        router.refresh()
+      }
     })
   }
 

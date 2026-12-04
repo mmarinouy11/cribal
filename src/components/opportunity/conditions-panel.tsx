@@ -31,11 +31,12 @@ export function ConditionsPanel({ opportunityId, analysis }: ConditionsPanelProp
 
   function run() {
     startTransition(async () => {
-      const result = await analyzeConditions(opportunityId)
-      if (result.success) {
-        router.refresh()
-      } else {
-        setToast({ message: result.error ?? 'No se pudieron analizar las condiciones', type: 'error' })
+      try {
+        const result = await analyzeConditions(opportunityId)
+        if (result.ok) router.refresh()
+        else setToast({ message: result.message, type: 'error' })
+      } catch {
+        setToast({ message: 'No se pudieron analizar las condiciones', type: 'error' })
       }
     })
   }
