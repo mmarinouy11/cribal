@@ -37,17 +37,46 @@ export const NAV: NavItem[] = [
 export const CTA_PRIMARY = { label: 'Probá gratis', href: '/register?plan=socio' }
 export const CTA_LOGIN = { label: 'Iniciar sesión', href: '/login' }
 
+/** The two audience CTAs, used with the same visual weight (hero, final CTA). */
+export const AUDIENCE_CTAS = {
+  empresa: { label: 'Para mi empresa: probá 14 días', href: '/register?plan=empresa' },
+  socio: { label: 'Para mis clientes: probá 30 días', href: '/register?plan=socio' },
+} as const
+
+/** The socio trial CTA used on /socios. */
+export const SOCIO_TRIAL_CTA = {
+  label: 'Probá 30 días gratis con hasta 5 clientes',
+  href: '/register?plan=socio',
+} as const
+
 export const HERO = {
-  title: 'Las licitaciones de todos tus clientes, en un solo tablero.',
+  title: 'Ganá más licitaciones del Estado. Para tu empresa o para todos tus clientes.',
   // Kept for reference / A-B, intentionally not rendered:
   altTitles: [
-    'Vendé más al Estado por tus clientes, sin revisar ARCE a mano.',
-    'Si gestionás licitaciones para otros, Cribal trabaja para vos.',
+    'Las licitaciones del Estado que te convienen, sin revisar ARCE a mano.',
+    'Las licitaciones de todos tus clientes, en un solo tablero.',
   ],
   subtitle:
-    'Cribal lee cada publicación de ARCE, la cruza con el perfil de cada cliente y te avisa qué conviene, qué vence y dónde hay demanda que nadie cubrió. Probá 30 días gratis con hasta 5 clientes, sin tarjeta.',
-  primary: { label: 'Probá 30 días gratis con hasta 5 clientes', href: '/register?plan=socio' },
-  secondary: { label: 'Soy empresa: probá 14 días', href: '/register?plan=empresa' },
+    'Cribal lee cada publicación de ARCE, la cruza con tu perfil y te avisa qué conviene, qué vence y dónde hay demanda que nadie cubrió.',
+  /** Variant for studios / consultants (?para=estudios). */
+  socio: {
+    title: 'Las licitaciones de todos tus clientes, en un solo tablero.',
+    subtitle:
+      'Cribal lee cada publicación de ARCE, la cruza con el perfil de cada cliente y te avisa qué conviene, qué vence y dónde hay demanda que nadie cubrió. Probá 30 días gratis con hasta 5 clientes, sin tarjeta.',
+  },
+} as const
+
+/** Fictional dashboard of the hero illustration (no real organisms). */
+export const HERO_ILLUSTRATION = {
+  selector: 'Todas mis empresas',
+  clientsChip: '3 clientes',
+  clients: ['Cliente A', 'Cliente B', 'Cliente C'],
+  rows: [
+    { item: 'Equipos informáticos', tag: 'Cierra en 2 días', tone: 'urgent' },
+    { item: 'Servicio de limpieza', tag: 'Nicho desierto', tone: 'niche' },
+    { item: 'Mobiliario de oficina', tag: 'Relevante', tone: 'relevant' },
+    { item: 'Mantenimiento edilicio', tag: 'Cierra en 6 días', tone: 'later' },
+  ],
 } as const
 
 export interface Fact {
@@ -235,9 +264,7 @@ export function ivaFaq(): FaqItem[] {
 }
 
 export const FINAL_CTA = {
-  heading: 'Probá Cribal 30 días con tus clientes.',
-  primary: HERO.primary,
-  secondary: HERO.secondary,
+  heading: 'Probá Cribal gratis: 14 días para tu empresa, 30 días con tus clientes.',
 } as const
 
 export const CAMARA = {
@@ -316,7 +343,7 @@ const TRIAL_LINE = 'Probá 30 días gratis con hasta 5 clientes.'
 
 export const SEO = {
   home: {
-    title: 'Cribal — Licitaciones del Estado para estudios, consultores y empresas',
+    title: 'Cribal — Licitaciones del Estado para empresas, estudios y consultores',
     description: `Gestioná las licitaciones de ARCE de todos tus clientes en un tablero. Alertas, nichos y precios de referencia. ${TRIAL_LINE}`,
     twitterDescription: `Gestioná las licitaciones de ARCE de todos tus clientes en un tablero. ${TRIAL_LINE}`,
   },

@@ -74,7 +74,7 @@ test('six differentiators, the last one is the branded report', () => {
 test('cámara copy, and the section comes before the final CTA on the home page', () => {
   assert.equal(CAMARA.body, 'Ofrecé Cribal a tus empresas asociadas, con informe sectorial. Hablemos.')
   const page = readFileSync(join(__dirname, '..', '..', '..', 'app', 'page.tsx'), 'utf8')
-  assert.ok(page.indexOf('<CamaraSection />') < page.indexOf('<FinalCta />'))
+  assert.ok(page.indexOf('<CamaraSection />') < page.indexOf('<FinalCta '))
 })
 
 test('footer: the agreed links plus contact', () => {

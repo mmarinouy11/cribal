@@ -19,6 +19,7 @@ import { PricingTable } from '@/components/landing/pricing-table'
 import { NewsletterSection } from '@/components/landing/newsletter-section'
 import { LandingJsonLd } from '@/components/landing/json-ld'
 import { homeFaq, SEO } from '@/content/landing/copy'
+import { resolvePersona, type SearchParams } from '@/content/landing/persona'
 
 export const metadata: Metadata = {
   title: SEO.home.title,
@@ -38,14 +39,17 @@ export const metadata: Metadata = {
   },
 }
 
-export default function LandingPage() {
+// The ?para=estudios / utm_campaign variant keeps canonical '/' (metadata above),
+// so it never duplicates the page for search engines.
+export default function LandingPage({ searchParams }: { searchParams?: SearchParams }) {
+  const persona = resolvePersona(searchParams)
   return (
     <div className="min-h-screen bg-[#f0f9ff] text-[#475569]">
       <LandingJsonLd />
-      <LandingAnalytics />
+      <LandingAnalytics persona={persona} />
       <LandingHeader />
       <main>
-        <Hero />
+        <Hero persona={persona} />
         <ProblemFacts />
         <SocioSteps />
         <Differentiators />
@@ -54,7 +58,7 @@ export default function LandingPage() {
         <Section labelledBy="precios" className="bg-white">
           <SectionHeading id="precios">Precios</SectionHeading>
           <div className="mt-8">
-            <PricingTable />
+            <PricingTable persona={persona} />
           </div>
         </Section>
 
@@ -65,7 +69,7 @@ export default function LandingPage() {
         <TrustSection />
         <Faq items={homeFaq()} />
         <CamaraSection />
-        <FinalCta />
+        <FinalCta persona={persona} />
       </main>
       <LandingFooter />
     </div>

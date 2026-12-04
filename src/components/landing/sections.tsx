@@ -5,8 +5,11 @@ import Image from 'next/image'
 import { cn } from '@/lib/cn'
 import { buttonClass } from '@/components/ui/button-styles'
 import { TrackedLink } from '@/components/landing/analytics'
+import { orderByPersona, type Persona } from '@/content/landing/persona'
 import {
+  AUDIENCE_CTAS,
   HERO,
+  HERO_ILLUSTRATION,
   PROBLEM,
   SOCIO_STEPS,
   DIFFERENTIATORS,
@@ -57,32 +60,46 @@ export function SectionHeading({ id, children }: { id?: string; children: ReactN
   )
 }
 
-/** A fictional consolidated multi-client tablero (no real organisms or logos). */
-function HeroIllustration() {
-  const rows = [
-    { client: 'Cliente A', item: 'Equipos informáticos', tag: 'Cierra en 2 días', tone: '#f59e0b' },
-    { client: 'Cliente B', item: 'Servicio de limpieza', tag: 'Nicho desierto', tone: '#06b6d4' },
-    { client: 'Cliente C', item: 'Mobiliario de oficina', tag: 'Relevante', tone: '#0c1e3c' },
-    { client: 'Cliente A', item: 'Mantenimiento edilicio', tag: 'Cierra en 6 días', tone: '#94a3b8' },
-  ]
+const ROW_TONE: Record<(typeof HERO_ILLUSTRATION.rows)[number]['tone'], string> = {
+  urgent: '#f59e0b',
+  niche: '#06b6d4',
+  relevant: '#0c1e3c',
+  later: '#94a3b8',
+}
+
+/**
+ * A fictional company tablero (no real organisms or logos) with a visual — not
+ * functional — company selector. `selectorOpen` shows its client list (SocioBand).
+ */
+export function HeroIllustration({ selectorOpen = false }: { selectorOpen?: boolean }) {
+  const ill = HERO_ILLUSTRATION
   return (
-    <div className="rounded-2xl border border-[#1e3a5f] bg-white/95 p-4 shadow-xl" aria-hidden>
-      <div className="mb-3 flex items-center justify-between">
-        <span className="text-xs font-semibold uppercase tracking-[0.4px] text-[#94a3b8]">
-          Tablero · 3 clientes
+    <div className="relative rounded-2xl border border-[#1e3a5f] bg-white/95 p-4 shadow-xl" aria-hidden>
+      <div className="mb-3 flex items-center gap-2">
+        <span className="inline-flex items-center gap-1 rounded-md border border-[#e0f2fe] bg-[#f8fafc] px-2.5 py-1 text-xs font-medium text-[#0c1e3c]">
+          {ill.selector}
+          <span className="text-[#94a3b8]">▾</span>
         </span>
-        <span className="text-xs text-[#94a3b8]">Hoy</span>
+        <span className="rounded-full bg-[#e0f2fe] px-2 py-0.5 text-[11px] font-medium text-[#0e7490]">
+          {ill.clientsChip}
+        </span>
       </div>
-      <div className="space-y-2">
-        {rows.map((r, i) => (
-          <div key={i} className="flex items-center justify-between gap-3 rounded-lg border border-[#e0f2fe] px-3 py-2">
-            <div className="min-w-0">
-              <div className="truncate text-sm font-medium text-[#0c1e3c]">{r.item}</div>
-              <div className="text-xs text-[#94a3b8]">{r.client}</div>
+      {selectorOpen && (
+        <div className="absolute left-4 top-12 z-10 w-44 rounded-lg border border-[#e0f2fe] bg-white py-1 shadow-lg">
+          {ill.clients.map((c) => (
+            <div key={c} className="px-3 py-1.5 text-xs text-[#0c1e3c]">
+              {c}
             </div>
+          ))}
+        </div>
+      )}
+      <div className="space-y-2">
+        {ill.rows.map((r) => (
+          <div key={r.item} className="flex items-center justify-between gap-3 rounded-lg border border-[#e0f2fe] px-3 py-2">
+            <div className="min-w-0 truncate text-sm font-medium text-[#0c1e3c]">{r.item}</div>
             <span
               className="shrink-0 rounded-full px-2 py-0.5 text-[11px] font-medium text-white"
-              style={{ backgroundColor: r.tone }}
+              style={{ backgroundColor: ROW_TONE[r.tone] }}
             >
               {r.tag}
             </span>
@@ -93,34 +110,57 @@ function HeroIllustration() {
   )
 }
 
-export function Hero() {
+const CTA_SIZE = 'w-full justify-center px-5 py-2.5 text-sm sm:w-auto'
+/** Solid cyan and solid white (with border): same size, same weight. */
+const CTA_SOLID_CYAN = cn(buttonClass('primary', 'md'), CTA_SIZE)
+const CTA_SOLID_WHITE = cn(
+  'inline-flex items-center gap-2 rounded-lg border border-[#e0f2fe] bg-white font-medium text-[#0c1e3c] transition-colors hover:bg-[#f0f9ff]',
+  CTA_SIZE
+)
+
+/** The two audience CTAs (empresa / socio), ordered by persona, equal weight. */
+export function AudienceCtas({
+  persona,
+  location,
+  className,
+}: {
+  persona: Persona
+  location: string
+  className?: string
+}) {
+  const ctas = orderByPersona(persona, {
+    empresa: { ...AUDIENCE_CTAS.empresa, event: 'cta_company_click' },
+    socio: { ...AUDIENCE_CTAS.socio, event: 'cta_partner_click' },
+  })
+  return (
+    <div className={cn('flex flex-col gap-3 sm:flex-row', className)}>
+      {ctas.map((cta, i) => (
+        <TrackedLink
+          key={cta.href}
+          href={cta.href}
+          event={cta.event}
+          eventProps={{ location, persona }}
+          className={i === 0 ? CTA_SOLID_CYAN : CTA_SOLID_WHITE}
+        >
+          {cta.label}
+        </TrackedLink>
+      ))}
+    </div>
+  )
+}
+
+export function Hero({ persona = 'neutral' }: { persona?: Persona }) {
   const hasImage = heroImageExists()
+  const copy = persona === 'socio' ? HERO.socio : HERO
   return (
     <section className="bg-[#0c1e3c] px-4 py-16 text-white sm:py-24" aria-labelledby="hero-title">
       <div className="mx-auto grid max-w-6xl items-center gap-10 md:grid-cols-2">
         <div>
           <h1 id="hero-title" className="text-balance text-3xl font-semibold tracking-[-0.5px] sm:text-5xl">
-            {HERO.title}
+            {copy.title}
           </h1>
-          <p className="mt-4 text-pretty text-base text-[#cbd5e1] sm:text-lg">{HERO.subtitle}</p>
-          <div className="mt-7 flex flex-col gap-3 sm:flex-row">
-            <TrackedLink
-              href={HERO.primary.href}
-              event="cta_partner_click"
-              eventProps={{ location: 'hero' }}
-              className={buttonClass('primary', 'md')}
-            >
-              {HERO.primary.label}
-            </TrackedLink>
-            <TrackedLink
-              href={HERO.secondary.href}
-              event="cta_company_click"
-              eventProps={{ location: 'hero' }}
-              className="inline-flex items-center justify-center rounded-lg border border-[#334e68] px-4 py-2 text-sm font-medium text-white transition-colors hover:bg-white/10"
-            >
-              {HERO.secondary.label}
-            </TrackedLink>
-          </div>
+          <p className="mt-4 text-pretty text-base text-[#cbd5e1] sm:text-lg">{copy.subtitle}</p>
+          <AudienceCtas persona={persona} location="hero" className="mt-7" />
         </div>
         <div>
           {hasImage ? (
@@ -323,31 +363,14 @@ export function Faq({ items, id = 'faq' }: { items: FaqItem[]; id?: string }) {
   )
 }
 
-export function FinalCta() {
+export function FinalCta({ persona = 'neutral' }: { persona?: Persona }) {
   return (
     <section className="bg-[#0c1e3c] px-4 py-16 text-center text-white sm:py-20">
       <div className="mx-auto max-w-3xl">
         <h2 className="text-balance text-2xl font-semibold tracking-[-0.3px] sm:text-3xl">
           {FINAL_CTA.heading}
         </h2>
-        <div className="mt-7 flex flex-col justify-center gap-3 sm:flex-row">
-          <TrackedLink
-            href={FINAL_CTA.primary.href}
-            event="cta_partner_click"
-            eventProps={{ location: 'final' }}
-            className={buttonClass('primary', 'md')}
-          >
-            {FINAL_CTA.primary.label}
-          </TrackedLink>
-          <TrackedLink
-            href={FINAL_CTA.secondary.href}
-            event="cta_company_click"
-            eventProps={{ location: 'final' }}
-            className="inline-flex items-center justify-center rounded-lg border border-[#334e68] px-4 py-2 text-sm font-medium text-white transition-colors hover:bg-white/10"
-          >
-            {FINAL_CTA.secondary.label}
-          </TrackedLink>
-        </div>
+        <AudienceCtas persona={persona} location="final" className="mt-7 justify-center" />
       </div>
     </section>
   )

@@ -13,7 +13,7 @@ import {
   SectionHeading,
 } from '@/components/landing/sections'
 import { PricingTable } from '@/components/landing/pricing-table'
-import { HERO, SEO, SOCIOS_PAGE, socioFaq } from '@/content/landing/copy'
+import { SEO, SOCIO_TRIAL_CTA, SOCIOS_PAGE, socioFaq } from '@/content/landing/copy'
 
 export const metadata: Metadata = {
   title: SEO.socios.title,
@@ -44,7 +44,7 @@ export default function SociosPage() {
           title={SOCIOS_PAGE.title}
           pain={SOCIOS_PAGE.pain}
           promise={SOCIOS_PAGE.promise}
-          primary={HERO.primary}
+          primary={SOCIO_TRIAL_CTA}
           secondary={{ label: 'Ver precios', href: '/precios' }}
           primaryEvent="cta_partner_click"
         />
