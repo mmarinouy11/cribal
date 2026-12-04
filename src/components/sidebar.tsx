@@ -4,10 +4,14 @@ import Link from 'next/link'
 import { usePathname } from 'next/navigation'
 import { signOut } from 'next-auth/react'
 import { LogoMark } from '@/components/ui/logo'
+import { CompanySwitcher, type CompanyChoice } from '@/components/company/company-switcher'
 import { cn } from '@/lib/cn'
 
 interface SidebarProps {
-  companyName: string
+  /** Verified active company (null when the user can access none). */
+  activeCompany: CompanyChoice | null
+  /** Every company the user can access; the selector shows when there are 2+. */
+  companies: CompanyChoice[]
   userName: string
   userEmail: string
   isAdmin: boolean
@@ -41,7 +45,7 @@ function initials(name: string): string {
   return (parts[0][0] + parts[parts.length - 1][0]).toUpperCase()
 }
 
-export function Sidebar({ companyName, userName, userEmail, isAdmin }: SidebarProps) {
+export function Sidebar({ activeCompany, companies, userName, userEmail, isAdmin }: SidebarProps) {
   const pathname = usePathname()
   const navItems = isAdmin ? [...NAV_ITEMS, ADMIN_NAV_ITEM] : NAV_ITEMS
 
@@ -56,9 +60,11 @@ export function Sidebar({ companyName, userName, userEmail, isAdmin }: SidebarPr
           cribal
         </span>
       </div>
-      <div className="truncate px-4 pt-1 text-[11px] tracking-[0.2px] text-[#4b8fa8]">
-        {companyName}
-      </div>
+      <CompanySwitcher
+        companies={companies}
+        activeId={activeCompany?.id ?? null}
+        activeName={activeCompany?.name ?? 'Sin empresa'}
+      />
 
       <div className="my-2 border-t border-[#1e3a5f]" />
 

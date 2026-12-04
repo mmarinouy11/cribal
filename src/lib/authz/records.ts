@@ -42,6 +42,12 @@ export async function opportunityOwner(opportunityId: string): Promise<string | 
   return row?.companyId ?? null
 }
 
+export async function nicheOwner(nicheId: string): Promise<string | null> {
+  if (!nicheId) return null
+  const row = await prisma.niche.findUnique({ where: { id: nicheId }, select: { companyId: true } })
+  return row?.companyId ?? null
+}
+
 export async function runOwner(runId: string): Promise<string | null> {
   if (!runId) return null
   const row = await prisma.run.findUnique({ where: { id: runId }, select: { companyId: true } })

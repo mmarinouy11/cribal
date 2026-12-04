@@ -2,22 +2,16 @@
 
 import type { RunStatus } from '@prisma/client'
 import { prisma } from '@/lib/db/prisma'
-import {
-  getActiveCompanyScope,
-  getRequestContext,
-  requireCompanyAccess,
-} from '@/lib/authz/request-context'
+import { getActiveCompanyScope, getRequestContext } from '@/lib/authz/request-context'
 import { scopedWhere } from '@/lib/authz/guards'
 import { runPipeline } from '@/lib/pipeline'
 
-export async function triggerRun(companyId?: string): Promise<{ message: string }> {
+export async function triggerRun(): Promise<{ message: string }> {
   const ctx = await getRequestContext()
 
-  // Running the criba is part of managing the company: the requested company
-  // (or the verified active one) must be manageable by the caller.
-  const scope = companyId
-    ? await requireCompanyAccess(ctx, companyId, 'MANAGE_COMPANY')
-    : await getActiveCompanyScope(ctx, 'MANAGE_COMPANY')
+  // Running the criba is part of managing the company: the verified active
+  // company must be manageable by the caller (never in the admin view).
+  const scope = await getActiveCompanyScope(ctx, 'MANAGE_COMPANY')
   const targetCompanyId = scope.companyId
 
   // Manual runs bypass the cadence check on purpose: call runPipeline directly

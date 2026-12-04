@@ -4,7 +4,7 @@ import { Pagination } from '@/components/ui/pagination'
 import { RunPipelineButton } from '@/components/run-pipeline-button'
 import { RunsTable, type RunRowData } from '@/components/runs/runs-table'
 import { getPageContext, tryActiveCompanyScope } from '@/lib/authz/request-context'
-import { platformAdminViewCompany, scopedWhere } from '@/lib/authz/guards'
+import { scopedWhere } from '@/lib/authz/guards'
 import { NoAccess } from '@/components/ui/no-access'
 import { deriveRunType, runFunnelStages, RUN_TYPE_LABEL } from '@/lib/runs/run-display'
 
@@ -23,11 +23,8 @@ export default async function RunsPage({
 }) {
   const ctx = await getPageContext()
 
-  // Platform staff may view another company read-only via ?companyId=;
-  // everyone else (and staff without the param) sees the verified active company.
-  const companyIdParam = firstValue(searchParams.companyId)
-  const scope =
-    platformAdminViewCompany(ctx, companyIdParam) ?? (await tryActiveCompanyScope(ctx, 'READ'))
+  // Always the verified active company (selector or admin "ver como").
+  const scope = await tryActiveCompanyScope(ctx, 'READ')
   if (!scope) return <NoAccess />
 
   const page = Math.max(1, Number(firstValue(searchParams.page)) || 1)
@@ -90,7 +87,7 @@ export default async function RunsPage({
         basePath="/ejecuciones"
         currentPage={page}
         totalPages={totalPages}
-        searchParams={{ companyId: companyIdParam }}
+        searchParams={{}}
       />
     </div>
   )

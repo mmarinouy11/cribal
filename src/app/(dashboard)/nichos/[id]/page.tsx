@@ -1,11 +1,10 @@
 import Link from 'next/link'
-import { notFound } from 'next/navigation'
+import { notFound, redirect } from 'next/navigation'
 import type { ReactNode } from 'react'
 import { prisma } from '@/lib/db/prisma'
-import { getPageContext } from '@/lib/authz/request-context'
-import { nicheScope } from '@/lib/authz/records'
-import { scopedWhere, type CompanyScope } from '@/lib/authz/guards'
-import { ForbiddenError } from '@/lib/authz/errors'
+import { getPageContext, recordPageAccess } from '@/lib/authz/request-context'
+import { nicheOwner } from '@/lib/authz/records'
+import { scopedWhere } from '@/lib/authz/guards'
 import { NoAccess } from '@/components/ui/no-access'
 import { Card, CardBody, CardHeader } from '@/components/ui/card'
 import { NicheStatusActions } from '@/components/niche/niche-status-actions'
@@ -44,15 +43,14 @@ function renderAnalysis(text: string): ReactNode[] {
 export default async function NicheDetailPage({ params }: { params: { id: string } }) {
   const ctx = await getPageContext()
 
-  // Authorize on the niche's own company.
-  let scope: CompanyScope | null
-  try {
-    scope = await nicheScope(ctx, params.id, 'READ')
-  } catch (error) {
-    if (error instanceof ForbiddenError) return <NoAccess />
-    throw error
-  }
-  if (!scope) notFound()
+  // Shown only inside its own company: another company of the caller's goes
+  // back to the list (e.g. after switching company); anyone else sees "no access".
+  const ownerCompanyId = await nicheOwner(params.id)
+  if (!ownerCompanyId) notFound()
+  const access = await recordPageAccess(ctx, ownerCompanyId)
+  if (access.kind === 'other-company') redirect('/nichos')
+  if (access.kind === 'no-access') return <NoAccess />
+  const { scope } = access
 
   const niche = await prisma.niche.findFirst({
     where: scopedWhere(scope, { id: params.id }),
