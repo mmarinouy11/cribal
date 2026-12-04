@@ -6,10 +6,7 @@ import { prisma } from '@/lib/db/prisma'
 import { sendWelcomeEmail } from '@/lib/email/welcome'
 import { saveOnboardingOpportunities } from '@/lib/actions/onboarding-opportunities'
 import type { ClassifiedValidationItem } from '@/lib/register/validation'
-
-// Sentinel thrown inside the transaction when the email is already taken, so the
-// whole transaction rolls back before any row is committed.
-const DUPLICATE_EMAIL = 'DUPLICATE_EMAIL'
+import { createCompanyAccount, DUPLICATE_EMAIL } from '@/lib/orgs/create-company-account'
 
 // Fallback feed used only when the form supplies no RSS feeds at all.
 const FALLBACK_RSS_FEED = 'https://www.comprasestatales.gub.uy/consultas/rss/tipo-pub/ALL/familia/3'
@@ -86,19 +83,17 @@ export async function registerCompany(
     new Set((data.catalogArticleIds ?? []).filter((id) => Number.isInteger(id) && id > 0))
   )
 
-  // 3-5. Create company, profile and user atomically. Any throw rolls back all
-  // three, so a company is never committed without its owning user.
+  // 3-5. Create organization, company, owner user, membership and profile
+  // atomically. Any throw rolls back every row, so a company is never committed
+  // without its organization and owning user.
   let newCompanyId = ''
   try {
     await prisma.$transaction(async (tx) => {
-      // Enforce email uniqueness first, inside the transaction, so a duplicate
-      // (or a race that slipped past the pre-check) aborts before anything is
-      // written.
-      const clash = await tx.user.findUnique({ where: { email }, select: { id: true } })
-      if (clash) throw new Error(DUPLICATE_EMAIL)
-
-      const company = await tx.companyConfig.create({
-        data: {
+      const ids = await createCompanyAccount(tx, {
+        email,
+        userName,
+        passwordHash,
+        company: {
           companyName,
           description: data.description.trim() || null,
           capabilities,
@@ -116,25 +111,7 @@ export async function registerCompany(
           registeredAt: new Date(),
         },
       })
-
-      // Create the user right after the company (before the profile): the
-      // unique-email constraint is the most likely failure, and creating the
-      // user here means such a failure rolls the whole transaction back.
-      await tx.user.create({
-        data: {
-          email,
-          name: userName,
-          passwordHash,
-          companyId: company.id,
-          role: 'USER',
-        },
-      })
-
-      await tx.companyProfile.create({
-        data: { companyId: company.id },
-      })
-
-      newCompanyId = company.id
+      newCompanyId = ids.companyId
     })
   } catch (error) {
     // A duplicate email (sentinel, or a P2002 unique violation from a race) gets

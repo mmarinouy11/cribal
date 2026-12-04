@@ -1,0 +1,80 @@
+// Run with: npm test (ts-node + Node's built-in test runner).
+
+import assert from 'node:assert/strict'
+import test from 'node:test'
+import type { Prisma } from '@prisma/client'
+import { createCompanyAccount, DUPLICATE_EMAIL } from '../create-company-account'
+
+interface Call {
+  model: string
+  data: Record<string, unknown>
+}
+
+/** A fake transaction client that records every create, in order. */
+function fakeTx(existingEmail?: string): { tx: Prisma.TransactionClient; calls: Call[] } {
+  const calls: Call[] = []
+  const delegate = (model: string) => ({
+    create: async ({ data }: { data: Record<string, unknown> }) => {
+      calls.push({ model, data })
+      return { id: `${model}-id` }
+    },
+  })
+  const tx = {
+    user: {
+      findUnique: async ({ where }: { where: { email: string } }) =>
+        where.email === existingEmail ? { id: 'existing' } : null,
+      ...delegate('user'),
+    },
+    organization: delegate('organization'),
+    companyConfig: delegate('companyConfig'),
+    membership: delegate('membership'),
+    companyProfile: delegate('companyProfile'),
+  }
+  return { tx: tx as unknown as Prisma.TransactionClient, calls }
+}
+
+const input = {
+  email: 'ana@rr.uy',
+  userName: 'Ana',
+  passwordHash: 'hash',
+  company: { companyName: 'RR Etiquetas', notificationEmails: ['ana@rr.uy'] },
+}
+
+test('registration creates org EMPRESA, linked company, USER, OWNER membership and profile', async () => {
+  const { tx, calls } = fakeTx()
+  const ids = await createCompanyAccount(tx, input)
+
+  assert.deepEqual(
+    calls.map((c) => c.model),
+    ['organization', 'companyConfig', 'user', 'membership', 'companyProfile']
+  )
+  const [org, company, user, membership, profile] = calls
+  assert.deepEqual(org.data, { name: 'RR Etiquetas', kind: 'EMPRESA' })
+  assert.equal(company.data.organizationId, 'organization-id')
+  assert.equal(company.data.companyName, 'RR Etiquetas')
+  assert.deepEqual(user.data, {
+    email: 'ana@rr.uy',
+    name: 'Ana',
+    passwordHash: 'hash',
+    companyId: 'companyConfig-id',
+    role: 'USER', // platform role unchanged; the org role lives on Membership
+  })
+  assert.deepEqual(membership.data, {
+    userId: 'user-id',
+    organizationId: 'organization-id',
+    role: 'OWNER',
+    scope: 'ALL',
+  })
+  assert.deepEqual(profile.data, { companyId: 'companyConfig-id' })
+  assert.deepEqual(ids, {
+    organizationId: 'organization-id',
+    companyId: 'companyConfig-id',
+    userId: 'user-id',
+  })
+})
+
+test('a duplicate email aborts before anything is written', async () => {
+  const { tx, calls } = fakeTx('ana@rr.uy')
+  await assert.rejects(createCompanyAccount(tx, input), new Error(DUPLICATE_EMAIL))
+  assert.equal(calls.length, 0)
+})
