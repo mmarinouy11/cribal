@@ -12,13 +12,14 @@ import {
   FINAL_CTA,
   HERO,
   HERO_ILLUSTRATION,
+  PERSONA_CARDS,
   SEO,
   SOCIO_TRIAL_CTA,
   homeFaq,
   socioFaq,
 } from '../copy'
 import { orderByPersona, resolvePersona } from '../persona'
-import { PLANS } from '../pricing'
+import { PLANS, getPlan, trialPriceLine } from '../pricing'
 import { planOffer } from '../structured-data'
 import { legacyPlanRedirect } from '../../../lib/middleware-paths'
 
@@ -141,4 +142,18 @@ test('old /register?plan=socio-inicial links go to plan=socio', () => {
   )
   assert.equal(legacyPlanRedirect('/register', '?plan=socio'), null)
   assert.equal(legacyPlanRedirect('/precios', '?plan=socio-inicial'), null)
+})
+
+test('persona cards: copy and price lines derived from pricing.ts', () => {
+  assert.equal(PERSONA_CARDS.empresa.title, 'Para tu empresa')
+  assert.equal(PERSONA_CARDS.empresa.pain, 'Te perdés llamados y cotizás sin saber a cuánto se adjudicó antes.')
+  assert.equal(PERSONA_CARDS.empresa.promise, 'Solo lo relevante, nichos que otros no ven y precios de referencia.')
+  assert.deepEqual(PERSONA_CARDS.empresa.cta, { label: 'Probá 14 días gratis', href: '/register?plan=empresa' })
+  assert.equal(PERSONA_CARDS.socio.title, 'Para estudios y consultores')
+  assert.equal(PERSONA_CARDS.socio.badge, 'Solo en Cribal')
+  assert.equal(PERSONA_CARDS.socio.pain, 'Revisás ARCE a mano para cada cliente y no tenés cómo mostrar tu trabajo.')
+  assert.equal(PERSONA_CARDS.socio.promise, 'Todos tus clientes en un tablero, con informe mensual con tu marca.')
+  assert.deepEqual(PERSONA_CARDS.socio.cta, { label: 'Probá 30 días gratis', href: '/register?plan=socio' })
+  assert.equal(trialPriceLine(getPlan('empresa')), 'USD 29 + IVA/mes · 14 días gratis, sin tarjeta')
+  assert.equal(trialPriceLine(getPlan('socio')), 'USD 99 + IVA/mes con 5 clientes · 30 días gratis, sin tarjeta')
 })

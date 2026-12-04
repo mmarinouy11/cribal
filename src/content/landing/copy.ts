@@ -153,12 +153,37 @@ export const DIFFERENTIATORS: Differentiator[] = [
   },
 ]
 
+/** /empresas hero copy (the home page uses PERSONA_CARDS instead). */
 export const EMPRESA_BLOCK = {
   pain: 'Te perdés llamados, leés pliegos largos y cotizás sin saber a cuánto se adjudicó antes.',
   promise: 'Solo lo relevante, nichos que otros no ven y precios de referencia.',
-  cta: { label: 'Probá 14 días gratis, sin tarjeta', href: '/register?plan=empresa' },
-  priceLine: 'Plan Empresa: USD 29 + IVA/mes.',
 } as const
+
+export interface PersonaCardCopy {
+  title: string
+  /** Small highlighted label (socio card only). */
+  badge?: string
+  pain: string
+  promise: string
+  cta: { label: string; href: string }
+}
+
+/** Home audience cards, right after the hero. Prices come from pricing.ts. */
+export const PERSONA_CARDS: { empresa: PersonaCardCopy; socio: PersonaCardCopy } = {
+  empresa: {
+    title: 'Para tu empresa',
+    pain: 'Te perdés llamados y cotizás sin saber a cuánto se adjudicó antes.',
+    promise: 'Solo lo relevante, nichos que otros no ven y precios de referencia.',
+    cta: { label: 'Probá 14 días gratis', href: '/register?plan=empresa' },
+  },
+  socio: {
+    title: 'Para estudios y consultores',
+    badge: 'Solo en Cribal',
+    pain: 'Revisás ARCE a mano para cada cliente y no tenés cómo mostrar tu trabajo.',
+    promise: 'Todos tus clientes en un tablero, con informe mensual con tu marca.',
+    cta: { label: 'Probá 30 días gratis', href: '/register?plan=socio' },
+  },
+}
 
 export const NEWSLETTER = {
   heading: 'Boletín de Nichos',

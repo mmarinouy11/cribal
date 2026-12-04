@@ -22,6 +22,8 @@ export interface Plan {
   launchAnnualUsd?: number
   /** Included companies / clients (the per-extra price is added by period). */
   empresas: string
+  /** Clients included in the price (socio plans). */
+  includedClients?: number
   /** Monthly USD per client beyond the included ones (annual = 10 ×). */
   extraClientMonthlyUsd?: number
   usuarios: string
@@ -67,6 +69,7 @@ export const PLANS: Plan[] = [
     monthlyUsd: 99,
     annualUsd: annualFromMonthly(99), // 990
     empresas: '5 clientes incluidos',
+    includedClients: 5,
     extraClientMonthlyUsd: 15,
     usuarios: '5 usuarios',
     trialDays: 30,
@@ -187,4 +190,15 @@ export function planCompaniesLine(plan: Plan, period: BillingPeriod): string {
       ? `${usd(extra)}/mes por cliente extra`
       : `${usd(monthlyEquivalent(annualFromMonthly(extra)))}/mes por cliente extra (${usd(annualFromMonthly(extra))}/año)`
   return `${plan.empresas} · ${extraLine}`
+}
+
+/**
+ * One-line price + trial for an audience card, e.g. "USD 29 + IVA/mes · 14 días
+ * gratis, sin tarjeta" or "USD 99 + IVA/mes con 5 clientes · 30 días gratis, sin
+ * tarjeta". Derived from the plan, never hardcoded.
+ */
+export function trialPriceLine(plan: Plan): string {
+  const clients = plan.includedClients ? ` con ${plan.includedClients} clientes` : ''
+  const trial = plan.trialDays ? ` · ${plan.trialDays} días gratis, sin tarjeta` : ''
+  return `USD ${formatUsd(plan.monthlyUsd)} + IVA/mes${clients}${trial}`
 }

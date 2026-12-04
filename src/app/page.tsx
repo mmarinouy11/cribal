@@ -6,7 +6,7 @@ import {
   ProblemFacts,
   SocioSteps,
   Differentiators,
-  EmpresaBlock,
+  PersonaCards,
   TrustSection,
   Faq,
   FinalCta,
@@ -50,10 +50,10 @@ export default function LandingPage({ searchParams }: { searchParams?: SearchPar
       <LandingHeader />
       <main>
         <Hero persona={persona} />
+        <PersonaCards persona={persona} />
         <ProblemFacts />
         <SocioSteps />
         <Differentiators />
-        <EmpresaBlock />
 
         <Section labelledBy="precios" className="bg-white">
           <SectionHeading id="precios">Precios</SectionHeading>

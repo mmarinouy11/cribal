@@ -6,6 +6,7 @@ import { cn } from '@/lib/cn'
 import { buttonClass } from '@/components/ui/button-styles'
 import { TrackedLink } from '@/components/landing/analytics'
 import { orderByPersona, type Persona } from '@/content/landing/persona'
+import { getPlan, trialPriceLine } from '@/content/landing/pricing'
 import {
   AUDIENCE_CTAS,
   HERO,
@@ -13,7 +14,8 @@ import {
   PROBLEM,
   SOCIO_STEPS,
   DIFFERENTIATORS,
-  EMPRESA_BLOCK,
+  PERSONA_CARDS,
+  type PersonaCardCopy,
   FINAL_CTA,
   CAMARA,
   CONTACT_LABEL,
@@ -288,25 +290,81 @@ export function Differentiators() {
   )
 }
 
-export function EmpresaBlock() {
+function PersonaCard({
+  copy,
+  priceLine,
+  dark,
+  event,
+  persona,
+}: {
+  copy: PersonaCardCopy
+  priceLine: string
+  dark: boolean
+  event: 'cta_company_click' | 'cta_partner_click'
+  persona: Persona
+}) {
   return (
-    <Section labelledBy="para-empresas">
-      <div className="rounded-2xl border border-[#e0f2fe] bg-white p-6 sm:p-8">
-        <SectionHeading id="para-empresas">Para empresas</SectionHeading>
-        <p className="mt-3 text-[#475569]">{EMPRESA_BLOCK.pain}</p>
-        <p className="mt-2 font-medium text-[#0c1e3c]">{EMPRESA_BLOCK.promise}</p>
-        <div className="mt-5 flex flex-col items-start gap-2 sm:flex-row sm:items-center">
-          <TrackedLink
-            href={EMPRESA_BLOCK.cta.href}
-            event="cta_company_click"
-            eventProps={{ location: 'empresa_block' }}
-            className={buttonClass('primary', 'md')}
-          >
-            {EMPRESA_BLOCK.cta.label}
-          </TrackedLink>
-          <span className="text-sm text-[#64748b]">{EMPRESA_BLOCK.priceLine}</span>
-        </div>
+    <div
+      className={cn(
+        'flex h-full flex-col rounded-2xl border p-6 sm:p-8',
+        dark ? 'border-[#0c1e3c] bg-[#0c1e3c] text-white' : 'border-[#e0f2fe] bg-white'
+      )}
+    >
+      {copy.badge && (
+        <span className="mb-3 self-start rounded-full bg-[#06b6d4] px-2.5 py-0.5 text-[11px] font-semibold uppercase tracking-[0.4px] text-[#0c1e3c]">
+          {copy.badge}
+        </span>
+      )}
+      <h2 className={cn('text-2xl font-semibold tracking-[-0.3px]', dark ? 'text-white' : 'text-[#0c1e3c]')}>
+        {copy.title}
+      </h2>
+      <p className={cn('mt-3', dark ? 'text-[#cbd5e1]' : 'text-[#475569]')}>{copy.pain}</p>
+      <p className={cn('mt-2 font-medium', dark ? 'text-white' : 'text-[#0c1e3c]')}>{copy.promise}</p>
+      <p className={cn('mt-4 text-sm', dark ? 'text-[#94a3b8]' : 'text-[#64748b]')}>{priceLine}</p>
+      <div className="mt-auto pt-6">
+        <TrackedLink
+          href={copy.cta.href}
+          event={event}
+          eventProps={{ location: 'persona_cards', persona }}
+          className={cn(buttonClass('primary', 'md'), 'w-full sm:w-auto')}
+        >
+          {copy.cta.label}
+        </TrackedLink>
       </div>
+    </div>
+  )
+}
+
+/** Two audience cards (empresa / estudios), equal height, ordered by persona. */
+export function PersonaCards({ persona = 'neutral' }: { persona?: Persona }) {
+  const cards = orderByPersona(persona, {
+    empresa: (
+      <PersonaCard
+        key="empresa"
+        copy={PERSONA_CARDS.empresa}
+        priceLine={trialPriceLine(getPlan('empresa'))}
+        dark={false}
+        event="cta_company_click"
+        persona={persona}
+      />
+    ),
+    socio: (
+      <PersonaCard
+        key="socio"
+        copy={PERSONA_CARDS.socio}
+        priceLine={trialPriceLine(getPlan('socio'))}
+        dark
+        event="cta_partner_click"
+        persona={persona}
+      />
+    ),
+  })
+  return (
+    <Section labelledBy="para-quien" className="bg-white">
+      <h2 id="para-quien" className="sr-only">
+        Para quién es Cribal
+      </h2>
+      <div className="grid items-stretch gap-4 md:grid-cols-2">{cards}</div>
     </Section>
   )
 }
