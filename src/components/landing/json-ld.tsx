@@ -1,20 +1,6 @@
 import { SITE_URL, SITE_NAME } from '@/content/landing/site'
-import { PLANS, type Plan } from '@/content/landing/pricing'
-
-// Structured data: Organization + SoftwareApplication with offers derived from the
-// pricing config. No ratings and no reviews (nothing to substantiate them).
-
-function planOffer(plan: Plan) {
-  const price = plan.priceKind === 'free' ? 0 : (plan.monthlyUsd ?? 0)
-  return {
-    '@type': 'Offer',
-    name: plan.name,
-    price: price.toString(),
-    priceCurrency: 'USD',
-    category: plan.audience === 'empresa' ? 'empresa' : 'socio',
-    url: `${SITE_URL}/precios`,
-  }
-}
+import { PLANS } from '@/content/landing/pricing'
+import { planOffer } from '@/content/landing/structured-data'
 
 export function LandingJsonLd() {
   const data = [

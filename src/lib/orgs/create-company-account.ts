@@ -1,5 +1,6 @@
-import type { Prisma } from '@prisma/client'
+import type { OrgKind, Prisma } from '@prisma/client'
 import type { DbTransaction } from '../db/prisma'
+import { REGISTER_COPY } from '../../content/landing/copy'
 
 // The body of the self-service registration transaction: organization +
 // company + owner user + membership + empty profile. Takes the transaction
@@ -9,10 +10,45 @@ import type { DbTransaction } from '../db/prisma'
 /** Thrown inside the transaction when the email is already taken. */
 export const DUPLICATE_EMAIL = 'DUPLICATE_EMAIL'
 
+/** The organization a self-service registration creates. */
+export interface RegistrationOrganization {
+  kind: OrgKind
+  name: string
+}
+
+export type RegistrationPlan = 'socio' | 'empresa' | null
+
+export type OrganizationChoice =
+  | { ok: true; organization: RegistrationOrganization }
+  | { ok: false; error: string }
+
+export const STUDIO_NAME_REQUIRED = REGISTER_COPY.studioNameRequired
+
+/**
+ * Which organization a registration creates. plan=socio: a SOCIO organization
+ * named after the studio (required); the company registered in the wizard is
+ * its first client. Anything else (plan=empresa or no plan): an EMPRESA
+ * organization named after the company, as before.
+ */
+export function chooseRegistrationOrganization(
+  plan: RegistrationPlan,
+  studioName: string | undefined,
+  companyName: string
+): OrganizationChoice {
+  if (plan === 'socio') {
+    const name = (studioName ?? '').trim()
+    if (!name) return { ok: false, error: STUDIO_NAME_REQUIRED }
+    return { ok: true, organization: { kind: 'SOCIO', name } }
+  }
+  return { ok: true, organization: { kind: 'EMPRESA', name: companyName.trim() } }
+}
+
 export interface CompanyAccountInput {
   email: string
   userName: string
   passwordHash: string
+  /** Defaults to an EMPRESA organization named after the company. */
+  organization?: RegistrationOrganization
   /** CompanyConfig fields; organizationId is set here, never by the caller. */
   company: Omit<Prisma.CompanyConfigUncheckedCreateInput, 'organizationId' | 'id'>
 }
@@ -32,10 +68,10 @@ export async function createCompanyAccount(
   const clash = await tx.user.findUnique({ where: { email: input.email }, select: { id: true } })
   if (clash) throw new Error(DUPLICATE_EMAIL)
 
-  // Every new account is its own EMPRESA organization; it becomes SOCIO later,
-  // when it adds a second company (not in M1).
+  // An EMPRESA organization for a company, or the SOCIO organization of a
+  // studio (plan=socio) whose first client is this company.
   const organization = await tx.organization.create({
-    data: { name: input.company.companyName, kind: 'EMPRESA' },
+    data: input.organization ?? { name: input.company.companyName, kind: 'EMPRESA' },
     select: { id: true },
   })
 

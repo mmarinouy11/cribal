@@ -8,32 +8,21 @@ import { track } from '@/lib/track'
 import {
   PLANS,
   PRICING_COPY,
-  planPriceLabel,
-  formatUsd,
-  monthlyEquivalent,
+  planCompaniesLine,
+  planPriceDisplay,
   type Plan,
   type Audience,
+  type BillingPeriod,
 } from '@/content/landing/pricing'
 
-type Period = 'monthly' | 'annual'
+type Period = BillingPeriod
 
 function ctaEvent(plan: Plan): string {
   return plan.audience === 'empresa' ? 'cta_company_click' : 'cta_partner_click'
 }
 
-/** Secondary price line (annual equivalent / base price), when useful. */
-function subPrice(plan: Plan, period: Period): string | null {
-  if (plan.priceKind === 'free') return null
-  if (period === 'annual' && plan.launchAnnualUsd) {
-    return `≈ USD ${formatUsd(monthlyEquivalent(plan.launchAnnualUsd), { decimals: 2 })}/mes`
-  }
-  if (period === 'annual' && plan.annualUsd) {
-    return `≈ USD ${formatUsd(monthlyEquivalent(plan.annualUsd), { decimals: 2 })}/mes`
-  }
-  return null
-}
-
 function PlanCard({ plan, period }: { plan: Plan; period: Period }) {
+  const price = planPriceDisplay(plan, period)
   return (
     <div
       className={cn(
@@ -52,22 +41,23 @@ function PlanCard({ plan, period }: { plan: Plan; period: Period }) {
       <p className="mt-1 text-sm text-[#64748b]">{plan.tagline}</p>
 
       <div className="mt-4">
-        <div className="text-2xl font-bold text-[#0c1e3c]">{planPriceLabel(plan, period)}</div>
-        {subPrice(plan, period) && (
-          <div className="mt-0.5 text-xs text-[#94a3b8]">{subPrice(plan, period)}</div>
-        )}
+        <div className="text-2xl font-bold text-[#0c1e3c]">{price.main}</div>
+        {price.sub && <div className="mt-0.5 text-xs text-[#94a3b8]">{price.sub}</div>}
       </div>
 
       <dl className="mt-3 space-y-1 text-sm text-[#475569]">
         <div className="flex gap-2">
           <dt className="text-[#94a3b8]">Empresas:</dt>
-          <dd>{plan.empresas}</dd>
+          <dd>{planCompaniesLine(plan, period)}</dd>
         </div>
         <div className="flex gap-2">
           <dt className="text-[#94a3b8]">Usuarios:</dt>
           <dd>{plan.usuarios}</dd>
         </div>
       </dl>
+      {plan.trialNote && (
+        <p className="mt-2 text-xs font-medium text-[#0e7490]">{plan.trialNote}</p>
+      )}
 
       <ul className="mt-3 space-y-1.5 text-sm text-[#475569]">
         {plan.features.map((f) => (
@@ -134,8 +124,10 @@ export function PricingTable({ audience = 'all' }: { audience?: Audience | 'all'
           plans.length >= 4
             ? 'sm:grid-cols-2 xl:grid-cols-4'
             : plans.length === 1
-              ? 'max-w-sm mx-auto'
-              : 'sm:grid-cols-2 lg:grid-cols-3'
+              ? 'mx-auto max-w-sm'
+              : plans.length === 2
+                ? 'mx-auto max-w-3xl sm:grid-cols-2'
+                : 'sm:grid-cols-2 lg:grid-cols-3'
         )}
       >
         {plans.map((plan) => (

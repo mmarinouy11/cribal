@@ -30,6 +30,9 @@ export function isPublicPath(pathname: string): boolean {
     pathname === '/empresas' ||
     pathname === '/precios' ||
     pathname === '/boletin-de-nichos' ||
+    // Legal pages.
+    pathname === '/privacidad' ||
+    pathname === '/terminos' ||
     pathname.startsWith('/login') ||
     pathname.startsWith('/register') ||
     // Self-service password reset (request page + single-use token page).
@@ -40,6 +43,19 @@ export function isPublicPath(pathname: string): boolean {
     // Public catalog search: used during registration, before a session exists.
     pathname.startsWith('/api/catalog')
   )
+}
+
+/**
+ * Old plan links (the free "socio-inicial" plan was removed): the target URL
+ * for /register?plan=socio-inicial (other params kept), or null when no
+ * redirect is needed.
+ */
+export function legacyPlanRedirect(pathname: string, search: string): string | null {
+  if (pathname !== '/register') return null
+  const params = new URLSearchParams(search)
+  if (params.get('plan') !== 'socio-inicial') return null
+  params.set('plan', 'socio')
+  return `/register?${params.toString()}`
 }
 
 /** Opening the platform admin panel ends the read-only "ver como" view. */

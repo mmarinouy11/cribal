@@ -5,19 +5,18 @@ import { LandingJsonLd } from '@/components/landing/json-ld'
 import { Faq, LandingFooter, Section, SectionHeading } from '@/components/landing/sections'
 import { PricingTable } from '@/components/landing/pricing-table'
 import { ContactForm } from '@/components/landing/contact-form'
-import { ivaFaq } from '@/content/landing/copy'
+import { ivaFaq, SEO } from '@/content/landing/copy'
 
 export const metadata: Metadata = {
-  title: 'Precios de Cribal — planes para socios y empresas',
-  description:
-    'Socio Inicial gratis, Socio desde USD 99/mes, Socio Red desde USD 349/mes y Empresa USD 29/mes. Anual con 2 meses gratis. Precios sin IVA.',
+  title: SEO.precios.title,
+  description: SEO.precios.description,
   alternates: { canonical: '/precios' },
   openGraph: {
     type: 'website',
     locale: 'es_UY',
     siteName: 'Cribal',
-    title: 'Precios de Cribal',
-    description: 'Planes para estudios, consultores y empresas. Anual con 2 meses gratis.',
+    title: SEO.precios.ogTitle,
+    description: SEO.precios.ogDescription,
   },
 }
 
