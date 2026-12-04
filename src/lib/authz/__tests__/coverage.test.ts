@@ -132,6 +132,25 @@ test('every guarded server action returns a typed result (runAction), never thro
   assert.deepEqual(missing, [])
 })
 
+test('M4 organization actions are guarded (never allow-listed)', () => {
+  const orgActions = [
+    'src/lib/actions/organization.ts#createCompanyForOrganization',
+    'src/lib/actions/organization.ts#renameOrganization',
+    'src/lib/actions/organization.ts#upgradeToSocio',
+    'src/lib/actions/company-lookup.ts#lookupCompanyForOrganization',
+    'src/lib/actions/config.ts#generateCompanyConfigForOrganization',
+    'src/lib/actions/register.ts#fetchAndClassifyValidationSampleForOrganization',
+    'src/lib/actions/register.ts#reclassifyValidationItemsForOrganization',
+    'src/lib/actions/onboarding-suggestions.ts#suggestAdjustmentsFromMarksForOrganization',
+  ]
+  for (const key of orgActions) {
+    const found = actions.find((e) => e.key === key)
+    assert.ok(found, `${key} not found`)
+    assert.ok(found.hasContext && found.hasGuard, `${key} must call getRequestContext + a guard`)
+    assert.equal(ALLOW_LIST[key], undefined, `${key} must not be allow-listed`)
+  }
+})
+
 test('the allow-list has no stale entries', () => {
   const keys = new Set(all.map((e) => e.key))
   const stale = Object.keys(ALLOW_LIST).filter((k) => !keys.has(k))
