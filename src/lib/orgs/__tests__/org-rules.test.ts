@@ -5,7 +5,8 @@ import test from 'node:test'
 import type { AccessPrincipal, MembershipFact } from '../../authz/decide-access'
 import { ForbiddenError } from '../../authz/errors'
 import { ActionError } from '../../authz/action-result'
-import { authorizeAddCompany } from '../org-rules'
+import { authorizeAddCompany, authorizeUpgradeToSocio } from '../org-rules'
+import { upgradeOfferText } from '../../plans'
 
 function principal(memberships: MembershipFact[], viewerOf: string[] = []): AccessPrincipal {
   return {
@@ -50,5 +51,30 @@ test('over the plan limit is rejected with the trial message', () => {
   assert.throws(
     () => authorizeAddCompany(principal([member('OWNER')]), empresa, 1),
     (e: unknown) => e instanceof ActionError && e.message.includes('plan Socio')
+  )
+})
+
+// ---------------------------------------------------------------------------
+// EMPRESA → SOCIO upgrade
+// ---------------------------------------------------------------------------
+
+test('upgrade: only the OWNER, only from EMPRESA', () => {
+  assert.doesNotThrow(() => authorizeUpgradeToSocio(principal([member('OWNER')]), empresa))
+  for (const role of ['ADMIN', 'MEMBER'] as const) {
+    assert.throws(() => authorizeUpgradeToSocio(principal([member(role)]), empresa), ForbiddenError)
+  }
+  assert.throws(() => authorizeUpgradeToSocio(principal([member('OWNER', 'orgB')]), empresa), ForbiddenError)
+  for (const kind of ['SOCIO', 'RED'] as const) {
+    assert.throws(
+      () => authorizeUpgradeToSocio(principal([member('OWNER')]), { id: 'orgA', kind }),
+      (e: unknown) => e instanceof ActionError && e.code === 'INVALID'
+    )
+  }
+})
+
+test('upgrade offer comes from the Socio plan', () => {
+  assert.equal(
+    upgradeOfferText(),
+    'Para gestionar más de una empresa pasás al plan Socio: USD 99 + IVA/mes con 5 clientes, 30 días de prueba gratis.'
   )
 })

@@ -3,15 +3,15 @@ import type { RegistrationStatus } from '@prisma/client'
 import { prisma } from '@/lib/db/prisma'
 import { getActiveCompany, getActiveOrganization, getPageContext } from '@/lib/authz/request-context'
 import { activeOpportunityWhere } from '@/lib/opportunities/active'
-import { canAddCompany, COMPANY_LIMIT_MESSAGE, PLAN_LABELS } from '@/lib/plans'
+import { canAddCompany, COMPANY_LIMIT_MESSAGE, PLAN_LABELS, upgradeOfferText } from '@/lib/plans'
 import { formatRelativeTime } from '@/lib/format'
 import { NoAccess } from '@/components/ui/no-access'
 import { Card } from '@/components/ui/card'
 import { Badge } from '@/components/ui/badge'
 import { Table, THead, TBody, Tr, Th, Td } from '@/components/ui/table'
-import { buttonClass } from '@/components/ui/button-styles'
 import { OrgNameForm } from '@/components/organization/org-name-form'
 import { SwitchCompanyButton } from '@/components/organization/switch-company-button'
+import { AddCompanyButton } from '@/components/organization/add-company-button'
 
 const STATUS_META: Record<RegistrationStatus, { label: string; className: string }> = {
   PENDING: { label: 'Pendiente', className: 'bg-amber-100 text-amber-700' },
@@ -72,10 +72,13 @@ export default async function OrganizationPage() {
             {org.kind === 'EMPRESA' ? 'Empresa' : 'Clientes'} ({companies.length})
           </h2>
           {canAdd || org.kind === 'EMPRESA' ? (
-            <Link href="/organizacion/agregar" className={buttonClass('primary', 'sm')}>
-              <i className="ti ti-plus" aria-hidden />
-              {addLabel}
-            </Link>
+            <AddCompanyButton
+              organizationId={org.id}
+              organizationName={org.name}
+              label={addLabel}
+              mode={canAdd ? 'add' : org.role === 'OWNER' ? 'upgrade' : 'owner-only'}
+              offerText={upgradeOfferText()}
+            />
           ) : (
             <p className="text-sm text-[#64748b]">
               {COMPANY_LIMIT_MESSAGE}{' '}

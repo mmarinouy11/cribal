@@ -10,7 +10,8 @@ import {
   ACTIVE_COMPANY_COOKIE_OPTIONS,
   ADMIN_VIEW_COOKIE,
 } from '@/lib/authz/selection-cookies'
-import { authorizeAddCompany } from '@/lib/orgs/org-rules'
+import { authorizeAddCompany, authorizeUpgradeToSocio } from '@/lib/orgs/org-rules'
+import { STUDIO_NAME_REQUIRED } from '@/lib/orgs/create-company-account'
 import { newCompanyData, type WizardCompanyInput } from '@/lib/orgs/company-input'
 import { saveOnboardingOpportunities } from '@/lib/actions/onboarding-opportunities'
 import type { ClassifiedValidationItem } from '@/lib/register/validation'
@@ -93,5 +94,28 @@ export async function renameOrganization(organizationId: string, name: string): 
     revalidatePath('/organizacion')
     revalidatePath('/', 'layout')
     return updated
+  })
+}
+
+/**
+ * EMPRESA → SOCIO: the organization's OWNER confirms the upgrade (studio name)
+ * before adding a second company. Only OWNER, only from EMPRESA.
+ */
+export async function upgradeToSocio(organizationId: string, studioName: string): Promise<ActionResult> {
+  return runAction(async () => {
+    const ctx = await getRequestContext()
+    await requireOrgManager(ctx, organizationId, ['OWNER'])
+    const org = await prisma.organization.findUnique({
+      where: { id: organizationId },
+      select: { id: true, kind: true },
+    })
+    if (!org) throw new NotFoundError('No encontramos esa organización.')
+    authorizeUpgradeToSocio(ctx, org)
+    const name = studioName.trim().slice(0, MAX_ORG_NAME)
+    if (!name) throw new ActionError('INVALID', STUDIO_NAME_REQUIRED)
+    await prisma.organization.update({ where: { id: org.id }, data: { kind: 'SOCIO', name } })
+    console.log(`[CRIBAL][ORG] upgrade org=${org.id} EMPRESA→SOCIO user=${ctx.userId}`)
+    revalidatePath('/organizacion')
+    revalidatePath('/', 'layout')
   })
 }

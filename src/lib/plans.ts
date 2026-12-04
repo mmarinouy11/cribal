@@ -1,4 +1,5 @@
 import type { OrgKind } from '@prisma/client'
+import { formatUsd, getPlan } from '../content/landing/pricing'
 
 // Plan limits, in one place. Until billing (M5) the limits come from the
 // organization kind; M5 switches this module to the organization's
@@ -33,3 +34,12 @@ export const PLAN_LABELS: Readonly<Record<OrgKind, string>> = {
 
 /** Shown when a SOCIO organization reaches its trial limit. */
 export const COMPANY_LIMIT_MESSAGE = 'Con la prueba podés tener hasta 5 clientes. Escribinos para sumar más.'
+
+/**
+ * The upgrade offer shown to an EMPRESA owner adding a second company, built
+ * from the Socio plan (pricing.ts) so it never drifts from the landing.
+ */
+export function upgradeOfferText(): string {
+  const socio = getPlan('socio')
+  return `Para gestionar más de una empresa pasás al plan Socio: USD ${formatUsd(socio.monthlyUsd)} + IVA/mes con ${socio.includedClients ?? 5} clientes, ${socio.trialDays ?? 30} días de prueba gratis.`
+}
