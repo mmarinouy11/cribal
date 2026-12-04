@@ -109,10 +109,61 @@ model Organization {
   createdAt DateTime @default(now())
   updatedAt DateTime @updatedAt
 
-  companies   CompanyConfig[]
-  memberships Membership[]
+  companies    CompanyConfig[]
+  memberships  Membership[]
+  subscription Subscription?
 
   @@map("organizations")
+}
+
+// ---------------------------------------------------------------------------
+// Subscriptions (M5): plan, trial and manual activation. No payments yet —
+// the platform admin activates accounts by hand. One per organization.
+// ---------------------------------------------------------------------------
+
+enum PlanCode {
+  EMPRESA
+  SOCIO
+  SOCIO_RED
+}
+
+enum SubscriptionStatus {
+  TRIALING
+  ACTIVE
+  EXPIRED
+  CANCELED
+}
+
+enum BillingCycle {
+  MONTHLY
+  ANNUAL
+}
+
+model Subscription {
+  id                  String             @id @default(uuid())
+  organizationId      String             @unique
+  organization        Organization       @relation(fields: [organizationId], references: [id], onDelete: Cascade)
+  plan                PlanCode
+  status              SubscriptionStatus
+  trialEndsAt         DateTime?
+  /// Set when the one-time automatic extension (EMPRESA) was applied.
+  trialExtendedAt     DateTime?
+  billingCycle        BillingCycle?
+  currentPeriodEnd    DateTime?
+  activatedAt         DateTime?
+  canceledAt          DateTime?
+  /// Courtesy period for accounts created before plans existed.
+  courtesy            Boolean            @default(false)
+  reminder7SentAt     DateTime?
+  reminder3SentAt     DateTime?
+  reminder1SentAt     DateTime?
+  expiredNoticeSentAt DateTime?
+  notes               String?
+  createdAt           DateTime           @default(now())
+  updatedAt           DateTime           @updatedAt
+
+  @@index([status])
+  @@map("subscriptions")
 }
 
 model Membership {
