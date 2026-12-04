@@ -6,6 +6,7 @@ import { signOut } from 'next-auth/react'
 import { LogoMark } from '@/components/ui/logo'
 import { CompanySwitcher, type CompanyChoice } from '@/components/company/company-switcher'
 import { cn } from '@/lib/cn'
+import { selectorCompanies, sidebarNavItems } from '@/lib/navigation/sidebar-nav'
 
 interface SidebarProps {
   /** Verified active company (null when the user can access none). */
@@ -20,23 +21,6 @@ interface SidebarProps {
   userEmail: string
   isAdmin: boolean
 }
-
-interface NavItem {
-  href: string
-  label: string
-  icon: string // Tabler icon class suffix
-}
-
-const NAV_ITEMS: NavItem[] = [
-  { href: '/tablero', label: 'Tablero', icon: 'ti-layout-dashboard' },
-  { href: '/oportunidades', label: 'Oportunidades', icon: 'ti-target' },
-  { href: '/nichos', label: 'Nichos', icon: 'ti-bulb' },
-  { href: '/ejecuciones', label: 'Ejecuciones', icon: 'ti-player-play' },
-  { href: '/perfil', label: 'Mi empresa', icon: 'ti-building' },
-  { href: '/configuracion', label: 'Configuración del sistema', icon: 'ti-settings' },
-]
-
-const ADMIN_NAV_ITEM: NavItem = { href: '/admin', label: 'Admin', icon: 'ti-shield' }
 
 function isActive(pathname: string, href: string): boolean {
   return pathname === href || pathname.startsWith(`${href}/`)
@@ -59,7 +43,10 @@ export function Sidebar({
   isAdmin,
 }: SidebarProps) {
   const pathname = usePathname()
-  const navItems = isAdmin ? [...NAV_ITEMS, ADMIN_NAV_ITEM] : NAV_ITEMS
+  // In the "ver como" view: exactly what the company's own user sees.
+  const mode = { isPlatformAdmin: isAdmin, adminView }
+  const navItems = sidebarNavItems(mode)
+  const selector = selectorCompanies(mode, activeCompany, companies, allCompanies)
 
   return (
     <aside className="fixed left-0 top-0 flex h-screen w-60 flex-col border-r border-[#1e3a5f] bg-[#0c1e3c]">
@@ -73,10 +60,10 @@ export function Sidebar({
         </span>
       </div>
       <CompanySwitcher
-        companies={companies}
+        companies={selector.companies}
         activeId={activeCompany?.id ?? null}
         activeName={activeCompany?.name ?? 'Sin empresa'}
-        allCompanies={isAdmin ? allCompanies : []}
+        allCompanies={selector.allCompanies}
         adminView={adminView}
       />
 

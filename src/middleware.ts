@@ -2,7 +2,8 @@ import NextAuth from 'next-auth'
 import { NextResponse } from 'next/server'
 import { authConfig } from '@/lib/auth.config'
 import { getCanonicalHost } from '@/lib/site-url'
-import { isPublicPath } from '@/lib/middleware-paths'
+import { isPublicPath, leavesAdminView } from '@/lib/middleware-paths'
+import { ADMIN_VIEW_COOKIE } from '@/lib/authz/selection-cookies'
 
 // Edge-safe auth instance: uses only authConfig (no Prisma/bcrypt), so the
 // middleware can run in the Edge Runtime.
@@ -58,6 +59,15 @@ export default auth((req) => {
 
   if (!isLoggedIn && !isAuthRoute && !isCronRun) {
     return NextResponse.redirect(new URL('/login', req.url))
+  }
+
+  // Opening /admin ends the read-only "ver como" view: drop the cookie from this
+  // request (so the page already renders without it) and from the browser.
+  if (leavesAdminView(pathname) && req.cookies.has(ADMIN_VIEW_COOKIE)) {
+    req.cookies.delete(ADMIN_VIEW_COOKIE)
+    const response = NextResponse.next({ request: { headers: req.headers } })
+    response.cookies.delete(ADMIN_VIEW_COOKIE)
+    return response
   }
 
   return NextResponse.next()

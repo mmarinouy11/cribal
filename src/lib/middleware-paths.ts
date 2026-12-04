@@ -41,3 +41,8 @@ export function isPublicPath(pathname: string): boolean {
     pathname.startsWith('/api/catalog')
   )
 }
+
+/** Opening the platform admin panel ends the read-only "ver como" view. */
+export function leavesAdminView(pathname: string): boolean {
+  return pathname === '/admin' || pathname.startsWith('/admin/')
+}
