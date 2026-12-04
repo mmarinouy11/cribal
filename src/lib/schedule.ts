@@ -25,6 +25,9 @@ export const RUN_HOUR_UTC = (PIPELINE_HOUR_MONTEVIDEO + 3) % 24
 /** Cron expression in Montevideo local time (schedulers pass `timezone: TIME_ZONE`). */
 export const RUN_CRON = `0 ${PIPELINE_HOUR_MONTEVIDEO} * * 1-5`
 
+/** Daily subscription job (trial reminders/expiry): every day 09:00 Montevideo. */
+export const SUBSCRIPTION_JOB_CRON = '0 9 * * *'
+
 /** User-facing time label, e.g. "12:00". */
 export const RUN_TIME_LABEL = `${PIPELINE_HOUR_MONTEVIDEO}:00`
 
