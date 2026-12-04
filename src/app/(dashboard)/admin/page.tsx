@@ -102,7 +102,12 @@ export default async function AdminPage({ searchParams }: { searchParams: Search
                 const meta = REGISTRATION_META[company.registrationStatus]
                 return (
                   <Tr key={company.id}>
-                    <Td className="font-medium text-[#0c1e3c]">{company.companyName}</Td>
+                    <Td
+                      className="max-w-[160px] truncate font-medium text-[#0c1e3c]"
+                      title={company.companyName}
+                    >
+                      {company.companyName}
+                    </Td>
                     <Td>
                       <Badge className={meta.className}>{meta.label}</Badge>
                     </Td>
@@ -114,8 +119,8 @@ export default async function AdminPage({ searchParams }: { searchParams: Search
                     <Td className="whitespace-nowrap text-[#6b7280]">
                       {formatDateDMY(company.registeredAt ?? company.createdAt)}
                     </Td>
-                    <Td>
-                      <div className="flex flex-wrap gap-2">
+                    <Td className="whitespace-nowrap">
+                      <div className="flex flex-nowrap items-center gap-1.5">
                         <CompanyStatusToggle
                           companyId={company.id}
                           status={company.registrationStatus}
@@ -167,8 +172,8 @@ export default async function AdminPage({ searchParams }: { searchParams: Search
                   <Td className="whitespace-nowrap text-[#6b7280]">
                     {formatDateDMY(user.createdAt)}
                   </Td>
-                  <Td>
-                    <div className="flex flex-wrap gap-2">
+                  <Td className="whitespace-nowrap">
+                    <div className="flex flex-nowrap items-center gap-1.5">
                       <UserRoleToggle userId={user.id} role={user.role} />
                       <UserResetPasswordButton userId={user.id} />
                     </div>

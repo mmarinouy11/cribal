@@ -54,7 +54,7 @@ export function CompanyStatusToggle({
     <>
       <Button
         variant={suspended ? 'primary' : 'danger'}
-        size="sm"
+        size="xs"
         onClick={handleToggle}
         disabled={isPending}
       >
@@ -89,7 +89,7 @@ export function ViewAsButton({ companyId }: { companyId: string }) {
 
   return (
     <>
-      <Button variant="secondary" size="sm" onClick={handleView} disabled={isPending}>
+      <Button variant="secondary" size="xs" onClick={handleView} disabled={isPending}>
         <i className="ti ti-eye" aria-hidden />
         Ver como
       </Button>
@@ -119,8 +119,15 @@ export function CompanyRunButton({ companyId }: { companyId: string }) {
 
   return (
     <>
-      <Button variant="secondary" size="sm" onClick={handleRun} disabled={isPending}>
-        {isPending ? 'Iniciando…' : 'Correr la criba'}
+      <Button
+        variant="secondary"
+        size="xs"
+        onClick={handleRun}
+        disabled={isPending}
+        aria-label="Correr la criba"
+        title="Correr la criba"
+      >
+        <i className={isPending ? 'ti ti-loader-2 animate-spin' : 'ti ti-player-play'} aria-hidden />
       </Button>
       {toast && <Toast message={toast.message} type={toast.type} onClose={clearToast} />}
     </>
@@ -151,7 +158,7 @@ export function UserRoleToggle({ userId, role }: { userId: string; role: UserRol
 
   return (
     <>
-      <Button variant="secondary" size="sm" onClick={handleToggle} disabled={isPending}>
+      <Button variant="secondary" size="xs" onClick={handleToggle} disabled={isPending}>
         {role === 'ADMIN' ? 'Hacer USER' : 'Hacer ADMIN'}
       </Button>
       {toast && <Toast message={toast.message} type={toast.type} onClose={clearToast} />}
@@ -183,7 +190,7 @@ export function UserResetPasswordButton({ userId }: { userId: string }) {
 
   return (
     <>
-      <Button variant="secondary" size="sm" onClick={handleReset} disabled={isPending}>
+      <Button variant="secondary" size="xs" onClick={handleReset} disabled={isPending}>
         {isPending ? 'Reseteando…' : 'Resetear contraseña'}
       </Button>
       {toast && <Toast message={toast.message} type={toast.type} onClose={clearToast} />}

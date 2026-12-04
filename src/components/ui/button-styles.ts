@@ -6,7 +6,7 @@ import { cn } from '@/lib/cn'
 // the server bundle, which throws "is not a function" when called server-side.
 
 export type ButtonVariant = 'primary' | 'secondary' | 'danger'
-export type ButtonSize = 'sm' | 'md'
+export type ButtonSize = 'xs' | 'sm' | 'md'
 
 const VARIANT_CLASSES: Record<ButtonVariant, string> = {
   primary:
@@ -17,6 +17,8 @@ const VARIANT_CLASSES: Record<ButtonVariant, string> = {
 }
 
 const SIZE_CLASSES: Record<ButtonSize, string> = {
+  // Compact, single-line: for dense table rows (e.g. /admin actions).
+  xs: 'gap-1 whitespace-nowrap px-2.5 py-1 text-xs',
   sm: 'px-3 py-1.5 text-sm',
   md: 'px-4 py-2 text-sm',
 }
