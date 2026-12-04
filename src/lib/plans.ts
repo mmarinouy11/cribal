@@ -1,39 +1,87 @@
-import type { OrgKind } from '@prisma/client'
+import type { OrgKind, PlanCode, SubscriptionStatus } from '@prisma/client'
 import { formatUsd, getPlan } from '../content/landing/pricing'
+import { getAccessLevel, planForKind } from './subscriptions/rules'
 
-// Plan limits, in one place. Until billing (M5) the limits come from the
-// organization kind; M5 switches this module to the organization's
-// Subscription without changing its callers.
-//   EMPRESA: 1 company (adding a second one means upgrading to SOCIO).
-//   SOCIO:   5 companies (trial / included clients).
-//   RED:     no limit.
+// Plan limits, in one place. Since M5 they come from the organization's
+// Subscription (plan + status), not from its kind:
+//   EMPRESA:   1 company (a second one means upgrading to SOCIO).
+//   SOCIO:     5 while TRIALING; ACTIVE includes 5 and allows more, each extra
+//              one billed (manually, until payments exist).
+//   SOCIO_RED: no limit.
+//   Read-only (trial over, EXPIRED, CANCELED): none.
 
-/** Max companies per organization kind; null = unlimited. */
-export const COMPANY_LIMITS: Readonly<Record<OrgKind, number | null>> = {
+/** Companies included per plan; null = unlimited. */
+export const INCLUDED_COMPANIES: Readonly<Record<PlanCode, number | null>> = {
   EMPRESA: 1,
   SOCIO: 5,
-  RED: null,
+  SOCIO_RED: null,
 }
 
-export function companyLimit(kind: OrgKind): number | null {
-  return COMPANY_LIMITS[kind]
+/** The subscription facts the limits depend on. */
+export interface PlanState {
+  plan: PlanCode
+  status: SubscriptionStatus
+  trialEndsAt: Date | null
 }
 
-/** Whether an organization with `currentCount` companies may add one more. */
-export function canAddCompany(org: { kind: OrgKind }, currentCount: number): boolean {
-  const limit = companyLimit(org.kind)
-  return limit === null || currentCount < limit
+/**
+ * The organization's plan state; a missing subscription (legacy data, never
+ * after migration 33) falls back to its kind, on an open trial.
+ */
+export function planStateFor(sub: PlanState | null, kind: OrgKind): PlanState {
+  return sub ?? { plan: planForKind(kind), status: 'TRIALING', trialEndsAt: null }
 }
 
-/** Plan label shown in "Mi organización". */
-export const PLAN_LABELS: Readonly<Record<OrgKind, string>> = {
-  EMPRESA: 'Empresa',
-  SOCIO: 'Socio · prueba',
-  RED: 'Socio Red',
-}
-
+export const READ_ONLY_MESSAGE = 'Tu prueba terminó. Activá tu plan para seguir.'
+export const EMPRESA_LIMIT_MESSAGE = 'Para gestionar más de una empresa pasás al plan Socio.'
 /** Shown when a SOCIO organization reaches its trial limit. */
 export const COMPANY_LIMIT_MESSAGE = 'Con la prueba podés tener hasta 5 clientes. Escribinos para sumar más.'
+
+/** Notice for an ACTIVE Socio adding a client beyond the included ones. */
+export function extraClientNotice(): string {
+  const socio = getPlan('socio')
+  return `Cada cliente extra cuesta USD ${formatUsd(socio.extraClientMonthlyUsd ?? 15)} + IVA/mes.`
+}
+
+export type AddCompanyDecision =
+  | { allowed: true; notice: string | null }
+  | { allowed: false; reason: 'READ_ONLY' | 'UPGRADE' | 'LIMIT'; message: string }
+
+/** Whether an organization with `currentCount` companies may add one more. */
+export function addCompanyDecision(state: PlanState, currentCount: number, now: Date): AddCompanyDecision {
+  if (getAccessLevel(state, now) === 'READ_ONLY') {
+    return { allowed: false, reason: 'READ_ONLY', message: READ_ONLY_MESSAGE }
+  }
+  const included = INCLUDED_COMPANIES[state.plan]
+  if (included === null || currentCount < included) return { allowed: true, notice: null }
+  if (state.plan === 'EMPRESA') return { allowed: false, reason: 'UPGRADE', message: EMPRESA_LIMIT_MESSAGE }
+  if (state.plan === 'SOCIO' && state.status === 'ACTIVE') return { allowed: true, notice: extraClientNotice() }
+  return { allowed: false, reason: 'LIMIT', message: COMPANY_LIMIT_MESSAGE }
+}
+
+export function canAddCompany(state: PlanState, currentCount: number, now: Date): boolean {
+  return addCompanyDecision(state, currentCount, now).allowed
+}
+
+/** Plan label shown in "Mi organización" / admin. */
+export const PLAN_LABELS: Readonly<Record<PlanCode, string>> = {
+  EMPRESA: 'Empresa',
+  SOCIO: 'Socio',
+  SOCIO_RED: 'Socio Red',
+}
+
+export const STATUS_LABELS: Readonly<Record<SubscriptionStatus, string>> = {
+  TRIALING: 'prueba',
+  ACTIVE: 'activo',
+  EXPIRED: 'prueba terminada',
+  CANCELED: 'cancelado',
+}
+
+/** "Socio · prueba", "Empresa · activo", "Socio · cortesía"… */
+export function planStatusLabel(state: PlanState & { courtesy?: boolean }): string {
+  const status = state.status === 'TRIALING' && state.courtesy ? 'cortesía' : STATUS_LABELS[state.status]
+  return `${PLAN_LABELS[state.plan]} · ${status}`
+}
 
 /**
  * The upgrade offer shown to an EMPRESA owner adding a second company, built

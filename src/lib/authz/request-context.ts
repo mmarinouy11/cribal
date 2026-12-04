@@ -13,7 +13,7 @@ import {
   type CompanyScope,
 } from './guards'
 import type { MembershipFact } from './decide-access'
-import type { OrgKind, OrgRole } from '@prisma/client'
+import type { OrgKind, OrgRole, PlanCode, SubscriptionStatus } from '@prisma/client'
 import {
   accessibleCompanies,
   buildRequestContext,
@@ -257,10 +257,19 @@ export async function requireOrgManager(
   return requireOrgRole(ctx, organizationId, roles)
 }
 
+export interface OrganizationSubscription {
+  plan: PlanCode
+  status: SubscriptionStatus
+  trialEndsAt: Date | null
+  courtesy: boolean
+}
+
 export interface ActiveOrganization {
   id: string
   name: string
   kind: OrgKind
+  /** Null only for legacy data (migration 33 backfills every organization). */
+  subscription: OrganizationSubscription | null
   /** The caller's role in it. */
   role: OrgRole
   /** OWNER or ADMIN: may administer it ("Mi organización", add companies). */
@@ -281,7 +290,12 @@ export const getActiveOrganization = requestCache(
     if (!membership) return null
     const org = await prisma.organization.findUnique({
       where: { id: company.organizationId },
-      select: { id: true, name: true, kind: true },
+      select: {
+        id: true,
+        name: true,
+        kind: true,
+        subscription: { select: { plan: true, status: true, trialEndsAt: true, courtesy: true } },
+      },
     })
     if (!org) return null
     return {

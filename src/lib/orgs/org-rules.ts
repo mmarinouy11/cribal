@@ -2,7 +2,7 @@ import type { OrgKind, OrgRole } from '@prisma/client'
 import type { AccessPrincipal } from '../authz/decide-access'
 import { requireOrgRole } from '../authz/guards'
 import { ActionError } from '../authz/action-result'
-import { canAddCompany, COMPANY_LIMIT_MESSAGE } from '../plans'
+import { addCompanyDecision, type PlanState } from '../plans'
 
 // Pure organization rules (no Prisma, no session), unit-tested.
 
@@ -14,26 +14,24 @@ export interface OrgFacts {
   kind: OrgKind
 }
 
-export const EMPRESA_LIMIT_MESSAGE =
-  'Para gestionar más de una empresa pasás al plan Socio.'
-
 /**
  * Adding a company to `org`: the caller must be OWNER/ADMIN of THAT
  * organization (ForbiddenError otherwise — MEMBER, VIEWER, other orgs) and the
- * plan must allow one more (ActionError INVALID with the limit message).
+ * subscription must allow one more (ActionError INVALID with the plan message;
+ * read-only subscriptions allow none). Returns the notice to show, if any
+ * (e.g. the price of an extra Socio client).
  */
 export function authorizeAddCompany(
   principal: AccessPrincipal,
   org: OrgFacts,
-  currentCount: number
-): void {
+  plan: PlanState,
+  currentCount: number,
+  now: Date
+): string | null {
   requireOrgRole(principal, org.id, ORG_MANAGER_ROLES)
-  if (!canAddCompany(org, currentCount)) {
-    throw new ActionError(
-      'INVALID',
-      org.kind === 'EMPRESA' ? EMPRESA_LIMIT_MESSAGE : COMPANY_LIMIT_MESSAGE
-    )
-  }
+  const decision = addCompanyDecision(plan, currentCount, now)
+  if (!decision.allowed) throw new ActionError('INVALID', decision.message)
+  return decision.notice
 }
 
 /**

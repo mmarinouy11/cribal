@@ -1,6 +1,7 @@
 import type { OrgKind, Prisma } from '@prisma/client'
 import type { DbTransaction } from '../db/prisma'
 import { REGISTER_COPY } from '../../content/landing/copy'
+import { initialSubscription, planForKind } from '../subscriptions/rules'
 
 // The body of the self-service registration transaction: organization +
 // company + owner user + membership + empty profile. Takes the transaction
@@ -49,6 +50,8 @@ export interface CompanyAccountInput {
   passwordHash: string
   /** Defaults to an EMPRESA organization named after the company. */
   organization?: RegistrationOrganization
+  /** Start of the trial (defaults to now). */
+  now?: Date
   /** CompanyConfig fields; organizationId is set here, never by the caller. */
   company: Omit<Prisma.CompanyConfigUncheckedCreateInput, 'organizationId' | 'id'>
 }
@@ -70,9 +73,15 @@ export async function createCompanyAccount(
 
   // An EMPRESA organization for a company, or the SOCIO organization of a
   // studio (plan=socio) whose first client is this company.
-  const organization = await tx.organization.create({
-    data: input.organization ?? { name: input.company.companyName, kind: 'EMPRESA' },
-    select: { id: true },
+  const orgData = input.organization ?? { name: input.company.companyName, kind: 'EMPRESA' as const }
+  const organization = await tx.organization.create({ data: orgData, select: { id: true } })
+
+  // Its trial, in the same transaction: EMPRESA 14 days, SOCIO 30 days.
+  await tx.subscription.create({
+    data: {
+      organizationId: organization.id,
+      ...initialSubscription(planForKind(orgData.kind), input.now ?? new Date()),
+    },
   })
 
   const company = await tx.companyConfig.create({

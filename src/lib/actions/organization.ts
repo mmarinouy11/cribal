@@ -11,6 +11,8 @@ import {
   ADMIN_VIEW_COOKIE,
 } from '@/lib/authz/selection-cookies'
 import { authorizeAddCompany, authorizeUpgradeToSocio } from '@/lib/orgs/org-rules'
+import { planStateFor } from '@/lib/plans'
+import { initialSubscription, upgradePatch } from '@/lib/subscriptions/rules'
 import { STUDIO_NAME_REQUIRED } from '@/lib/orgs/create-company-account'
 import { newCompanyData, type WizardCompanyInput } from '@/lib/orgs/company-input'
 import { saveOnboardingOpportunities } from '@/lib/actions/onboarding-opportunities'
@@ -47,10 +49,15 @@ export async function createCompanyForOrganization(
       // Re-check the limit inside the transaction, right before inserting.
       const org = await tx.organization.findUnique({
         where: { id: organizationId },
-        select: { id: true, kind: true, _count: { select: { companies: true } } },
+        select: {
+          id: true,
+          kind: true,
+          subscription: { select: { plan: true, status: true, trialEndsAt: true } },
+          _count: { select: { companies: true } },
+        },
       })
       if (!org) throw new NotFoundError(ORG_NOT_FOUND)
-      authorizeAddCompany(ctx, org, org._count.companies)
+      authorizeAddCompany(ctx, org, planStateFor(org.subscription, org.kind), org._count.companies, new Date())
       const created = await tx.companyConfig.create({
         data: { ...data, organizationId: org.id, notificationEmails: [user.email] },
         select: { id: true, companyName: true },
@@ -107,13 +114,23 @@ export async function upgradeToSocio(organizationId: string, studioName: string)
     await requireOrgManager(ctx, organizationId, ['OWNER'])
     const org = await prisma.organization.findUnique({
       where: { id: organizationId },
-      select: { id: true, kind: true },
+      select: { id: true, kind: true, subscription: { select: { status: true, trialEndsAt: true, notes: true } } },
     })
     if (!org) throw new NotFoundError('No encontramos esa organización.')
     authorizeUpgradeToSocio(ctx, org)
     const name = studioName.trim().slice(0, MAX_ORG_NAME)
     if (!name) throw new ActionError('INVALID', STUDIO_NAME_REQUIRED)
-    await prisma.organization.update({ where: { id: org.id }, data: { kind: 'SOCIO', name } })
+    const now = new Date()
+    // Organization and subscription change together: plan SOCIO, trial of at
+    // least 30 days from now (or a billing note when already ACTIVE).
+    await prisma.$transaction(async (tx) => {
+      await tx.organization.update({ where: { id: org.id }, data: { kind: 'SOCIO', name } })
+      if (org.subscription) {
+        await tx.subscription.update({ where: { organizationId: org.id }, data: upgradePatch(org.subscription, now) })
+      } else {
+        await tx.subscription.create({ data: { organizationId: org.id, ...initialSubscription('SOCIO', now) } })
+      }
+    })
     console.log(`[CRIBAL][ORG] upgrade org=${org.id} EMPRESA→SOCIO user=${ctx.userId}`)
     revalidatePath('/organizacion')
     revalidatePath('/', 'layout')

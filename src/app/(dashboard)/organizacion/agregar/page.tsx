@@ -1,7 +1,7 @@
 import Link from 'next/link'
 import { prisma } from '@/lib/db/prisma'
 import { getActiveOrganization, getPageContext } from '@/lib/authz/request-context'
-import { canAddCompany, COMPANY_LIMIT_MESSAGE, upgradeOfferText } from '@/lib/plans'
+import { addCompanyDecision, planStateFor, upgradeOfferText } from '@/lib/plans'
 import { NoAccess } from '@/components/ui/no-access'
 import { CompanyWizard } from '@/components/register/company-wizard'
 import { AddCompanyButton } from '@/components/organization/add-company-button'
@@ -13,7 +13,8 @@ export default async function AddCompanyPage() {
   if (!org || !org.canManage) return <NoAccess />
 
   const count = await prisma.companyConfig.count({ where: { organizationId: org.id } })
-  if (!canAddCompany(org, count) && org.kind === 'EMPRESA') {
+  const decision = addCompanyDecision(planStateFor(org.subscription, org.kind), count, new Date())
+  if (!decision.allowed && decision.reason === 'UPGRADE') {
     // EMPRESA with its company already: confirm the move to Socio first.
     return (
       <div className="mx-auto mt-16 max-w-md text-center">
@@ -28,12 +29,12 @@ export default async function AddCompanyPage() {
       </div>
     )
   }
-  if (!canAddCompany(org, count)) {
+  if (!decision.allowed) {
     return (
       <div className="mx-auto mt-16 max-w-md rounded-xl border border-[#e0f2fe] bg-white px-6 py-8 text-center">
         <i className="ti ti-building-plus text-2xl text-[#94a3b8]" aria-hidden />
         <p className="mt-3 text-sm font-medium text-[#0c1e3c]">
-          {COMPANY_LIMIT_MESSAGE}
+          {decision.message}
         </p>
         <Link href="/precios#contacto" className="mt-4 inline-block text-sm text-[#06b6d4] hover:underline">
           Escribinos
@@ -43,10 +44,17 @@ export default async function AddCompanyPage() {
   }
 
   return (
+    <div className="space-y-4">
+      {decision.notice && (
+        <p className="mx-auto max-w-lg rounded-lg border border-amber-200 bg-amber-50 px-4 py-2 text-sm text-[#92400e]">
+          {decision.notice}
+        </p>
+      )}
     <CompanyWizard
       mode="organization"
       organizationId={org.id}
       title={org.kind === 'EMPRESA' ? 'Agregar empresa' : 'Agregar cliente'}
     />
+    </div>
   )
 }

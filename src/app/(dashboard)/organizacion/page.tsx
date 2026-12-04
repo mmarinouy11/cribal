@@ -3,7 +3,8 @@ import type { RegistrationStatus } from '@prisma/client'
 import { prisma } from '@/lib/db/prisma'
 import { getActiveCompany, getActiveOrganization, getPageContext } from '@/lib/authz/request-context'
 import { activeOpportunityWhere } from '@/lib/opportunities/active'
-import { canAddCompany, COMPANY_LIMIT_MESSAGE, PLAN_LABELS, upgradeOfferText } from '@/lib/plans'
+import { addCompanyDecision, planStateFor, planStatusLabel, upgradeOfferText } from '@/lib/plans'
+import { daysLeftLabel, formatTrialDate } from '@/lib/subscriptions/display'
 import { formatRelativeTime } from '@/lib/format'
 import { NoAccess } from '@/components/ui/no-access'
 import { Card } from '@/components/ui/card'
@@ -53,7 +54,11 @@ export default async function OrganizationPage() {
     }),
   ])
   const activeByCompany = new Map(activeCounts.map((g) => [g.companyId, g._count._all]))
-  const canAdd = canAddCompany(org, companies.length)
+  const now = new Date()
+  const plan = planStateFor(org.subscription, org.kind)
+  const decision = addCompanyDecision(plan, companies.length, now)
+  const canAdd = decision.allowed
+  const trialEndsAt = plan.status === 'TRIALING' ? plan.trialEndsAt : null
   const addLabel = org.kind === 'EMPRESA' ? 'Agregar empresa' : 'Agregar cliente'
 
   return (
@@ -61,8 +66,27 @@ export default async function OrganizationPage() {
       <header className="space-y-3">
         <div className="flex flex-wrap items-center gap-3">
           <h1 className="text-[22px] font-semibold tracking-[-0.3px] text-[#0c1e3c]">Mi organización</h1>
-          <Badge className="bg-[#e0f2fe] text-[#0e7490]">{PLAN_LABELS[org.kind]}</Badge>
+          <Badge className="bg-[#e0f2fe] text-[#0e7490]">
+            {planStatusLabel({ ...plan, courtesy: org.subscription?.courtesy })}
+          </Badge>
         </div>
+        {trialEndsAt && (
+          <p className="text-sm text-[#475569]">
+            {org.subscription?.courtesy ? 'Tu período de cortesía' : 'Tu prueba'} termina el{' '}
+            {formatTrialDate(trialEndsAt)} ({daysLeftLabel(trialEndsAt, now)}).{' '}
+            <Link href="/precios" className="font-medium text-[#0e7490] hover:underline">
+              Ver planes
+            </Link>
+          </p>
+        )}
+        {plan.status === 'EXPIRED' || plan.status === 'CANCELED' ? (
+          <p className="text-sm text-[#475569]">
+            Tu plan no está activo.{' '}
+            <Link href="/precios#contacto" className="font-medium text-[#0e7490] hover:underline">
+              Hablemos
+            </Link>
+          </p>
+        ) : null}
         <OrgNameForm organizationId={org.id} initialName={org.name} />
       </header>
 
@@ -71,7 +95,7 @@ export default async function OrganizationPage() {
           <h2 className="text-lg font-semibold text-[#0c1e3c]">
             {org.kind === 'EMPRESA' ? 'Empresa' : 'Clientes'} ({companies.length})
           </h2>
-          {canAdd || org.kind === 'EMPRESA' ? (
+          {canAdd || (!decision.allowed && decision.reason === 'UPGRADE') ? (
             <AddCompanyButton
               organizationId={org.id}
               organizationName={org.name}
@@ -81,7 +105,7 @@ export default async function OrganizationPage() {
             />
           ) : (
             <p className="text-sm text-[#64748b]">
-              {COMPANY_LIMIT_MESSAGE}{' '}
+              {decision.message}{' '}
               <Link href="/precios#contacto" className="font-medium text-[#0e7490] hover:underline">
                 Escribinos
               </Link>
