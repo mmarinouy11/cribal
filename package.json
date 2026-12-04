@@ -20,6 +20,7 @@
     "delete:company": "ts-node src/lib/scripts/delete-company.ts",
     "backfill:organizations": "ts-node src/lib/scripts/backfill-organizations.ts",
     "audit:orphans": "ts-node src/lib/scripts/audit-orphans.ts",
+    "audit:tenant-fks": "ts-node src/lib/scripts/audit-tenant-fks.ts",
     "fix:feeds": "ts-node src/lib/scripts/fix-feeds.ts",
     "reenrich": "ts-node src/lib/scripts/reenrich.ts",
     "scrape:catalog": "ts-node src/lib/scripts/scrape-catalog.ts",
