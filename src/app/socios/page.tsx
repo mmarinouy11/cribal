@@ -13,20 +13,23 @@ import {
   SectionHeading,
 } from '@/components/landing/sections'
 import { PricingTable } from '@/components/landing/pricing-table'
-import { SOCIOS_PAGE, socioFaq } from '@/content/landing/copy'
+import { HERO, SEO, SOCIOS_PAGE, socioFaq } from '@/content/landing/copy'
 
 export const metadata: Metadata = {
-  title: 'Cribal para estudios y consultores — licitaciones de todos tus clientes',
-  description:
-    'Gestioná las licitaciones de ARCE de todos tus clientes en un tablero, con alertas y un informe mensual con tu marca. Gratis hasta 2 clientes.',
+  title: SEO.socios.title,
+  description: SEO.socios.description,
   alternates: { canonical: '/socios' },
   openGraph: {
     type: 'website',
     locale: 'es_UY',
     siteName: 'Cribal',
-    title: 'Cribal para estudios y consultores',
-    description:
-      'Todas las licitaciones de todos tus clientes en un tablero, con informe mensual con tu marca.',
+    title: SEO.socios.ogTitle,
+    description: SEO.socios.ogDescription,
+  },
+  twitter: {
+    card: 'summary_large_image',
+    title: SEO.socios.ogTitle,
+    description: SEO.socios.ogDescription,
   },
 }
 
@@ -41,7 +44,7 @@ export default function SociosPage() {
           title={SOCIOS_PAGE.title}
           pain={SOCIOS_PAGE.pain}
           promise={SOCIOS_PAGE.promise}
-          primary={{ label: 'Empezá gratis con 2 clientes', href: '/register?plan=socio-inicial' }}
+          primary={HERO.primary}
           secondary={{ label: 'Ver precios', href: '/precios' }}
           primaryEvent="cta_partner_click"
         />

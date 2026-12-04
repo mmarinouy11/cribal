@@ -21,7 +21,8 @@ export const NAV: NavItem[] = [
   { label: 'Nichos', href: '/boletin-de-nichos' },
 ]
 
-export const CTA_PRIMARY = { label: 'Empezá gratis', href: '/register?plan=socio-inicial' }
+/** Header CTA (short). */
+export const CTA_PRIMARY = { label: 'Probá gratis', href: '/register?plan=socio' }
 export const CTA_LOGIN = { label: 'Iniciar sesión', href: '/login' }
 
 export const HERO = {
@@ -32,8 +33,8 @@ export const HERO = {
     'Si gestionás licitaciones para otros, Cribal trabaja para vos.',
   ],
   subtitle:
-    'Cribal lee cada publicación de ARCE, la cruza con el perfil de cada cliente y te avisa qué conviene, qué vence y dónde hay demanda que nadie cubrió. Gratis hasta 2 clientes.',
-  primary: { label: 'Empezá gratis con 2 clientes', href: '/register?plan=socio-inicial' },
+    'Cribal lee cada publicación de ARCE, la cruza con el perfil de cada cliente y te avisa qué conviene, qué vence y dónde hay demanda que nadie cubrió. Probá 30 días gratis con hasta 5 clientes, sin tarjeta.',
+  primary: { label: 'Probá 30 días gratis con hasta 5 clientes', href: '/register?plan=socio' },
   secondary: { label: 'Soy empresa: probá 14 días', href: '/register?plan=empresa' },
 } as const
 
@@ -155,7 +156,7 @@ export function homeFaq(): FaqItem[] {
   return [
     {
       q: '¿Puedo gestionar las empresas de mis clientes?',
-      a: 'Sí: gratis hasta 2, y con el plan Socio desde la tercera.',
+      a: 'Sí: el plan Socio incluye 5 clientes y cada uno extra cuesta USD 15/mes. Probalo 30 días gratis.',
     },
     {
       q: '¿Mi cliente ve lo que hago?',
@@ -180,7 +181,7 @@ export function ivaFaq(): FaqItem[] {
 }
 
 export const FINAL_CTA = {
-  heading: 'Empezá hoy con tus dos primeros clientes.',
+  heading: 'Probá Cribal 30 días con tus clientes.',
   primary: HERO.primary,
   secondary: HERO.secondary,
 } as const
@@ -221,7 +222,7 @@ export function socioFaq(): FaqItem[] {
   return [
     {
       q: '¿Puedo gestionar las empresas de mis clientes?',
-      a: 'Sí: gratis hasta 2, y con el plan Socio desde la tercera.',
+      a: 'Sí: el plan Socio incluye 5 clientes y cada uno extra cuesta USD 15/mes. Probalo 30 días gratis.',
     },
     {
       q: '¿Mi cliente ve lo que hago?',
@@ -235,3 +236,30 @@ export function socioFaq(): FaqItem[] {
     { q: '¿Los precios incluyen IVA?', a: 'No, se suma el 22%.' },
   ]
 }
+
+// ---------------------------------------------------------------------------
+// Page metadata (title / description / Open Graph / Twitter).
+// ---------------------------------------------------------------------------
+
+const TRIAL_LINE = 'Probá 30 días gratis con hasta 5 clientes.'
+
+export const SEO = {
+  home: {
+    title: 'Cribal — Licitaciones del Estado para estudios, consultores y empresas',
+    description: `Gestioná las licitaciones de ARCE de todos tus clientes en un tablero. Alertas, nichos y precios de referencia. ${TRIAL_LINE}`,
+    twitterDescription: `Gestioná las licitaciones de ARCE de todos tus clientes en un tablero. ${TRIAL_LINE}`,
+  },
+  socios: {
+    title: 'Cribal para estudios y consultores — licitaciones de todos tus clientes',
+    description: `Gestioná las licitaciones de ARCE de todos tus clientes en un tablero, con alertas y un informe mensual con tu marca. ${TRIAL_LINE}`,
+    ogTitle: 'Cribal para estudios y consultores',
+    ogDescription: `Todas las licitaciones de todos tus clientes en un tablero, con informe mensual con tu marca. ${TRIAL_LINE}`,
+  },
+  precios: {
+    title: 'Precios de Cribal — planes para socios y empresas',
+    description:
+      'Socio USD 99/mes con 30 días de prueba, Socio Red desde USD 349/mes y Empresa USD 29/mes con 14 días de prueba. Anual con 2 meses gratis. Precios sin IVA.',
+    ogTitle: 'Precios de Cribal',
+    ogDescription: 'Planes para estudios, consultores y empresas. Anual con 2 meses gratis.',
+  },
+} as const

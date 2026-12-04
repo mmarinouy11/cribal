@@ -21,7 +21,7 @@ import { feedToLabel } from '@/lib/arce/catalog'
 import { track } from '@/lib/track'
 import { getPlan, planPriceLabel, type PlanId } from '@/content/landing/pricing'
 
-const VALID_PLANS: PlanId[] = ['socio-inicial', 'socio', 'empresa']
+const VALID_PLANS: PlanId[] = ['socio', 'empresa']
 
 const COUNTRIES = [
   'Uruguay',
@@ -307,9 +307,7 @@ export default function RegisterPage() {
           {planId && (
             <p className="mt-1 text-xs font-medium text-[#0e7490]">
               Plan elegido: {getPlan(planId).name} ·{' '}
-              {getPlan(planId).priceKind === 'free'
-                ? 'gratis'
-                : planPriceLabel(getPlan(planId), 'monthly')}
+              {planPriceLabel(getPlan(planId), 'monthly')}
             </p>
           )}
         </div>

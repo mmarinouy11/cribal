@@ -2,11 +2,11 @@
 // (22%) NOT included. Annual = 10 × monthly ("2 meses gratis"). Copy is Spanish
 // (voseo); numbers are concrete. No billing logic lives here — only presentation.
 
-export type PlanId = 'socio-inicial' | 'socio' | 'socio-red' | 'empresa'
+export type PlanId = 'socio' | 'socio-red' | 'empresa'
 export type Audience = 'socio' | 'empresa'
 
-/** How to read the headline price: a fixed amount, "desde", or free. */
-export type PriceKind = 'free' | 'fixed' | 'from'
+/** How to read the headline price: a fixed amount or "desde". No plan is free. */
+export type PriceKind = 'fixed' | 'from'
 
 export interface Plan {
   id: PlanId
@@ -14,15 +14,17 @@ export interface Plan {
   audience: Audience
   tagline: string
   priceKind: PriceKind
-  /** Monthly USD (null for free / custom). */
-  monthlyUsd: number | null
-  /** Base annual USD = 10 × monthly (null for free / custom). */
-  annualUsd: number | null
+  /** Monthly USD. */
+  monthlyUsd: number
+  /** Base annual USD = 10 × monthly. */
+  annualUsd: number
   /** Launch annual USD override (e.g. Empresa 249), if any. */
   launchAnnualUsd?: number
   empresas: string
   usuarios: string
   trialDays?: number
+  /** What the free trial includes, shown on the card (e.g. client limit). */
+  trialNote?: string
   cta: { label: string; href: string }
   /** Small note under the CTA. */
   ctaNote?: string
@@ -54,23 +56,6 @@ export const ANNUAL_MONTHS = 10 // billed months in the annual plan (2 free)
 
 export const PLANS: Plan[] = [
   {
-    id: 'socio-inicial',
-    name: 'Socio Inicial',
-    audience: 'socio',
-    tagline: 'Para empezar a gestionar clientes.',
-    priceKind: 'free',
-    monthlyUsd: null,
-    annualUsd: null,
-    empresas: 'Hasta 2 clientes',
-    usuarios: '1 usuario',
-    cta: { label: 'Empezá gratis', href: '/register?plan=socio-inicial' },
-    features: [
-      'Tablero con los llamados de tus 2 clientes',
-      'Alertas por email',
-      'Nichos y precios de referencia',
-    ],
-  },
-  {
     id: 'socio',
     name: 'Socio',
     audience: 'socio',
@@ -80,10 +65,15 @@ export const PLANS: Plan[] = [
     annualUsd: annualFromMonthly(99), // 990
     empresas: '5 clientes incluidos · USD 15/mes por cliente extra',
     usuarios: '5 usuarios',
-    cta: { label: 'Empezá gratis', href: '/register?plan=socio' },
-    ctaNote: 'Empezás gratis y pasás a Socio cuando sumás tu tercera empresa.',
+    trialDays: 30,
+    trialNote: 'Hasta 5 clientes durante la prueba',
+    cta: { label: 'Probá 30 días gratis', href: '/register?plan=socio' },
+    ctaNote: '30 días gratis, sin tarjeta. Producto completo.',
     features: [
-      'Todo lo de Socio Inicial',
+      // The features of the removed free plan, now part of Socio.
+      'Tablero con los llamados de todos tus clientes',
+      'Alertas por email',
+      'Nichos y precios de referencia',
       'Informe mensual con tu marca',
       'Clientes como lectores de su propia empresa',
     ],
@@ -134,7 +124,7 @@ export function getPlan(id: PlanId): Plan {
   return plan
 }
 
-export const SOCIO_PLAN_IDS: PlanId[] = ['socio-inicial', 'socio', 'socio-red']
+export const SOCIO_PLAN_IDS: PlanId[] = ['socio', 'socio-red']
 export const EMPRESA_PLAN_IDS: PlanId[] = ['empresa']
 
 // The lowest per-month price we advertise: the Empresa launch annual (249 / 12).
@@ -150,11 +140,10 @@ export const PRICING_COPY = {
 
 /** Short, display-ready price line for a plan + billing period. */
 export function planPriceLabel(plan: Plan, period: 'monthly' | 'annual'): string {
-  if (plan.priceKind === 'free') return 'Gratis'
   const prefix = plan.priceKind === 'from' ? 'desde ' : ''
   if (period === 'monthly') {
-    return `${prefix}USD ${formatUsd(plan.monthlyUsd as number)}/mes`
+    return `${prefix}USD ${formatUsd(plan.monthlyUsd)}/mes`
   }
-  const annual = plan.launchAnnualUsd ?? (plan.annualUsd as number)
+  const annual = plan.launchAnnualUsd ?? plan.annualUsd
   return `${prefix}USD ${formatUsd(annual)}/año`
 }

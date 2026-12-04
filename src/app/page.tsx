@@ -18,26 +18,23 @@ import {
 import { PricingTable } from '@/components/landing/pricing-table'
 import { NewsletterSection } from '@/components/landing/newsletter-section'
 import { LandingJsonLd } from '@/components/landing/json-ld'
-import { homeFaq } from '@/content/landing/copy'
+import { homeFaq, SEO } from '@/content/landing/copy'
 
 export const metadata: Metadata = {
-  title: 'Cribal — Licitaciones del Estado para estudios, consultores y empresas',
-  description:
-    'Gestioná las licitaciones de ARCE de todos tus clientes en un tablero. Alertas, nichos y precios de referencia. Gratis hasta 2 clientes.',
+  title: SEO.home.title,
+  description: SEO.home.description,
   alternates: { canonical: '/' },
   openGraph: {
     type: 'website',
     locale: 'es_UY',
     siteName: 'Cribal',
-    title: 'Cribal — Licitaciones del Estado para estudios, consultores y empresas',
-    description:
-      'Gestioná las licitaciones de ARCE de todos tus clientes en un tablero. Alertas, nichos y precios de referencia. Gratis hasta 2 clientes.',
+    title: SEO.home.title,
+    description: SEO.home.description,
   },
   twitter: {
     card: 'summary_large_image',
-    title: 'Cribal — Licitaciones del Estado para estudios, consultores y empresas',
-    description:
-      'Gestioná las licitaciones de ARCE de todos tus clientes en un tablero. Gratis hasta 2 clientes.',
+    title: SEO.home.title,
+    description: SEO.home.twitterDescription,
   },
 }
 

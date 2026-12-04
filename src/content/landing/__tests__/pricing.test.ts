@@ -39,8 +39,7 @@ test('headline advertises the launch per-month equivalent', () => {
   assert.equal(PRICING_COPY.headline, 'Desde USD 20,75/mes en el anual de lanzamiento.')
 })
 
-test('price labels: free, fixed and "desde"', () => {
-  assert.equal(planPriceLabel(getPlan('socio-inicial'), 'monthly'), 'Gratis')
+test('price labels: fixed and "desde"', () => {
   assert.equal(planPriceLabel(getPlan('socio'), 'monthly'), 'USD 99/mes')
   assert.equal(planPriceLabel(getPlan('socio'), 'annual'), 'USD 990/año')
   assert.equal(planPriceLabel(getPlan('socio-red'), 'monthly'), 'desde USD 349/mes')
@@ -50,8 +49,27 @@ test('price labels: free, fixed and "desde"', () => {
 
 test('every plan has a CTA pointing at the right destination', () => {
   const byId = Object.fromEntries(PLANS.map((p) => [p.id, p]))
-  assert.equal(byId['socio-inicial'].cta.href, '/register?plan=socio-inicial')
   assert.equal(byId['socio'].cta.href, '/register?plan=socio')
   assert.equal(byId['empresa'].cta.href, '/register?plan=empresa')
   assert.ok(byId['socio-red'].cta.href.includes('#contacto'))
+})
+
+test('three plans: Socio (highlighted), Socio Red, Empresa — none free', () => {
+  assert.deepEqual(
+    PLANS.map((p) => p.id),
+    ['socio', 'socio-red', 'empresa']
+  )
+  assert.deepEqual(
+    PLANS.filter((p) => p.highlight).map((p) => p.id),
+    ['socio']
+  )
+  for (const plan of PLANS) assert.ok(plan.monthlyUsd > 0, `${plan.id} has a price`)
+})
+
+test('Socio: 30-day trial with up to 5 clients, no card', () => {
+  const socio = getPlan('socio')
+  assert.equal(socio.trialDays, 30)
+  assert.equal(socio.trialNote, 'Hasta 5 clientes durante la prueba')
+  assert.deepEqual(socio.cta, { label: 'Probá 30 días gratis', href: '/register?plan=socio' })
+  assert.equal(socio.ctaNote, '30 días gratis, sin tarjeta. Producto completo.')
 })

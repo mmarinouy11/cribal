@@ -2,7 +2,7 @@ import NextAuth from 'next-auth'
 import { NextResponse } from 'next/server'
 import { authConfig } from '@/lib/auth.config'
 import { getCanonicalHost } from '@/lib/site-url'
-import { isPublicPath, leavesAdminView } from '@/lib/middleware-paths'
+import { isPublicPath, leavesAdminView, legacyPlanRedirect } from '@/lib/middleware-paths'
 import { ADMIN_VIEW_COOKIE } from '@/lib/authz/selection-cookies'
 
 // Edge-safe auth instance: uses only authConfig (no Prisma/bcrypt), so the
@@ -43,6 +43,10 @@ export default auth((req) => {
     target.protocol = 'https:'
     return NextResponse.redirect(target, 301)
   }
+  // Old /register?plan=socio-inicial links (plan removed) → plan=socio.
+  const legacyPlan = legacyPlanRedirect(pathname, req.nextUrl.search)
+  if (legacyPlan) return NextResponse.redirect(new URL(legacyPlan, req.url), 308)
+
   // Public pages, auth/reset flows and every static asset served from /public
   // (classified by isPublicPath) are reachable without a session. The canonical
   // 301 above still runs first, so a legacy-host asset request is redirected to

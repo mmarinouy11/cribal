@@ -13,6 +13,7 @@ import {
   EMPRESA_BLOCK,
   FINAL_CTA,
   CAMARA,
+  CTA_PRIMARY,
   trustLines,
   type FaqItem,
 } from '@/content/landing/copy'
@@ -360,8 +361,8 @@ export function LandingFooter() {
           <TrackedLink href="/login" className="hover:text-[#0c1e3c]">
             Iniciar sesión
           </TrackedLink>
-          <TrackedLink href="/register?plan=socio-inicial" className="hover:text-[#0c1e3c]">
-            Empezá gratis
+          <TrackedLink href={CTA_PRIMARY.href} className="hover:text-[#0c1e3c]">
+            {CTA_PRIMARY.label}
           </TrackedLink>
         </div>
       </div>
