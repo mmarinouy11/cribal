@@ -2,7 +2,22 @@
 @tailwind components;
 @tailwind utilities;
 
+/*
+ * In-page anchors (/precios#contacto, #precios, #como-funciona…): land below
+ * the public pages' sticky header (~53px tall at every width) with some air,
+ * so the section title is fully visible. Applies to hash links and to Next's
+ * scrollIntoView alike.
+ */
+@layer base {
+  html {
+    scroll-padding-top: var(--anchor-offset);
+  }
+}
+
 :root {
+  /* Sticky public header height + breathing room (see scroll-padding-top). */
+  --anchor-offset: 5rem;
+
   /* Brand */
   --brand-sidebar: #0c1e3c; /* Deep navy — sidebar background */
   --brand-sidebar-hover: #162d52; /* Slightly lighter navy — hover/active states */

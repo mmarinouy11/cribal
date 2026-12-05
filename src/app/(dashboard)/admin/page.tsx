@@ -20,7 +20,7 @@ import {
 import { formatDateDMY, formatRelativeTime } from '@/lib/format'
 import { montevideoStartOfTodayInstant } from '@/lib/dates'
 import { planStatusLabel } from '@/lib/plans'
-import { daysLeftLabel, formatTrialDate, montevideoDateInput } from '@/lib/subscriptions/display'
+import { daysLeftLabel, montevideoDateInput } from '@/lib/subscriptions/display'
 import { SubscriptionManager } from '@/components/admin/subscription-manager'
 
 const REGISTRATION_META: Record<RegistrationStatus, { label: string; className: string }> = {
@@ -120,11 +120,11 @@ export default async function AdminPage({ searchParams }: { searchParams: Search
                       {org.name}
                     </Td>
                     <Td className="whitespace-nowrap">
-                      {sub ? planStatusLabel({ ...sub, courtesy: false }) : 'Sin suscripción'}
+                      {sub ? planStatusLabel(sub, now) : 'Sin suscripción'}
                     </Td>
                     <Td className="whitespace-nowrap text-[#6b7280]">
                       {sub?.status === 'TRIALING' && sub.trialEndsAt
-                        ? `${formatTrialDate(sub.trialEndsAt)} · ${daysLeftLabel(sub.trialEndsAt, now)}`
+                        ? `${formatDateDMY(sub.trialEndsAt)} · ${daysLeftLabel(sub.trialEndsAt, now)}`
                         : '—'}
                     </Td>
                     <Td>{sub?.courtesy ? 'Sí' : '—'}</Td>

@@ -2,7 +2,7 @@
 
 import assert from 'node:assert/strict'
 import test from 'node:test'
-import { daysLeftLabel, formatTrialDate, subscriptionBanner } from '../display'
+import { daysLeftLabel, formatTrialDate, pickerDateLabel, subscriptionBanner } from '../display'
 import { toActionFailure } from '../../authz/action-result'
 import { ReadOnlyError } from '../../authz/errors'
 
@@ -45,4 +45,9 @@ test('trial date and days left labels (Montevideo)', () => {
   assert.equal(formatTrialDate(new Date('2027-03-04T15:00:00Z')), '4 de marzo de 2027')
   assert.equal(daysLeftLabel(at(12), NOW), 'quedan 12 días')
   assert.equal(daysLeftLabel(at(-1), NOW), 'terminó')
+})
+
+test('picker dates read in Spanish order', () => {
+  assert.equal(pickerDateLabel('2026-12-04'), '04/12/2026')
+  assert.equal(pickerDateLabel(''), '')
 })

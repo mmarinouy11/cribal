@@ -3,6 +3,7 @@
 import assert from 'node:assert/strict'
 import test from 'node:test'
 import {
+  registerPlanLine,
   PLANS,
   getPlan,
   formatUsd,
@@ -106,4 +107,9 @@ test('Socio: 30-day trial with up to 5 clients, no card', () => {
   assert.equal(socio.trialNote, 'Hasta 5 clientes durante la prueba')
   assert.deepEqual(socio.cta, { label: 'Probá 30 días gratis', href: '/register?plan=socio' })
   assert.equal(socio.ctaNote, '30 días gratis, sin tarjeta. Producto completo.')
+})
+
+test('register plan line comes from pricing.ts', () => {
+  assert.equal(registerPlanLine(getPlan('empresa')), 'Plan elegido: Empresa · 14 días gratis, después USD 29 + IVA/mes')
+  assert.equal(registerPlanLine(getPlan('socio-red')), 'Plan elegido: Socio Red · desde USD 349/mes')
 })

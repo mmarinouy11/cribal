@@ -1,4 +1,5 @@
 import { getAccessLevel, trialDaysLeft } from './rules'
+import { trialTerms } from '../plans'
 import type { SubscriptionStatus } from '@prisma/client'
 
 // Display helpers for subscriptions (Spanish, Montevideo calendar).
@@ -40,19 +41,24 @@ export function subscriptionBanner(
   if (getAccessLevel(sub, now) === 'READ_ONLY') {
     return {
       kind: 'expired',
-      message: sub.courtesy
-        ? 'Terminó tu período de cortesía. Activá tu plan para seguir recibiendo oportunidades.'
-        : 'Tu prueba terminó. Activá tu plan para seguir recibiendo oportunidades.',
+      message: `${trialTerms(sub.courtesy).endedSentence}. Activá tu plan para seguir recibiendo oportunidades.`,
     }
   }
   if (sub.status !== 'TRIALING' || !sub.trialEndsAt) return null
   const left = trialDaysLeft(sub.trialEndsAt, now)
   if (left === null || left > BANNER_FROM_DAYS) return null
-  const period = sub.courtesy ? 'de tu período de cortesía' : 'de prueba'
+  const terms = trialTerms(sub.courtesy)
+  const period = terms.daysOf
   if (left <= 0) {
-    return { kind: 'ending', message: sub.courtesy ? 'Hoy termina tu período de cortesía' : 'Hoy termina tu prueba' }
+    return { kind: 'ending', message: `Hoy termina ${terms.period}` }
   }
   return { kind: 'ending', message: left === 1 ? `Te queda 1 día ${period}` : `Te quedan ${left} días ${period}` }
+}
+
+/** "2027-03-04" (date picker value) → "04/03/2027"; anything else is returned as is. */
+export function pickerDateLabel(value: string): string {
+  const m = /^(\d{4})-(\d{2})-(\d{2})$/.exec(value)
+  return m ? `${m[3]}/${m[2]}/${m[1]}` : value
 }
 
 /** "2027-03-04": the Montevideo calendar date, for a date picker. */

@@ -78,9 +78,55 @@ export const STATUS_LABELS: Readonly<Record<SubscriptionStatus, string>> = {
   CANCELED: 'cancelado',
 }
 
-/** "Socio · prueba", "Empresa · activo", "Socio · cortesía"… */
-export function planStatusLabel(state: PlanState & { courtesy?: boolean }): string {
-  const status = state.status === 'TRIALING' && state.courtesy ? 'cortesía' : STATUS_LABELS[state.status]
+/**
+ * Wording of the free period, in one place: a normal trial, or the courtesy
+ * period of accounts created before plans existed. Used by the dashboard
+ * banner, the plan badge, the emails and /admin so they always agree.
+ */
+export interface TrialTerms {
+  /** Badge while running: "prueba" / "cortesía". */
+  running: string
+  /** Badge once over: "prueba terminada" / "cortesía terminada". */
+  ended: string
+  /** "tu prueba" / "tu período de cortesía". */
+  period: string
+  /** "Tu prueba" / "Tu período de cortesía". */
+  Period: string
+  /** "Tu prueba terminó" / "Terminó tu período de cortesía". */
+  endedSentence: string
+  /** "de prueba" / "de tu período de cortesía" (after "Te quedan N días"). */
+  daysOf: string
+}
+
+export function trialTerms(courtesy: boolean): TrialTerms {
+  return courtesy
+    ? {
+        running: 'cortesía',
+        ended: 'cortesía terminada',
+        period: 'tu período de cortesía',
+        Period: 'Tu período de cortesía',
+        endedSentence: 'Terminó tu período de cortesía',
+        daysOf: 'de tu período de cortesía',
+      }
+    : {
+        running: 'prueba',
+        ended: 'prueba terminada',
+        period: 'tu prueba',
+        Period: 'Tu prueba',
+        endedSentence: 'Tu prueba terminó',
+        daysOf: 'de prueba',
+      }
+}
+
+/**
+ * "Socio · prueba", "Empresa · activo", "Socio · cortesía", "Empresa · cortesía
+ * terminada"… A trial whose end date passed reads as ended even before the
+ * daily job stores EXPIRED, so the badge always matches the banner.
+ */
+export function planStatusLabel(state: PlanState & { courtesy?: boolean }, now: Date = new Date()): string {
+  const terms = trialTerms(Boolean(state.courtesy))
+  const over = state.status === 'EXPIRED' || (state.status === 'TRIALING' && getAccessLevel(state, now) === 'READ_ONLY')
+  const status = over ? terms.ended : state.status === 'TRIALING' ? terms.running : STATUS_LABELS[state.status]
   return `${PLAN_LABELS[state.plan]} · ${status}`
 }
 

@@ -3,7 +3,8 @@ import type { RegistrationStatus } from '@prisma/client'
 import { prisma } from '@/lib/db/prisma'
 import { getActiveCompany, getActiveOrganization, getPageContext } from '@/lib/authz/request-context'
 import { activeOpportunityWhere } from '@/lib/opportunities/active'
-import { addCompanyDecision, planStateFor, planStatusLabel, upgradeOfferText } from '@/lib/plans'
+import { addCompanyDecision, planStateFor, planStatusLabel, trialTerms, upgradeOfferText } from '@/lib/plans'
+import { getAccessLevel } from '@/lib/subscriptions/rules'
 import { daysLeftLabel, formatTrialDate } from '@/lib/subscriptions/display'
 import { formatRelativeTime } from '@/lib/format'
 import { NoAccess } from '@/components/ui/no-access'
@@ -18,6 +19,13 @@ const STATUS_META: Record<RegistrationStatus, { label: string; className: string
   PENDING: { label: 'Pendiente', className: 'bg-amber-100 text-amber-700' },
   ACTIVE: { label: 'Activa', className: 'bg-[#d1fae5] text-[#065f46]' },
   SUSPENDED: { label: 'Suspendida', className: 'bg-gray-100 text-gray-600' },
+}
+
+// Read-only plan: the daily review is paused, whatever the registration status.
+const PAUSED = {
+  label: 'En pausa',
+  className: 'bg-amber-50 text-amber-700',
+  title: 'La revisión diaria está pausada hasta que actives tu plan.',
 }
 
 const ROLE_LABELS = { OWNER: 'Dueño', ADMIN: 'Administrador', MEMBER: 'Miembro' } as const
@@ -58,7 +66,10 @@ export default async function OrganizationPage() {
   const plan = planStateFor(org.subscription, org.kind)
   const decision = addCompanyDecision(plan, companies.length, now)
   const canAdd = decision.allowed
-  const trialEndsAt = plan.status === 'TRIALING' ? plan.trialEndsAt : null
+  // The read-only state is told once, by the dashboard banner (layout).
+  const readOnly = getAccessLevel(plan, now) === 'READ_ONLY'
+  const terms = trialTerms(Boolean(org.subscription?.courtesy))
+  const trialEndsAt = plan.status === 'TRIALING' && !readOnly ? plan.trialEndsAt : null
   const addLabel = org.kind === 'EMPRESA' ? 'Agregar empresa' : 'Agregar cliente'
 
   return (
@@ -67,27 +78,19 @@ export default async function OrganizationPage() {
         <div className="flex flex-wrap items-center gap-3">
           <h1 className="text-[22px] font-semibold tracking-[-0.3px] text-[#0c1e3c]">Mi organización</h1>
           <Badge className="bg-[#e0f2fe] text-[#0e7490]">
-            {planStatusLabel({ ...plan, courtesy: org.subscription?.courtesy })}
+            {planStatusLabel({ ...plan, courtesy: org.subscription?.courtesy }, now)}
           </Badge>
         </div>
         {trialEndsAt && (
           <p className="text-sm text-[#475569]">
-            {org.subscription?.courtesy ? 'Tu período de cortesía' : 'Tu prueba'} termina el{' '}
+            {terms.Period} termina el{' '}
             {formatTrialDate(trialEndsAt)} ({daysLeftLabel(trialEndsAt, now)}).{' '}
             <Link href="/precios" className="font-medium text-[#0e7490] hover:underline">
               Ver planes
             </Link>
           </p>
         )}
-        {plan.status === 'EXPIRED' || plan.status === 'CANCELED' ? (
-          <p className="text-sm text-[#475569]">
-            Tu plan no está activo.{' '}
-            <Link href="/precios#contacto" className="font-medium text-[#0e7490] hover:underline">
-              Hablemos
-            </Link>
-          </p>
-        ) : null}
-        <OrgNameForm organizationId={org.id} initialName={org.name} />
+        <OrgNameForm organizationId={org.id} initialName={org.name} disabled={readOnly || !org.canManage} />
       </header>
 
       <section className="space-y-3">
@@ -103,7 +106,7 @@ export default async function OrganizationPage() {
               mode={canAdd ? 'add' : org.role === 'OWNER' ? 'upgrade' : 'owner-only'}
               offerText={upgradeOfferText()}
             />
-          ) : (
+          ) : decision.reason === 'READ_ONLY' ? null : (
             <p className="text-sm text-[#64748b]">
               {decision.message}{' '}
               <Link href="/precios#contacto" className="font-medium text-[#0e7490] hover:underline">
@@ -130,9 +133,15 @@ export default async function OrganizationPage() {
                     {c.companyName}
                   </Td>
                   <Td>
-                    <Badge className={STATUS_META[c.registrationStatus].className}>
-                      {STATUS_META[c.registrationStatus].label}
-                    </Badge>
+                    {readOnly && c.registrationStatus === 'ACTIVE' ? (
+                      <span title={PAUSED.title}>
+                        <Badge className={PAUSED.className}>{PAUSED.label}</Badge>
+                      </span>
+                    ) : (
+                      <Badge className={STATUS_META[c.registrationStatus].className}>
+                        {STATUS_META[c.registrationStatus].label}
+                      </Badge>
+                    )}
                   </Td>
                   <Td className="whitespace-nowrap text-[#6b7280]">
                     {c.lastSuccessfulRunAt ? formatRelativeTime(c.lastSuccessfulRunAt) : 'Todavía no'}

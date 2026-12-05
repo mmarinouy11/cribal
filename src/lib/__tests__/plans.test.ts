@@ -10,6 +10,7 @@ import {
   planStateFor,
   planStatusLabel,
   READ_ONLY_MESSAGE,
+  trialTerms,
   type PlanState,
 } from '../plans'
 
@@ -65,4 +66,18 @@ test('labels', () => {
   assert.equal(planStatusLabel(state('SOCIO', 'TRIALING')), 'Socio · prueba')
   assert.equal(planStatusLabel({ ...state('EMPRESA', 'TRIALING'), courtesy: true }), 'Empresa · cortesía')
   assert.equal(planStatusLabel(state('SOCIO_RED', 'ACTIVE')), 'Socio Red · activo')
+})
+
+test('labels match the banner: courtesy vs trial, running vs ended', () => {
+  const courtesy = (s: PlanState) => ({ ...s, courtesy: true })
+  assert.equal(planStatusLabel(courtesy(state('EMPRESA', 'TRIALING')), NOW), 'Empresa · cortesía')
+  assert.equal(planStatusLabel(courtesy(state('EMPRESA', 'EXPIRED', PAST)), NOW), 'Empresa · cortesía terminada')
+  assert.equal(planStatusLabel(courtesy(state('SOCIO', 'EXPIRED', PAST)), NOW), 'Socio · cortesía terminada')
+  assert.equal(planStatusLabel(state('EMPRESA', 'EXPIRED', PAST), NOW), 'Empresa · prueba terminada')
+  // Trial date passed before the daily job stored EXPIRED: already "terminada".
+  assert.equal(planStatusLabel(state('SOCIO', 'TRIALING', PAST), NOW), 'Socio · prueba terminada')
+  assert.equal(planStatusLabel(courtesy(state('SOCIO', 'TRIALING', PAST)), NOW), 'Socio · cortesía terminada')
+  assert.equal(planStatusLabel(state('SOCIO', 'CANCELED'), NOW), 'Socio · cancelado')
+  assert.equal(trialTerms(true).endedSentence, 'Terminó tu período de cortesía')
+  assert.equal(trialTerms(false).endedSentence, 'Tu prueba terminó')
 })

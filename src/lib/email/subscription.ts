@@ -3,6 +3,7 @@ import { emailShell, escapeHtml, renderFooter, renderHeader } from './branding'
 import { getEmailFrom, getEmailReplyTo } from './sender'
 import { getSiteUrl } from '@/lib/site-url'
 import { formatTrialDate } from '@/lib/subscriptions/display'
+import { trialTerms } from '@/lib/plans'
 
 // Trial lifecycle emails (M5): reminders 7/3/1 days before the trial end and
 // the "Tu prueba terminó" notice. Spanish (voseo), HTML + text version, sent to
@@ -65,16 +66,17 @@ export function buildTrialReminder(input: ReminderInput): TrialEmail {
   const org = input.organizationName
   const date = formatTrialDate(input.trialEndsAt)
   const left = daysPhrase(input.daysLeft)
-  const period = input.courtesy ? 'tu período de cortesía' : 'tu prueba'
+  const terms = trialTerms(input.courtesy)
+  const period = terms.period
   const support = supportEmail()
   const subject = input.courtesy
-    ? `Cribal · Tu período de cortesía termina en ${left}`
+    ? `Cribal · ${terms.Period} termina en ${left}`
     : input.daysLeft === 1
       ? 'Cribal · Te queda 1 día de prueba'
       : `Cribal · Te quedan ${left} de prueba`
 
   const lines = [
-    `${input.courtesy ? 'Tu período de cortesía' : 'Tu prueba'} de Cribal para ${org} termina el ${date} (en ${left}).`,
+    `${terms.Period} de Cribal para ${org} termina el ${date} (en ${left}).`,
     'Para seguir recibiendo oportunidades sin cortes, activá tu plan: respondé este email o escribinos y lo activamos con vos.',
     `Si no lo activás, al terminar ${period} tu cuenta queda en solo lectura: vas a poder ver lo que ya tenés, pero Cribal deja de revisar ARCE y de enviarte alertas.`,
   ]
@@ -82,9 +84,9 @@ export function buildTrialReminder(input: ReminderInput): TrialEmail {
   return {
     subject,
     html: body(
-      input.courtesy ? `Tu período de cortesía termina en ${left}` : `Te quedan ${left} de prueba`,
+      input.courtesy ? `${terms.Period} termina en ${left}` : `Te quedan ${left} de prueba`,
       [
-        `${input.courtesy ? 'Tu período de cortesía' : 'Tu prueba'} de Cribal para <strong>${escapeHtml(org)}</strong> termina el <strong>${escapeHtml(date)}</strong> (en ${left}).`,
+        `${terms.Period} de Cribal para <strong>${escapeHtml(org)}</strong> termina el <strong>${escapeHtml(date)}</strong> (en ${left}).`,
         lines[1],
         lines[2],
       ],
@@ -98,9 +100,11 @@ export function buildTrialReminder(input: ReminderInput): TrialEmail {
 export function buildTrialExpired(input: { organizationName: string; courtesy: boolean }): TrialEmail {
   const org = input.organizationName
   const support = supportEmail()
-  const title = input.courtesy ? 'Terminó tu período de cortesía' : 'Tu prueba terminó'
+  const terms = trialTerms(input.courtesy)
+  const title = terms.endedSentence
+  const ended = input.courtesy ? terms.endedSentence : 'Terminó tu prueba'
   const lines = [
-    `${input.courtesy ? 'Terminó tu período de cortesía' : 'Terminó tu prueba'} de Cribal para ${org}.`,
+    `${ended} de Cribal para ${org}.`,
     'Tu cuenta quedó en solo lectura: podés ver tus oportunidades y nichos, pero dejamos de revisar ARCE y de enviarte alertas.',
     `Para seguir, activá tu plan: respondé este email o escribinos a ${support} y lo activamos con vos.`,
   ]
@@ -109,7 +113,7 @@ export function buildTrialExpired(input: { organizationName: string; courtesy: b
     html: body(
       title,
       [
-        `${input.courtesy ? 'Terminó tu período de cortesía' : 'Terminó tu prueba'} de Cribal para <strong>${escapeHtml(org)}</strong>.`,
+        `${ended} de Cribal para <strong>${escapeHtml(org)}</strong>.`,
         lines[1],
         escapeHtml(lines[2]),
       ],
