@@ -56,11 +56,11 @@ export function ConfirmDialog({
         role="dialog"
         aria-modal="true"
         aria-label={title}
-        className="w-full max-w-md rounded-xl border border-[#e0f2fe] bg-white p-5 shadow-xl"
+        className="max-h-[90vh] w-full max-w-md overflow-y-auto rounded-xl border border-[#e0f2fe] bg-white p-5 shadow-xl"
         onClick={(e) => e.stopPropagation()}
       >
         <h2 className="text-base font-semibold text-[#0c1e3c]">{title}</h2>
-        <div className="mt-2 text-sm text-[#334155]">{children}</div>
+        <div className="mt-2 break-words text-sm text-[#334155] [overflow-wrap:anywhere]">{children}</div>
         <div className="mt-5 flex justify-end gap-2">
           <Button ref={cancelRef} variant="secondary" onClick={onCancel} disabled={isPending}>
             {cancelLabel}
