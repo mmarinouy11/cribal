@@ -12,7 +12,14 @@ export function SwitchCompanyButton({ companyId, active }: { companyId: string; 
   const [isPending, startTransition] = useTransition()
   const [error, setError] = useState<string | null>(null)
 
-  if (active) return <span className="text-xs font-medium text-[#0e7490]">Empresa actual</span>
+  // A status tag, not a link: this is already the active company.
+  if (active) {
+    return (
+      <span className="inline-flex items-center rounded-full bg-[#f1f5f9] px-2 py-0.5 text-[11px] font-medium text-[#64748b]">
+        Empresa actual
+      </span>
+    )
+  }
 
   function open() {
     startTransition(async () => {

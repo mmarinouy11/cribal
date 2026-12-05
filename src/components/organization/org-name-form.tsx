@@ -6,8 +6,19 @@ import { renameOrganization } from '@/lib/actions/organization'
 import { Button } from '@/components/ui/button'
 import { Toast, type ToastType } from '@/components/ui/toast'
 
-/** Inline editor of the organization name (OWNER/ADMIN). */
-export function OrgNameForm({ organizationId, initialName }: { organizationId: string; initialName: string }) {
+/**
+ * Inline editor of the organization name (OWNER/ADMIN). `disabled` (read-only
+ * plan, or no MANAGE_ORG) disables the whole form, as in Configuración.
+ */
+export function OrgNameForm({
+  organizationId,
+  initialName,
+  disabled = false,
+}: {
+  organizationId: string
+  initialName: string
+  disabled?: boolean
+}) {
   const router = useRouter()
   const [name, setName] = useState(initialName)
   const [saved, setSaved] = useState(initialName)
@@ -34,20 +45,22 @@ export function OrgNameForm({ organizationId, initialName }: { organizationId: s
   }
 
   return (
-    <form onSubmit={save} className="flex flex-col gap-2 sm:flex-row sm:items-center">
-      <label htmlFor="org-name" className="sr-only">
-        Nombre de la organización
-      </label>
-      <input
-        id="org-name"
-        value={name}
-        maxLength={120}
-        onChange={(e) => setName(e.target.value)}
-        className="w-full rounded-lg border border-[#e0f2fe] px-3 py-2 text-sm text-[#0c1e3c] focus:border-[#06b6d4] focus:outline-none sm:max-w-sm"
-      />
-      <Button type="submit" variant="secondary" size="sm" disabled={isPending || name.trim() === saved || !name.trim()}>
-        {isPending ? 'Guardando…' : 'Guardar'}
-      </Button>
+    <form onSubmit={save}>
+      <fieldset disabled={disabled} className="flex min-w-0 flex-col gap-2 sm:flex-row sm:items-center">
+        <label htmlFor="org-name" className="sr-only">
+          Nombre de la organización
+        </label>
+        <input
+          id="org-name"
+          value={name}
+          maxLength={120}
+          onChange={(e) => setName(e.target.value)}
+          className="w-full rounded-lg border border-[#e0f2fe] px-3 py-2 text-sm text-[#0c1e3c] focus:border-[#06b6d4] focus:outline-none disabled:cursor-not-allowed disabled:bg-[#f8fafc] disabled:text-[#64748b] sm:max-w-sm"
+        />
+        <Button type="submit" variant="secondary" size="sm" disabled={isPending || name.trim() === saved || !name.trim()}>
+          {isPending ? 'Guardando…' : 'Guardar'}
+        </Button>
+      </fieldset>
       {toast && <Toast message={toast.message} type={toast.type} onClose={() => setToast(null)} />}
     </form>
   )

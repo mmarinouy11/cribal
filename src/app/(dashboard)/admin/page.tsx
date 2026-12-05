@@ -120,7 +120,7 @@ export default async function AdminPage({ searchParams }: { searchParams: Search
                       {org.name}
                     </Td>
                     <Td className="whitespace-nowrap">
-                      {sub ? planStatusLabel({ ...sub, courtesy: false }) : 'Sin suscripción'}
+                      {sub ? planStatusLabel(sub, now) : 'Sin suscripción'}
                     </Td>
                     <Td className="whitespace-nowrap text-[#6b7280]">
                       {sub?.status === 'TRIALING' && sub.trialEndsAt
