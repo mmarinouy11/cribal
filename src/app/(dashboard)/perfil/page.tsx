@@ -1,5 +1,6 @@
 import { prisma } from '@/lib/db/prisma'
-import { getPageContext, tryActiveCompanyScope } from '@/lib/authz/request-context'
+import { getDashboardScope, getPageContext, tryActiveCompanyScope } from '@/lib/authz/request-context'
+import { SingleCompanyPicker } from '@/components/company/single-company-picker'
 import { NoAccess } from '@/components/ui/no-access'
 import {
   CompanyForms,
@@ -18,6 +19,16 @@ function firstValue(value: string | string[] | undefined): string | undefined {
 
 export default async function ProfilePage({ searchParams }: { searchParams: SearchParams }) {
   const ctx = await getPageContext()
+  // "Todas mis empresas": this page needs one company — let the user pick it.
+  const dashboard = await getDashboardScope(ctx)
+  if (dashboard?.scope.kind === 'all') {
+    return (
+      <SingleCompanyPicker
+        companies={dashboard.companies.map((c) => ({ id: c.id, name: c.name }))}
+        hint="Los datos de “Mi empresa” son de cada empresa."
+      />
+    )
+  }
   // Readable with READ; saving needs MANAGE (the forms are disabled read-only and
   // updateCompanyProfile re-checks MANAGE_COMPANY on the server).
   const scope = await tryActiveCompanyScope(ctx, 'READ')

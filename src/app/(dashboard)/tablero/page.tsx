@@ -2,7 +2,8 @@ import Link from 'next/link'
 import type { ReactNode } from 'react'
 import { OpportunityStatus, RunStatus, NicheStatus, type Prisma } from '@prisma/client'
 import { prisma } from '@/lib/db/prisma'
-import { getPageContext, tryActiveCompanyScope } from '@/lib/authz/request-context'
+import { getDashboardScope, getPageContext, tryActiveCompanyScope } from '@/lib/authz/request-context'
+import { ConsolidatedDashboard } from './consolidated-dashboard'
 import { scopedWhere } from '@/lib/authz/guards'
 import { NoAccess } from '@/components/ui/no-access'
 import { Card } from '@/components/ui/card'
@@ -100,6 +101,12 @@ type SearchParams = { [key: string]: string | string[] | undefined }
 
 export default async function DashboardPage({ searchParams = {} }: { searchParams?: SearchParams }) {
   const ctx = await getPageContext()
+  // "Todas mis empresas": the consolidated tablero over every company in scope.
+  const dashboard = await getDashboardScope(ctx)
+  if (dashboard?.scope.kind === 'all') {
+    const clientsPage = Number(Array.isArray(searchParams.clientes) ? searchParams.clientes[0] : searchParams.clientes) || 1
+    return <ConsolidatedDashboard companies={dashboard.companies} clientsPage={clientsPage} />
+  }
   const scope = await tryActiveCompanyScope(ctx, 'READ')
   if (!scope) return <NoAccess />
   const companyId = scope.companyId

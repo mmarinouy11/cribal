@@ -11,7 +11,13 @@ import { Pagination } from '@/components/ui/pagination'
 import { OpportunitiesFilters } from '@/components/opportunities-filters'
 import { OpportunityTabs, type OpportunityTab } from '@/components/opportunity/opportunity-tabs'
 import { OpportunityRowActions } from '@/components/opportunity/opportunity-row-actions'
-import { getPageContext, tryActiveCompanyScope } from '@/lib/authz/request-context'
+import {
+  getDashboardScope,
+  getPageContext,
+  manageableCompanyIds,
+  tryActiveCompanyScope,
+} from '@/lib/authz/request-context'
+import { ConsolidatedOpportunityList } from './consolidated-list'
 import { scopedWhere } from '@/lib/authz/guards'
 import { NoAccess } from '@/components/ui/no-access'
 import { truncate } from '@/lib/format'
@@ -65,10 +71,8 @@ export default async function OpportunitiesPage({
   searchParams: SearchParams
 }) {
   const ctx = await getPageContext()
-
-  // Always the verified active company (selector or admin "ver como").
-  const scope = await tryActiveCompanyScope(ctx, 'READ')
-  if (!scope) return <NoAccess />
+  const dashboard = await getDashboardScope(ctx)
+  const consolidated = dashboard?.scope.kind === 'all' ? dashboard.companies : null
 
   const tab = parseTab(firstValue(searchParams.tab))
   const minScoreParam = firstValue(searchParams.minScore)
@@ -96,6 +100,61 @@ export default async function OpportunitiesPage({
       : tab === 'activas'
         ? 'cierre'
         : 'recientes'
+  // Params kept across tabs and in pagination.
+  const empresaParam = firstValue(searchParams.empresa)
+  const empresa = consolidated?.some((c) => c.id === empresaParam) ? empresaParam : undefined
+  const sharedParams: Record<string, string | undefined> = {
+    minScore: minScoreParam,
+    category: categoryParam,
+    q: qParam,
+    orden: ordenParam,
+    empresa,
+  }
+  const currentSearchParams: Record<string, string | undefined> = {
+    ...sharedParams,
+    tab,
+    estado: estadoFilter,
+    cierranEstaSemana: cierranEstaSemana ? 'true' : undefined,
+    nuevasEstaSemana: nuevasEstaSemana ? 'true' : undefined,
+  }
+
+  // Clicking the "Cierra" header toggles the order.
+  const cierraHref = buildListHref({
+    ...currentSearchParams,
+    orden: orden === 'cierre' ? 'recientes' : 'cierre',
+    page: undefined,
+  })
+
+  // "Todas mis empresas": one row per tender across the companies in scope.
+  if (consolidated) {
+    return (
+      <ConsolidatedOpportunityList
+        companies={consolidated}
+        manageable={await manageableCompanyIds(ctx, consolidated)}
+        params={{
+          tab,
+          orden,
+          page,
+          pageSize: PAGE_SIZE,
+          minScore: minScore !== undefined && !Number.isNaN(minScore) ? minScore : undefined,
+          category: categoryParam,
+          q: qParam,
+          estado: estadoFilter,
+          cierranEstaSemana,
+          nuevasEstaSemana,
+          empresa,
+          sharedParams,
+          currentSearchParams,
+          cierraHref,
+        }}
+      />
+    )
+  }
+
+  // Always the verified active company (selector or admin "ver como").
+  const scope = await tryActiveCompanyScope(ctx, 'READ')
+  if (!scope) return <NoAccess />
+
   const sevenDaysAgo = new Date(now)
   sevenDaysAgo.setDate(sevenDaysAgo.getDate() - 7)
 
@@ -156,28 +215,6 @@ export default async function OpportunitiesPage({
     desestimadas: countDesestimadas,
     todas: countTodas,
   }
-
-  // Params kept across tabs and in pagination.
-  const sharedParams: Record<string, string | undefined> = {
-    minScore: minScoreParam,
-    category: categoryParam,
-    q: qParam,
-    orden: ordenParam,
-  }
-  const currentSearchParams: Record<string, string | undefined> = {
-    ...sharedParams,
-    tab,
-    estado: estadoFilter,
-    cierranEstaSemana: cierranEstaSemana ? 'true' : undefined,
-    nuevasEstaSemana: nuevasEstaSemana ? 'true' : undefined,
-  }
-
-  // Clicking the "Cierra" header toggles the order.
-  const cierraHref = buildListHref({
-    ...currentSearchParams,
-    orden: orden === 'cierre' ? 'recientes' : 'cierre',
-    page: undefined,
-  })
 
   return (
     <div className="space-y-6">

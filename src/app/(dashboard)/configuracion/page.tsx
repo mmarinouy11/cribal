@@ -1,11 +1,22 @@
 import { redirect } from 'next/navigation'
 import { prisma } from '@/lib/db/prisma'
-import { getPageContext, tryActiveCompanyScope } from '@/lib/authz/request-context'
+import { getDashboardScope, getPageContext, tryActiveCompanyScope } from '@/lib/authz/request-context'
+import { SingleCompanyPicker } from '@/components/company/single-company-picker'
 import { NoAccess } from '@/components/ui/no-access'
 import { ConfigForm, type ConfigFormValues } from '@/components/config/config-form'
 
 export default async function ConfigurationPage() {
   const ctx = await getPageContext()
+  // "Todas mis empresas": this page needs one company — let the user pick it.
+  const dashboard = await getDashboardScope(ctx)
+  if (dashboard?.scope.kind === 'all') {
+    return (
+      <SingleCompanyPicker
+        companies={dashboard.companies.map((c) => ({ id: c.id, name: c.name }))}
+        hint="La configuración del sistema es de cada empresa."
+      />
+    )
+  }
   // Readable with READ; saving needs MANAGE (the form is disabled read-only and
   // updateCompanyConfig re-checks MANAGE_COMPANY on the server).
   const scope = await tryActiveCompanyScope(ctx, 'READ')

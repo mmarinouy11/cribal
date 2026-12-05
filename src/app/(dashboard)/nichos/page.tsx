@@ -7,7 +7,14 @@ import {
   type FailedTender,
 } from '@prisma/client'
 import { prisma } from '@/lib/db/prisma'
-import { getPageContext, tryActiveCompanyScope } from '@/lib/authz/request-context'
+import {
+  getDashboardScope,
+  getPageContext,
+  manageableCompanyIds,
+  tryActiveCompanyScope,
+} from '@/lib/authz/request-context'
+import { CanManageProvider } from '@/components/company/read-only-context'
+import { CompanyBadge } from '@/components/company/company-badge'
 import { scopedWhere } from '@/lib/authz/guards'
 import { NoAccess } from '@/components/ui/no-access'
 import { Card } from '@/components/ui/card'
@@ -39,8 +46,23 @@ export default async function NichesPage({
   searchParams: SearchParams
 }) {
   const ctx = await getPageContext()
-  const scope = await tryActiveCompanyScope(ctx, 'READ')
-  if (!scope) return <NoAccess />
+  // "Todas mis empresas" (M6): niches of every company in scope (a niche belongs
+  // to one company, so there is nothing to group), with a company badge and an
+  // Empresa filter validated against the scope.
+  const dashboard = await getDashboardScope(ctx)
+  const consolidated = dashboard?.scope.kind === 'all' ? dashboard.companies : null
+  let companyWhere: { companyId: string | { in: string[] } }
+  if (consolidated) {
+    const empresa = firstValue(searchParams.empresa)
+    const picked = consolidated.find((c) => c.id === empresa)
+    companyWhere = { companyId: picked ? picked.id : { in: consolidated.map((c) => c.id) } }
+  } else {
+    const scope = await tryActiveCompanyScope(ctx, 'READ')
+    if (!scope) return <NoAccess />
+    companyWhere = scopedWhere(scope)
+  }
+  const nameOf = new Map((consolidated ?? []).map((c) => [c.id, c.name]))
+  const manageable = consolidated ? await manageableCompanyIds(ctx, consolidated) : null
 
   const minScoreParam = firstValue(searchParams.minScore)
   const minScore = minScoreParam ? Number(minScoreParam) : null
@@ -57,9 +79,7 @@ export default async function NichesPage({
   let discarded: FailedTender[] = []
 
   if (isFueraAudit) {
-    const fWhere: Prisma.FailedTenderWhereInput = scopedWhere(scope, {
-      nicheCategory: NicheCategory.FUERA,
-    })
+    const fWhere: Prisma.FailedTenderWhereInput = { ...companyWhere, nicheCategory: NicheCategory.FUERA }
     if (isValidEnum(FailureType, failureType)) fWhere.failureType = failureType
     if (organismo) fWhere.organismo = { contains: organismo, mode: 'insensitive' }
     discarded = await prisma.failedTender.findMany({
@@ -68,7 +88,7 @@ export default async function NichesPage({
       take: 200,
     })
   } else {
-    const where: Prisma.NicheWhereInput = scopedWhere(scope)
+    const where: Prisma.NicheWhereInput = { ...companyWhere }
     if (category === NicheCategory.NUCLEO || category === NicheCategory.ADYACENTE) {
       where.category = category
     }
@@ -112,7 +132,7 @@ export default async function NichesPage({
         </p>
       </header>
 
-      <NicheFilters />
+      <NicheFilters companies={consolidated?.map((c) => ({ id: c.id, name: c.name }))} />
 
       {isFueraAudit ? (
         <div className="space-y-4">
@@ -134,6 +154,7 @@ export default async function NichesPage({
               >
                 <div className="flex items-start justify-between gap-4">
                   <div className="flex flex-wrap items-center gap-2">
+                    {consolidated && <CompanyBadge name={nameOf.get(failure.companyId) ?? '—'} />}
                     <NicheCategoryBadge category="FUERA" />
                     <FailureTypeTag type={failure.failureType} count={1} />
                   </div>
@@ -172,9 +193,15 @@ export default async function NichesPage({
         </Card>
       ) : (
         <div className="space-y-3">
-          {ranked.map(({ niche, score }) => (
-            <NicheCard key={niche.id} niche={niche} score={score} />
-          ))}
+          {ranked.map(({ niche, score }) =>
+            manageable ? (
+              <CanManageProvider key={niche.id} value={manageable.has(niche.companyId)}>
+                <NicheCard niche={niche} score={score} companyName={nameOf.get(niche.companyId)} />
+              </CanManageProvider>
+            ) : (
+              <NicheCard key={niche.id} niche={niche} score={score} />
+            )
+          )}
         </div>
       )}
     </div>

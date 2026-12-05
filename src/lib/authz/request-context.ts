@@ -4,7 +4,7 @@ import { cookies } from 'next/headers'
 import { redirect } from 'next/navigation'
 import { auth } from '@/lib/auth'
 import { prisma } from '@/lib/db/prisma'
-import type { Capability, CompanyRef } from './decide-access'
+import { companyCapabilities, type Capability, type CompanyRef } from './decide-access'
 import { ForbiddenError, ReadOnlyError, UnauthorizedError } from './errors'
 import { getAccessLevel, type AccessLevel } from '../subscriptions/rules'
 import {
@@ -20,9 +20,11 @@ import {
   buildRequestContext,
   NO_SELECTION,
   resolveActiveCompany,
+  resolveDashboardScope,
   type ActiveCompany,
   type CompanyOption,
   type CompanySelection,
+  type DashboardScope,
   type RequestContext,
   type SessionIdentity,
 } from './context-core'
@@ -150,16 +152,67 @@ export const listAccessibleCompanies = requestCache(
  * the database on every request (see resolveActiveCompany). Null when the
  * caller can access no company. Cached per request.
  */
+/** The admin "ver como" company row (platform ADMIN only), loaded from the DB. */
+const loadAdminViewCompany = requestCache(async (ctx: RequestContext): Promise<CompanyOption | null> => {
+  const adminViewId = ctx.platformRole === 'ADMIN' ? ctx.selection.adminViewCompanyId : null
+  if (!adminViewId) return null
+  const row = await prisma.companyConfig.findUnique({ where: { id: adminViewId }, select: companyOptionSelect })
+  return row ? toOption(row) : null
+})
+
+export interface ResolvedDashboardScope {
+  scope: DashboardScope
+  /** The companies in scope, in selector order (verified). */
+  companies: CompanyOption[]
+}
+
+/**
+ * The dashboard scope for this request: one company, or "Todas mis empresas"
+ * (every company the caller can READ, verified from the DB on every request).
+ * Null when the caller can access no company. Cached per request.
+ */
+export const getDashboardScope = requestCache(
+  async (ctx: RequestContext): Promise<ResolvedDashboardScope | null> => {
+    const [accessible, adminRow] = await Promise.all([listAccessibleCompanies(ctx), loadAdminViewCompany(ctx)])
+    const scope = resolveDashboardScope(ctx, accessible, adminRow)
+    if (!scope) return null
+    if (scope.kind === 'all') {
+      return { scope, companies: accessible.filter((c) => scope.companyIds.includes(c.id)) }
+    }
+    const one = accessible.find((c) => c.id === scope.companyId) ?? (adminRow?.id === scope.companyId ? adminRow : null)
+    return { scope, companies: one ? [one] : [] }
+  }
+)
+
+/**
+ * UI hint for consolidated lists ("Todas mis empresas"): the ids of `companies`
+ * the caller may modify — MANAGE_COMPANY and a plan that is not read-only. Never
+ * in the admin "ver como" view. One subscription query for all the orgs. The
+ * server actions still authorize each record on their own.
+ */
+export async function manageableCompanyIds(
+  ctx: RequestContext,
+  companies: readonly CompanyRef[]
+): Promise<Set<string>> {
+  if ((await getActiveCompany(ctx))?.mode === 'ADMIN_VIEW') return new Set()
+  const managed = companies.filter((c) => companyCapabilities(ctx, c).has('MANAGE_COMPANY'))
+  if (managed.length === 0) return new Set()
+  const orgIds = [...new Set(managed.map((c) => c.organizationId))]
+  const subs = await prisma.subscription.findMany({
+    where: { organizationId: { in: orgIds } },
+    select: { organizationId: true, status: true, trialEndsAt: true },
+  })
+  const now = new Date()
+  const readOnly = new Set(
+    subs.filter((s) => getAccessLevel(s, now) === 'READ_ONLY').map((s) => s.organizationId)
+  )
+  return new Set(managed.filter((c) => !readOnly.has(c.organizationId)).map((c) => c.id))
+}
+
 export const getActiveCompany = requestCache(
   async (ctx: RequestContext): Promise<ActiveCompany | null> => {
-    const adminViewId = ctx.platformRole === 'ADMIN' ? ctx.selection.adminViewCompanyId : null
-    const [accessible, adminRow] = await Promise.all([
-      listAccessibleCompanies(ctx),
-      adminViewId
-        ? prisma.companyConfig.findUnique({ where: { id: adminViewId }, select: companyOptionSelect })
-        : Promise.resolve(null),
-    ])
-    const active = resolveActiveCompany(ctx, accessible, adminRow ? toOption(adminRow) : null)
+    const [accessible, adminRow] = await Promise.all([listAccessibleCompanies(ctx), loadAdminViewCompany(ctx)])
+    const active = resolveActiveCompany(ctx, accessible, adminRow)
     if (!active || active.mode !== 'MEMBER') return active
     // A read-only subscription keeps READ only, so the UI hides every mutation.
     const company = accessible.find((c) => c.id === active.companyId)
@@ -247,13 +300,30 @@ export async function tryActiveCompanyScope(
 }
 
 /**
- * For detail pages: a record (owned by `ownerCompanyId`) is shown only inside
- * its own company. 'ok' with a READ scope when it belongs to the active company;
- * 'other-company' when it belongs to another company the caller can access
- * (the page redirects to its list); 'no-access' otherwise.
+ * For detail pages: may the caller see a record owned by `ownerCompanyId`?
+ *  - 'ok' with a READ scope on the owner when it is any company the caller can
+ *    access (M6). `switchTo` is set when the owner is not the active company in
+ *    single-company mode: the page then makes it active silently
+ *    (SyncActiveCompany) instead of redirecting. Under "Todas mis empresas" the
+ *    selection stays on Todas. `canManage` is for the owner company (role +
+ *    plan), since the layout's value is about the active company.
+ *  - 'other-company' only in the admin "ver como" view (unchanged M3 behaviour:
+ *    the page redirects to its list);
+ *  - 'no-access' otherwise ("No tenés acceso").
  */
 export type RecordPageAccess =
-  | { kind: 'ok'; scope: CompanyScope }
+  | {
+      kind: 'ok'
+      scope: CompanyScope
+      /** The owner company, as the caller's selector lists it (null in admin view). */
+      company: CompanyOption | null
+      /** Every company the caller can access (for "También en" links). */
+      accessible: CompanyOption[]
+      /** Show the company badge: the caller has 2+ companies. */
+      showCompany: boolean
+      canManage: boolean
+      switchTo: string | null
+    }
   | { kind: 'other-company' }
   | { kind: 'no-access' }
 
@@ -262,11 +332,24 @@ export async function recordPageAccess(
   ownerCompanyId: string
 ): Promise<RecordPageAccess> {
   const active = await getActiveCompany(ctx)
-  if (active && active.companyId === ownerCompanyId) {
-    return { kind: 'ok', scope: await getActiveCompanyScope(ctx, 'READ') }
-  }
   const accessible = await listAccessibleCompanies(ctx)
-  return accessible.some((c) => c.id === ownerCompanyId) ? { kind: 'other-company' } : { kind: 'no-access' }
+  if (active?.mode === 'ADMIN_VIEW') {
+    if (active.companyId === ownerCompanyId) {
+      const scope = await getActiveCompanyScope(ctx, 'READ')
+      return { kind: 'ok', scope, company: null, accessible: [], showCompany: false, canManage: false, switchTo: null }
+    }
+    return accessible.some((c) => c.id === ownerCompanyId) ? { kind: 'other-company' } : { kind: 'no-access' }
+  }
+
+  const company = accessible.find((c) => c.id === ownerCompanyId)
+  if (!company) return { kind: 'no-access' }
+  const scope = await tryCompanyAccess(ctx, ownerCompanyId, 'READ')
+  if (!scope) return { kind: 'no-access' }
+  const dashboard = await getDashboardScope(ctx)
+  const switchTo =
+    dashboard?.scope.kind === 'single' && dashboard.scope.companyId !== ownerCompanyId ? ownerCompanyId : null
+  const canManage = (await manageableCompanyIds(ctx, [company])).has(ownerCompanyId)
+  return { kind: 'ok', scope, company, accessible, showCompany: accessible.length >= 2, canManage, switchTo }
 }
 
 /**
@@ -310,11 +393,22 @@ export interface ActiveOrganization {
 export const getActiveOrganization = requestCache(
   async (ctx: RequestContext): Promise<ActiveOrganization | null> => {
     const active = await getActiveCompany(ctx)
-    if (!active || active.mode !== 'MEMBER') return null
-    const company = await loadCompanyRef(active.companyId)
-    if (!company) return null
-    const membership = ctx.memberships.find((m) => m.organizationId === company.organizationId)
+    let organizationId: string | null = null
+    if (active?.mode === 'MEMBER') {
+      organizationId = (await loadCompanyRef(active.companyId))?.organizationId ?? null
+    } else if (!active) {
+      // "Todas mis empresas": the organization the caller administers among the
+      // companies in scope (else the first one they belong to).
+      const dashboard = await getDashboardScope(ctx)
+      const orgIds = (dashboard?.companies ?? []).map((c) => c.organizationId)
+      const mine = ctx.memberships.filter((m) => orgIds.includes(m.organizationId))
+      organizationId =
+        (mine.find((m) => m.role === 'OWNER' || m.role === 'ADMIN') ?? mine[0])?.organizationId ?? null
+    }
+    if (!organizationId) return null
+    const membership = ctx.memberships.find((m) => m.organizationId === organizationId)
     if (!membership) return null
+    const company = { organizationId }
     const org = await prisma.organization.findUnique({
       where: { id: company.organizationId },
       select: {

@@ -64,7 +64,7 @@ function Select({
   )
 }
 
-export function NicheFilters() {
+export function NicheFilters({ companies }: { companies?: { id: string; name: string }[] } = {}) {
   const router = useRouter()
   const searchParams = useSearchParams()
   const [organismo, setOrganismo] = useState(searchParams.get('organismo') ?? '')
@@ -84,6 +84,14 @@ export function NicheFilters() {
 
   return (
     <div className="flex flex-wrap items-end gap-3 rounded-lg border border-[#e0f2fe] bg-[#f8fafc] px-4 py-3">
+      {companies && companies.length > 0 && (
+        <Select
+          label="Empresa"
+          param="empresa"
+          allLabel="Todas"
+          options={companies.map((c) => ({ value: c.id, label: c.name }))}
+        />
+      )}
       <Select label="Puntaje mínimo" param="minScore" allLabel="Todos" options={MIN_SCORE_OPTIONS} />
       <Select label="Categoría" param="category" allLabel="Todas" options={CATEGORY_FILTER_OPTIONS} />
       <Select label="Tipo de fallo" param="failureType" allLabel="Todos" options={FAILURE_TYPE_OPTIONS} />
