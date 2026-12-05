@@ -179,3 +179,43 @@ export function sortGroups<T extends TenderRow>(
     return newest(b) - newest(a)
   })
 }
+
+export interface ConsolidatedListing<T extends TenderRow> {
+  /** Distinct tenders per tab (the tab badges). */
+  counts: Record<TabOrAll, number>
+  /** Distinct tenders in the current tab after every sub-filter. */
+  total: number
+  /** The groups of the requested page, already ordered. */
+  pageGroups: TenderGroup<T>[]
+}
+
+/**
+ * The consolidated /oportunidades list: tab counts (narrowed only by `scope`,
+ * i.e. the Empresa filter, as the single-company counts ignore the
+ * sub-filters), and the ordered page of groups after `filter` (every sub-filter).
+ * Counts and lists use groupsInTab, so activas + cerradas + desestimadas = todas.
+ */
+export function consolidatedListing<T extends TenderRow>(
+  rows: readonly T[],
+  opts: {
+    tab: TabOrAll
+    now: Date
+    orden: 'cierre' | 'recientes'
+    page: number
+    pageSize: number
+    scope?: RowPredicate<T>
+    filter?: RowPredicate<T>
+  }
+): ConsolidatedListing<T> {
+  const { tab, now, orden, page, pageSize } = opts
+  const groups = groupByTender(rows, now)
+  const scope = opts.scope ?? (() => true)
+  const counts: Record<TabOrAll, number> = {
+    activas: groupsInTab(groups, 'activas', now, scope).length,
+    cerradas: groupsInTab(groups, 'cerradas', now, scope).length,
+    desestimadas: groupsInTab(groups, 'desestimadas', now, scope).length,
+    todas: groupsInTab(groups, 'todas', now, scope).length,
+  }
+  const listed = sortGroups(groupsInTab(groups, tab, now, allOf(scope, opts.filter)), orden)
+  return { counts, total: listed.length, pageGroups: listed.slice((page - 1) * pageSize, page * pageSize) }
+}

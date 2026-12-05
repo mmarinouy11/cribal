@@ -7,6 +7,7 @@ import {
   labelBuiltFromObject,
 } from '@/components/niche/niche-badges'
 import { NicheStatusActions } from '@/components/niche/niche-status-actions'
+import { CompanyBadge } from '@/components/company/company-badge'
 import { nicheScoreAccent } from '@/lib/niche-score'
 import { formatRelativeTime } from '@/lib/format'
 import { toDisplayCase } from '@/lib/text/display-case'
@@ -22,7 +23,16 @@ function daysAgo(date: Date): number {
  * (failures + failure-type chips), an optional neutral "Faltaría" note, and a
  * footer (Ver detalle + status controls). Roughly 40% shorter than the old block.
  */
-export function NicheCard({ niche, score }: { niche: Niche; score: number }) {
+export function NicheCard({
+  niche,
+  score,
+  companyName,
+}: {
+  niche: Niche
+  score: number
+  /** "Todas mis empresas": the owning company, shown as a badge. */
+  companyName?: string
+}) {
   const showRecall = niche.failureCount === 1 && daysAgo(niche.lastFailureAt) < RECALL_WINDOW_DAYS
   const showMissing = niche.category === 'ADYACENTE' && Boolean(niche.missingCapability)
   // Display-only sentence-case for ALL-CAPS ARCE titles (stored value untouched).
@@ -38,6 +48,7 @@ export function NicheCard({ niche, score }: { niche: Niche; score: number }) {
     >
       <div className="flex items-center justify-between gap-3">
         <div className="flex min-w-0 items-center gap-2">
+          {companyName && <CompanyBadge name={companyName} />}
           <NicheCategoryBadge category={niche.category} />
           {showRecall && <RecallTag />}
           <h2 className="min-w-0 truncate font-semibold text-[#0c1e3c]" title={titleTooltip}>

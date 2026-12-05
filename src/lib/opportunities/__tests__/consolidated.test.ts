@@ -5,6 +5,7 @@ import test from 'node:test'
 import { OpportunityStatus } from '@prisma/client'
 import {
   consolidatedKpis,
+  consolidatedListing,
   groupByTender,
   groupsInTab,
   rowFilters,
@@ -144,4 +145,49 @@ test('ordering: "cierre" earliest closing first (nulls last); "recientes" newest
     ['Z', 'Y', 'X']
   )
   assert.deepEqual(sortGroups(groups, 'recientes').map((g) => g.key)[2], 'Z')
+})
+
+test('consolidated listing: distinct tab counts partition todas; page of ordered groups', () => {
+  const all = consolidatedListing(rows, { tab: 'activas', now: NOW, orden: 'cierre', page: 1, pageSize: 2 })
+  assert.deepEqual(all.counts, { activas: 3, cerradas: 2, desestimadas: 1, todas: 6 })
+  assert.equal(all.counts.activas + all.counts.cerradas + all.counts.desestimadas, all.counts.todas)
+  assert.equal(all.total, 3)
+  // Activas ordered by closing: T4 (OFERTADA, past closing), T1 (3 days), T6 (5 days).
+  assert.deepEqual(
+    all.pageGroups.map((g) => g.key),
+    ['T4', 'T1']
+  )
+  const page2 = consolidatedListing(rows, { tab: 'activas', now: NOW, orden: 'cierre', page: 2, pageSize: 2 })
+  assert.deepEqual(
+    page2.pageGroups.map((g) => g.key),
+    ['T6']
+  )
+
+  // Empresa filter narrows the counts too and keeps the partition.
+  const b = consolidatedListing(rows, {
+    tab: 'desestimadas',
+    now: NOW,
+    orden: 'recientes',
+    page: 1,
+    pageSize: 20,
+    scope: rowFilters.company('B'),
+  })
+  assert.deepEqual(b.counts, { activas: 0, cerradas: 0, desestimadas: 3, todas: 3 })
+  assert.equal(b.total, 3)
+
+  // Sub-filters change the list, not the tab counts.
+  const hot = consolidatedListing(rows, {
+    tab: 'activas',
+    now: NOW,
+    orden: 'cierre',
+    page: 1,
+    pageSize: 20,
+    filter: rowFilters.minScore(8),
+  })
+  assert.equal(hot.counts.activas, 3)
+  assert.deepEqual(
+    hot.pageGroups.map((g) => g.key),
+    ['T6', 'T1'] // T1 keeps only A's row (score 9, closing in 20 days)
+  )
+  assert.deepEqual(hot.pageGroups[1].rows.map((r) => r.companyId), ['A'])
 })

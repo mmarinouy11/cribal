@@ -9,6 +9,7 @@ import { cn } from '@/lib/cn'
 import { formatRelativeTime, formatDuration } from '@/lib/format'
 import { formatMontevideoShortDateTime } from '@/lib/time-montevideo'
 import type { FunnelStage } from '@/lib/runs/run-display'
+import { CompanyBadge } from '@/components/company/company-badge'
 
 export interface RunRowData {
   id: string
@@ -19,6 +20,8 @@ export interface RunRowData {
   newInPeriod: number
   saved: number
   funnel: FunnelStage[]
+  /** "Todas mis empresas": the run's company (Empresa column). */
+  companyName?: string
 }
 
 function RunFunnel({ stages }: { stages: FunnelStage[] }) {
@@ -41,7 +44,7 @@ function RunFunnel({ stages }: { stages: FunnelStage[] }) {
   )
 }
 
-function RunRow({ run }: { run: RunRowData }) {
+function RunRow({ run, showCompany }: { run: RunRowData; showCompany: boolean }) {
   const [open, setOpen] = useState(false)
   const started = new Date(run.startedAt)
   const finished = run.finishedAt ? new Date(run.finishedAt) : null
@@ -64,6 +67,11 @@ function RunRow({ run }: { run: RunRowData }) {
           <div className="font-medium text-[#0c1e3c]">{formatMontevideoShortDateTime(started)}</div>
           <div className="text-xs text-[#94a3b8]">{formatRelativeTime(started)}</div>
         </Td>
+        {showCompany && (
+          <Td>
+            <CompanyBadge name={run.companyName ?? '—'} />
+          </Td>
+        )}
         <Td className="whitespace-nowrap text-[#334155]">{run.typeLabel}</Td>
         <Td className="tabular-nums text-[#334155]">{run.newInPeriod}</Td>
         <Td className="tabular-nums font-medium text-[#0c1e3c]">{run.saved}</Td>
@@ -74,7 +82,7 @@ function RunRow({ run }: { run: RunRowData }) {
       </tr>
       {open && (
         <tr className="bg-[#f8fafc]">
-          <td colSpan={7} className="px-4 py-4">
+          <td colSpan={showCompany ? 8 : 7} className="px-4 py-4">
             <div className="rounded-lg border border-[#e0f2fe] bg-white p-4">
               <div className="mb-3 flex items-center justify-between">
                 <h3 className="text-xs font-semibold uppercase tracking-[0.4px] text-[#94a3b8]">
@@ -97,6 +105,7 @@ function RunRow({ run }: { run: RunRowData }) {
 }
 
 export function RunsTable({ runs }: { runs: RunRowData[] }) {
+  const showCompany = runs.some((r) => r.companyName !== undefined)
   return (
     <Table>
       <THead>
@@ -105,6 +114,7 @@ export function RunsTable({ runs }: { runs: RunRowData[] }) {
             <span className="sr-only">Expandir</span>
           </Th>
           <Th>Fecha</Th>
+          {showCompany && <Th>Empresa</Th>}
           <Th>Tipo</Th>
           <Th>Nuevas en el período</Th>
           <Th>Guardadas</Th>
@@ -114,7 +124,7 @@ export function RunsTable({ runs }: { runs: RunRowData[] }) {
       </THead>
       <TBody>
         {runs.map((run) => (
-          <RunRow key={run.id} run={run} />
+          <RunRow key={run.id} run={run} showCompany={showCompany} />
         ))}
       </TBody>
     </Table>

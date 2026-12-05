@@ -17,13 +17,21 @@ const ACTIVE_FILTER_STATUSES: OpportunityStatus[] = [
   OpportunityStatus.OFERTADA,
 ]
 
-export function OpportunitiesFilters({ tab }: { tab: OpportunityTab }) {
+export function OpportunitiesFilters({
+  tab,
+  companies,
+}: {
+  tab: OpportunityTab
+  /** "Todas mis empresas": the companies in scope, for the Empresa filter. */
+  companies?: { id: string; name: string }[]
+}) {
   const router = useRouter()
   const searchParams = useSearchParams()
 
   const minScore = searchParams.get('minScore') ?? ''
   const category = searchParams.get('category') ?? ''
   const estado = searchParams.get('estado') ?? ''
+  const empresa = searchParams.get('empresa') ?? ''
   const [search, setSearch] = useState(searchParams.get('q') ?? '')
 
   function pushParams(mutate: (params: URLSearchParams) => void) {
@@ -49,6 +57,29 @@ export function OpportunitiesFilters({ tab }: { tab: OpportunityTab }) {
 
   return (
     <div className="flex flex-wrap items-end gap-3 rounded-lg border border-[#e0f2fe] bg-[#f8fafc] px-4 py-3">
+      {companies && companies.length > 0 && (
+        <label className="flex flex-col text-xs font-medium text-[#6b7280]">
+          Empresa
+          <select
+            value={empresa}
+            onChange={(e) =>
+              pushParams((params) => {
+                if (e.target.value) params.set('empresa', e.target.value)
+                else params.delete('empresa')
+              })
+            }
+            className="mt-1 h-9 max-w-[220px] rounded-lg border border-[#e0f2fe] bg-white px-3 text-sm text-[#0c1e3c]"
+          >
+            <option value="">Todas</option>
+            {companies.map((c) => (
+              <option key={c.id} value={c.id}>
+                {c.name}
+              </option>
+            ))}
+          </select>
+        </label>
+      )}
+
       {tab === 'activas' && (
         <label className="flex flex-col text-xs font-medium text-[#6b7280]">
           Estado

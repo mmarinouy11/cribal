@@ -4,7 +4,6 @@ import { Pagination } from '@/components/ui/pagination'
 import { RunPipelineButton } from '@/components/run-pipeline-button'
 import { RunsTable, type RunRowData } from '@/components/runs/runs-table'
 import { getDashboardScope, getPageContext, tryActiveCompanyScope } from '@/lib/authz/request-context'
-import { SingleCompanyPicker } from '@/components/company/single-company-picker'
 import { scopedWhere } from '@/lib/authz/guards'
 import { NoAccess } from '@/components/ui/no-access'
 import { deriveRunType, runFunnelStages, RUN_TYPE_LABEL } from '@/lib/runs/run-display'
@@ -23,27 +22,26 @@ export default async function RunsPage({
   searchParams: SearchParams
 }) {
   const ctx = await getPageContext()
-  // "Todas mis empresas": until the consolidated view exists, pick one company.
+  // "Todas mis empresas" (M6): the runs of every company in scope, with an
+  // Empresa column. Otherwise always the verified active company.
   const dashboard = await getDashboardScope(ctx)
-  if (dashboard?.scope.kind === 'all') {
-    return (
-      <SingleCompanyPicker
-        companies={dashboard.companies.map((c) => ({ id: c.id, name: c.name }))}
-        hint="Elegí la empresa que querés ver."
-      />
-    )
+  const consolidated = dashboard?.scope.kind === 'all' ? dashboard.companies : null
+  let where: { companyId: string | { in: string[] } }
+  if (consolidated) {
+    where = { companyId: { in: consolidated.map((c) => c.id) } }
+  } else {
+    const scope = await tryActiveCompanyScope(ctx, 'READ')
+    if (!scope) return <NoAccess />
+    where = scopedWhere(scope)
   }
-
-  // Always the verified active company (selector or admin "ver como").
-  const scope = await tryActiveCompanyScope(ctx, 'READ')
-  if (!scope) return <NoAccess />
+  const nameOf = new Map((consolidated ?? []).map((c) => [c.id, c.name]))
 
   const page = Math.max(1, Number(firstValue(searchParams.page)) || 1)
 
   const [total, runs] = await Promise.all([
-    prisma.run.count({ where: scopedWhere(scope) }),
+    prisma.run.count({ where }),
     prisma.run.findMany({
-      where: scopedWhere(scope),
+      where,
       orderBy: { startedAt: 'desc' },
       skip: (page - 1) * PAGE_SIZE,
       take: PAGE_SIZE,
@@ -71,6 +69,7 @@ export default async function RunsPage({
     newInPeriod: run.itemsAfterDateFilter,
     saved: run.opportunitiesSaved,
     funnel: runFunnelStages(run, { duplicates: duplicatesByRun.get(run.id) ?? 0 }),
+    companyName: consolidated ? (nameOf.get(run.companyId) ?? '—') : undefined,
   }))
 
   const totalPages = Math.max(1, Math.ceil(total / PAGE_SIZE))
@@ -81,7 +80,7 @@ export default async function RunsPage({
         <h1 className="text-[22px] font-semibold tracking-[-0.3px] text-[#0c1e3c]">
           Historial de ejecuciones
         </h1>
-        <RunPipelineButton label="Correr la criba ahora" />
+        {!consolidated && <RunPipelineButton label="Correr la criba ahora" />}
       </header>
 
       <Card className="overflow-hidden">

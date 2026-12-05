@@ -4,7 +4,7 @@ import { cookies } from 'next/headers'
 import { redirect } from 'next/navigation'
 import { auth } from '@/lib/auth'
 import { prisma } from '@/lib/db/prisma'
-import type { Capability, CompanyRef } from './decide-access'
+import { companyCapabilities, type Capability, type CompanyRef } from './decide-access'
 import { ForbiddenError, ReadOnlyError, UnauthorizedError } from './errors'
 import { getAccessLevel, type AccessLevel } from '../subscriptions/rules'
 import {
@@ -183,6 +183,31 @@ export const getDashboardScope = requestCache(
     return { scope, companies: one ? [one] : [] }
   }
 )
+
+/**
+ * UI hint for consolidated lists ("Todas mis empresas"): the ids of `companies`
+ * the caller may modify — MANAGE_COMPANY and a plan that is not read-only. Never
+ * in the admin "ver como" view. One subscription query for all the orgs. The
+ * server actions still authorize each record on their own.
+ */
+export async function manageableCompanyIds(
+  ctx: RequestContext,
+  companies: readonly CompanyRef[]
+): Promise<Set<string>> {
+  if ((await getActiveCompany(ctx))?.mode === 'ADMIN_VIEW') return new Set()
+  const managed = companies.filter((c) => companyCapabilities(ctx, c).has('MANAGE_COMPANY'))
+  if (managed.length === 0) return new Set()
+  const orgIds = [...new Set(managed.map((c) => c.organizationId))]
+  const subs = await prisma.subscription.findMany({
+    where: { organizationId: { in: orgIds } },
+    select: { organizationId: true, status: true, trialEndsAt: true },
+  })
+  const now = new Date()
+  const readOnly = new Set(
+    subs.filter((s) => getAccessLevel(s, now) === 'READ_ONLY').map((s) => s.organizationId)
+  )
+  return new Set(managed.filter((c) => !readOnly.has(c.organizationId)).map((c) => c.id))
+}
 
 export const getActiveCompany = requestCache(
   async (ctx: RequestContext): Promise<ActiveCompany | null> => {
