@@ -205,3 +205,14 @@ export function trialPriceLine(plan: Plan): string {
   const trial = plan.trialDays ? ` · ${plan.trialDays} días gratis, sin tarjeta` : ''
   return `USD ${formatUsd(plan.monthlyUsd)} + IVA/mes${clients}${trial}`
 }
+
+/**
+ * The plan line on /register?plan=…: "Plan elegido: Empresa · 14 días gratis,
+ * después USD 29 + IVA/mes". Plans without a trial show their price.
+ */
+export function registerPlanLine(plan: Plan): string {
+  if (plan.trialDays && plan.priceKind !== 'from') {
+    return `Plan elegido: ${plan.name} · ${plan.trialDays} días gratis, después USD ${formatUsd(plan.monthlyUsd)} + IVA/mes`
+  }
+  return `Plan elegido: ${plan.name} · ${planPriceDisplay(plan, 'monthly').main}`
+}

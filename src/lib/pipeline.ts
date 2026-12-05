@@ -434,7 +434,9 @@ async function runPipelineForCompany(
     }
     // Onboarding opportunities have no AI category; give promoted ones a short
     // rubro derived from the company's capabilities so they are not shown as "—".
-    const companyRubro = company.capabilities.find((c) => c.trim())?.trim().slice(0, 40) ?? null
+    // Stored whole: the UI truncates at a word boundary (CategoryBadge). It used
+    // to be cut to 40 chars here, mid-word ("… distribución de elect").
+    const companyRubro = company.capabilities.find((c) => c.trim())?.trim() ?? null
     for (const match of onboardingMatches) {
       // The stored status encodes the final mark (the user's wins over the AI):
       // NUEVA = relevant; otherwise not relevant → keep as calibration, and

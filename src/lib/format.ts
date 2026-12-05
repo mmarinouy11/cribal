@@ -70,6 +70,20 @@ export function formatDuration(start: Date | null, end: Date | null): string {
 }
 
 /** Truncate a string to `max` chars, appending an ellipsis when cut. */
+/**
+ * Display-only truncation at a word boundary: "Comercialización y distribución
+ * de electrodomésticos" (max 32) → "Comercialización y distribución…". A single
+ * word longer than `max` is cut hard. Trailing separators are dropped.
+ */
+export function truncateAtWord(str: string, max: number): string {
+  const text = str.trim()
+  if (text.length <= max) return text
+  const cut = text.slice(0, max + 1)
+  const space = cut.lastIndexOf(' ')
+  const head = space > 0 ? cut.slice(0, space) : text.slice(0, max)
+  return `${head.replace(/[\s,;:.\-–—/(]+$/u, '')}…`
+}
+
 export function truncate(str: string, max: number): string {
   if (str.length <= max) return str
   return `${str.slice(0, max).trimEnd()}…`
