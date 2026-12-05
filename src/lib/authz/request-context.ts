@@ -300,13 +300,30 @@ export async function tryActiveCompanyScope(
 }
 
 /**
- * For detail pages: a record (owned by `ownerCompanyId`) is shown only inside
- * its own company. 'ok' with a READ scope when it belongs to the active company;
- * 'other-company' when it belongs to another company the caller can access
- * (the page redirects to its list); 'no-access' otherwise.
+ * For detail pages: may the caller see a record owned by `ownerCompanyId`?
+ *  - 'ok' with a READ scope on the owner when it is any company the caller can
+ *    access (M6). `switchTo` is set when the owner is not the active company in
+ *    single-company mode: the page then makes it active silently
+ *    (SyncActiveCompany) instead of redirecting. Under "Todas mis empresas" the
+ *    selection stays on Todas. `canManage` is for the owner company (role +
+ *    plan), since the layout's value is about the active company.
+ *  - 'other-company' only in the admin "ver como" view (unchanged M3 behaviour:
+ *    the page redirects to its list);
+ *  - 'no-access' otherwise ("No tenés acceso").
  */
 export type RecordPageAccess =
-  | { kind: 'ok'; scope: CompanyScope }
+  | {
+      kind: 'ok'
+      scope: CompanyScope
+      /** The owner company, as the caller's selector lists it (null in admin view). */
+      company: CompanyOption | null
+      /** Every company the caller can access (for "También en" links). */
+      accessible: CompanyOption[]
+      /** Show the company badge: the caller has 2+ companies. */
+      showCompany: boolean
+      canManage: boolean
+      switchTo: string | null
+    }
   | { kind: 'other-company' }
   | { kind: 'no-access' }
 
@@ -315,18 +332,24 @@ export async function recordPageAccess(
   ownerCompanyId: string
 ): Promise<RecordPageAccess> {
   const active = await getActiveCompany(ctx)
-  if (active && active.companyId === ownerCompanyId) {
-    return { kind: 'ok', scope: await getActiveCompanyScope(ctx, 'READ') }
-  }
-  // "Todas mis empresas": any company in scope opens directly.
-  if (!active) {
-    const dashboard = await getDashboardScope(ctx)
-    if (dashboard?.scope.kind === 'all' && dashboard.scope.companyIds.includes(ownerCompanyId)) {
-      return { kind: 'ok', scope: await requireCompanyAccess(ctx, ownerCompanyId, 'READ') }
-    }
-  }
   const accessible = await listAccessibleCompanies(ctx)
-  return accessible.some((c) => c.id === ownerCompanyId) ? { kind: 'other-company' } : { kind: 'no-access' }
+  if (active?.mode === 'ADMIN_VIEW') {
+    if (active.companyId === ownerCompanyId) {
+      const scope = await getActiveCompanyScope(ctx, 'READ')
+      return { kind: 'ok', scope, company: null, accessible: [], showCompany: false, canManage: false, switchTo: null }
+    }
+    return accessible.some((c) => c.id === ownerCompanyId) ? { kind: 'other-company' } : { kind: 'no-access' }
+  }
+
+  const company = accessible.find((c) => c.id === ownerCompanyId)
+  if (!company) return { kind: 'no-access' }
+  const scope = await tryCompanyAccess(ctx, ownerCompanyId, 'READ')
+  if (!scope) return { kind: 'no-access' }
+  const dashboard = await getDashboardScope(ctx)
+  const switchTo =
+    dashboard?.scope.kind === 'single' && dashboard.scope.companyId !== ownerCompanyId ? ownerCompanyId : null
+  const canManage = (await manageableCompanyIds(ctx, [company])).has(ownerCompanyId)
+  return { kind: 'ok', scope, company, accessible, showCompany: accessible.length >= 2, canManage, switchTo }
 }
 
 /**

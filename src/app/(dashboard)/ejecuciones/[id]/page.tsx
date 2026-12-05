@@ -6,6 +6,8 @@ import { getPageContext, recordPageAccess } from '@/lib/authz/request-context'
 import { scopedWhere } from '@/lib/authz/guards'
 import { runOwner } from '@/lib/authz/records'
 import { NoAccess } from '@/components/ui/no-access'
+import { CanManageProvider } from '@/components/company/read-only-context'
+import { RecordCompanyBar } from '@/components/company/record-company-bar'
 import { Card, CardBody } from '@/components/ui/card'
 import { Table, THead, TBody, Tr, Th, Td } from '@/components/ui/table'
 import { ScoreBadge } from '@/components/ui/score-badge'
@@ -96,8 +98,9 @@ export default async function RunDetailPage({
 }) {
   const ctx = await getPageContext()
 
-  // Shown only inside its own company: another company of the caller's goes
-  // back to the list (e.g. after switching company); anyone else sees "no access".
+  // Any company the caller can access opens directly (M6: another company becomes
+  // the active one silently); the admin "ver como" view goes back to the list
+  // for another company; anyone else sees "no access".
   const ownerCompanyId = await runOwner(params.id)
   if (!ownerCompanyId) notFound()
   const access = await recordPageAccess(ctx, ownerCompanyId)
@@ -144,193 +147,200 @@ export default async function RunDetailPage({
   const funnelMax = Math.max(...funnelStages.map((s) => s.count), 1)
 
   return (
-    <div className="space-y-6">
-      <Link href="/ejecuciones" className="text-sm text-[#0e7490] hover:underline">
-        ← Volver a ejecuciones
-      </Link>
+    <CanManageProvider value={access.canManage}>
+      <div className="space-y-6">
+        <Link href="/ejecuciones" className="text-sm text-[#0e7490] hover:underline">
+          ← Volver a ejecuciones
+        </Link>
 
-      <header className="flex items-start justify-between">
-        <div>
-          <h1 className="text-[22px] font-semibold tracking-[-0.3px] text-[#0c1e3c]">Ejecución</h1>
-          <p className="text-sm text-[#6b7280]">{formatDateTime(run.startedAt)}</p>
-        </div>
-        <RunStatusBadge status={run.status} />
-      </header>
+        <RecordCompanyBar
+          companyName={access.showCompany && access.company ? access.company.name : null}
+          switchTo={access.switchTo}
+        />
 
-      <Card>
-        <CardBody className="grid grid-cols-2 gap-4 sm:grid-cols-4">
+        <header className="flex items-start justify-between">
           <div>
-            <div className="text-xs font-semibold uppercase tracking-wide text-[#6b7280]">Inicio</div>
-            <div className="mt-0.5 text-sm text-[#0c1e3c]">{formatDateTime(run.startedAt)}</div>
+            <h1 className="text-[22px] font-semibold tracking-[-0.3px] text-[#0c1e3c]">Ejecución</h1>
+            <p className="text-sm text-[#6b7280]">{formatDateTime(run.startedAt)}</p>
           </div>
-          <div>
-            <div className="text-xs font-semibold uppercase tracking-wide text-[#6b7280]">Fin</div>
-            <div className="mt-0.5 text-sm text-[#0c1e3c]">{formatDateTime(run.finishedAt)}</div>
-          </div>
-          <div>
-            <div className="text-xs font-semibold uppercase tracking-wide text-[#6b7280]">Duración</div>
-            <div className="mt-0.5 text-sm text-[#0c1e3c]">
-              {formatDuration(run.startedAt, run.finishedAt)}
+          <RunStatusBadge status={run.status} />
+        </header>
+
+        <Card>
+          <CardBody className="grid grid-cols-2 gap-4 sm:grid-cols-4">
+            <div>
+              <div className="text-xs font-semibold uppercase tracking-wide text-[#6b7280]">Inicio</div>
+              <div className="mt-0.5 text-sm text-[#0c1e3c]">{formatDateTime(run.startedAt)}</div>
             </div>
-          </div>
-          <div>
-            <div className="text-xs font-semibold uppercase tracking-wide text-[#6b7280]">Feeds</div>
-            <div className="mt-0.5 text-sm text-[#0c1e3c]">{run.feedsChecked}</div>
-          </div>
-        </CardBody>
-      </Card>
+            <div>
+              <div className="text-xs font-semibold uppercase tracking-wide text-[#6b7280]">Fin</div>
+              <div className="mt-0.5 text-sm text-[#0c1e3c]">{formatDateTime(run.finishedAt)}</div>
+            </div>
+            <div>
+              <div className="text-xs font-semibold uppercase tracking-wide text-[#6b7280]">Duración</div>
+              <div className="mt-0.5 text-sm text-[#0c1e3c]">
+                {formatDuration(run.startedAt, run.finishedAt)}
+              </div>
+            </div>
+            <div>
+              <div className="text-xs font-semibold uppercase tracking-wide text-[#6b7280]">Feeds</div>
+              <div className="mt-0.5 text-sm text-[#0c1e3c]">{run.feedsChecked}</div>
+            </div>
+          </CardBody>
+        </Card>
 
-      <Card>
-        <div className="border-b border-[#e0f2fe] px-5 py-4">
-          <h2 className="font-semibold text-[#0c1e3c]">Criba de oportunidades</h2>
-        </div>
-        <CardBody className="space-y-2">
-          {funnelStages.map((stage, index) => (
-            <FunnelStage
-              key={stage.label}
-              label={stage.label}
-              count={stage.count}
-              max={funnelMax}
-              isLast={index === funnelStages.length - 1}
-            />
-          ))}
-        </CardBody>
-      </Card>
-
-      {errors.length > 0 && (
         <Card>
           <div className="border-b border-[#e0f2fe] px-5 py-4">
-            <h2 className="font-semibold text-[#0c1e3c]">Errores ({errors.length})</h2>
+            <h2 className="font-semibold text-[#0c1e3c]">Criba de oportunidades</h2>
           </div>
           <CardBody className="space-y-2">
-            {errors.map((error, index) => (
-              <div
-                key={index}
-                className="rounded-lg border border-red-100 bg-red-50 px-4 py-3 text-sm"
-              >
-                <span className="font-semibold text-[#dc2626]">{error.stage}:</span>{' '}
-                <span className="text-[#0c1e3c]">{error.message}</span>
-              </div>
+            {funnelStages.map((stage, index) => (
+              <FunnelStage
+                key={stage.label}
+                label={stage.label}
+                count={stage.count}
+                max={funnelMax}
+                isLast={index === funnelStages.length - 1}
+              />
             ))}
           </CardBody>
         </Card>
-      )}
 
-      <Card>
-        <div className="border-b border-[#e0f2fe] px-5 py-4">
-          <h2 className="font-semibold text-[#0c1e3c]">
-            Oportunidades guardadas ({savedOpportunities.length})
-          </h2>
-        </div>
-        {savedOpportunities.length === 0 ? (
-          <p className="px-5 py-8 text-center text-sm text-[#6b7280]">
-            Esta ejecución no guardó oportunidades.
-          </p>
-        ) : (
-          <Table>
-            <THead>
-              <Tr>
-                <Th>Título</Th>
-                <Th>Organismo</Th>
-                <Th>Puntaje</Th>
-                <Th>Estado</Th>
-              </Tr>
-            </THead>
-            <TBody>
-              {savedOpportunities.map((opp) => {
-                const closed = isOpportunityClosed(opp.closingDate, now)
-                const rowStyle = closedRowStyle(closed)
-                return (
-                  <Tr key={opp.id} className={rowStyle.row}>
-                    <Td>
-                      <Link
-                        href={`/oportunidades/${opp.id}`}
-                        className={cn(
-                          'font-medium hover:underline',
-                          closed ? CLOSED_TEXT : 'text-[#0c1e3c]'
-                        )}
-                      >
-                        {truncate(opp.title, 60)}
-                      </Link>
-                    </Td>
-                    <Td className={closed ? CLOSED_TEXT : 'text-[#6b7280]'}>
-                      {truncate(opp.organismo ?? '—', 30)}
-                    </Td>
-                    <Td>
-                      <ScoreBadge score={opp.score} muted={closed} />
-                    </Td>
-                    <Td>
-                      <div className="flex items-center gap-1.5">
-                        <StatusBadge status={opp.status} muted={closed} />
-                        <ClosedBadge closingDate={opp.closingDate} now={now} />
-                      </div>
-                    </Td>
-                  </Tr>
-                )
-              })}
-            </TBody>
-          </Table>
-        )}
-      </Card>
-
-      <Card>
-        <div className="border-b border-[#e0f2fe] px-5 py-4">
-          <h2 className="font-semibold text-[#0c1e3c]">Publicaciones crudas</h2>
-        </div>
-        <div className="flex flex-wrap gap-2 border-b border-[#e0f2fe] px-5 py-3">
-          {RAW_TABS.map((tab) => (
-            <Link
-              key={tab.key}
-              href={`/ejecuciones/${run.id}?tab=${tab.key}`}
-              className={cn(
-                'rounded-full px-3 py-1 text-xs font-medium',
-                tab.key === activeTab.key
-                  ? 'bg-[#0c1e3c] text-white'
-                  : 'bg-[#f1f5f9] text-[#6b7280] hover:bg-[#e0f2fe]'
-              )}
-            >
-              {tab.label}
-            </Link>
-          ))}
-        </div>
-        {rawPublications.length === 0 ? (
-          <p className="px-5 py-8 text-center text-sm text-[#6b7280]">
-            No hay publicaciones para este filtro.
-          </p>
-        ) : (
-          <Table>
-            <THead>
-              <Tr>
-                <Th>Tender ID</Th>
-                <Th>Título</Th>
-                <Th>Resultado</Th>
-                <Th>Razón</Th>
-              </Tr>
-            </THead>
-            <TBody>
-              {rawPublications.map((raw) => (
-                <Tr key={raw.id}>
-                  <Td className="whitespace-nowrap font-mono text-xs text-[#6b7280]">
-                    {raw.tenderId || '—'}
-                  </Td>
-                  <Td>{truncate(jsonString(raw.normalized, 'title') || '—', 60)}</Td>
-                  <Td className="whitespace-nowrap text-[#374151]">{raw.filterResult ?? '—'}</Td>
-                  <Td className="text-[#6b7280]">{truncate(raw.filterReason ?? '—', 60)}</Td>
-                </Tr>
+        {errors.length > 0 && (
+          <Card>
+            <div className="border-b border-[#e0f2fe] px-5 py-4">
+              <h2 className="font-semibold text-[#0c1e3c]">Errores ({errors.length})</h2>
+            </div>
+            <CardBody className="space-y-2">
+              {errors.map((error, index) => (
+                <div
+                  key={index}
+                  className="rounded-lg border border-red-100 bg-red-50 px-4 py-3 text-sm"
+                >
+                  <span className="font-semibold text-[#dc2626]">{error.stage}:</span>{' '}
+                  <span className="text-[#0c1e3c]">{error.message}</span>
+                </div>
               ))}
-            </TBody>
-          </Table>
+            </CardBody>
+          </Card>
         )}
-        <div className="px-5 pb-4">
-          <Pagination
-            basePath={`/ejecuciones/${run.id}`}
-            currentPage={rawPage}
-            totalPages={rawTotalPages}
-            searchParams={{ tab: activeTab.key, rawPage: String(rawPage) }}
-            pageParamName="rawPage"
-          />
-        </div>
-      </Card>
-    </div>
+
+        <Card>
+          <div className="border-b border-[#e0f2fe] px-5 py-4">
+            <h2 className="font-semibold text-[#0c1e3c]">
+              Oportunidades guardadas ({savedOpportunities.length})
+            </h2>
+          </div>
+          {savedOpportunities.length === 0 ? (
+            <p className="px-5 py-8 text-center text-sm text-[#6b7280]">
+              Esta ejecución no guardó oportunidades.
+            </p>
+          ) : (
+            <Table>
+              <THead>
+                <Tr>
+                  <Th>Título</Th>
+                  <Th>Organismo</Th>
+                  <Th>Puntaje</Th>
+                  <Th>Estado</Th>
+                </Tr>
+              </THead>
+              <TBody>
+                {savedOpportunities.map((opp) => {
+                  const closed = isOpportunityClosed(opp.closingDate, now)
+                  const rowStyle = closedRowStyle(closed)
+                  return (
+                    <Tr key={opp.id} className={rowStyle.row}>
+                      <Td>
+                        <Link
+                          href={`/oportunidades/${opp.id}`}
+                          className={cn(
+                            'font-medium hover:underline',
+                            closed ? CLOSED_TEXT : 'text-[#0c1e3c]'
+                          )}
+                        >
+                          {truncate(opp.title, 60)}
+                        </Link>
+                      </Td>
+                      <Td className={closed ? CLOSED_TEXT : 'text-[#6b7280]'}>
+                        {truncate(opp.organismo ?? '—', 30)}
+                      </Td>
+                      <Td>
+                        <ScoreBadge score={opp.score} muted={closed} />
+                      </Td>
+                      <Td>
+                        <div className="flex items-center gap-1.5">
+                          <StatusBadge status={opp.status} muted={closed} />
+                          <ClosedBadge closingDate={opp.closingDate} now={now} />
+                        </div>
+                      </Td>
+                    </Tr>
+                  )
+                })}
+              </TBody>
+            </Table>
+          )}
+        </Card>
+
+        <Card>
+          <div className="border-b border-[#e0f2fe] px-5 py-4">
+            <h2 className="font-semibold text-[#0c1e3c]">Publicaciones crudas</h2>
+          </div>
+          <div className="flex flex-wrap gap-2 border-b border-[#e0f2fe] px-5 py-3">
+            {RAW_TABS.map((tab) => (
+              <Link
+                key={tab.key}
+                href={`/ejecuciones/${run.id}?tab=${tab.key}`}
+                className={cn(
+                  'rounded-full px-3 py-1 text-xs font-medium',
+                  tab.key === activeTab.key
+                    ? 'bg-[#0c1e3c] text-white'
+                    : 'bg-[#f1f5f9] text-[#6b7280] hover:bg-[#e0f2fe]'
+                )}
+              >
+                {tab.label}
+              </Link>
+            ))}
+          </div>
+          {rawPublications.length === 0 ? (
+            <p className="px-5 py-8 text-center text-sm text-[#6b7280]">
+              No hay publicaciones para este filtro.
+            </p>
+          ) : (
+            <Table>
+              <THead>
+                <Tr>
+                  <Th>Tender ID</Th>
+                  <Th>Título</Th>
+                  <Th>Resultado</Th>
+                  <Th>Razón</Th>
+                </Tr>
+              </THead>
+              <TBody>
+                {rawPublications.map((raw) => (
+                  <Tr key={raw.id}>
+                    <Td className="whitespace-nowrap font-mono text-xs text-[#6b7280]">
+                      {raw.tenderId || '—'}
+                    </Td>
+                    <Td>{truncate(jsonString(raw.normalized, 'title') || '—', 60)}</Td>
+                    <Td className="whitespace-nowrap text-[#374151]">{raw.filterResult ?? '—'}</Td>
+                    <Td className="text-[#6b7280]">{truncate(raw.filterReason ?? '—', 60)}</Td>
+                  </Tr>
+                ))}
+              </TBody>
+            </Table>
+          )}
+          <div className="px-5 pb-4">
+            <Pagination
+              basePath={`/ejecuciones/${run.id}`}
+              currentPage={rawPage}
+              totalPages={rawTotalPages}
+              searchParams={{ tab: activeTab.key, rawPage: String(rawPage) }}
+              pageParamName="rawPage"
+            />
+          </div>
+        </Card>
+      </div>
+    </CanManageProvider>
   )
 }

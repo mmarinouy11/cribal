@@ -6,6 +6,8 @@ import { getPageContext, recordPageAccess } from '@/lib/authz/request-context'
 import { scopedWhere } from '@/lib/authz/guards'
 import { opportunityOwner } from '@/lib/authz/records'
 import { NoAccess } from '@/components/ui/no-access'
+import { CanManageProvider } from '@/components/company/read-only-context'
+import { RecordCompanyBar } from '@/components/company/record-company-bar'
 import { Card, CardBody } from '@/components/ui/card'
 import { CategoryBadge } from '@/components/ui/category-badge'
 import { Badge } from '@/components/ui/badge'
@@ -82,8 +84,9 @@ export default async function OpportunityDetailPage({
 }) {
   const ctx = await getPageContext()
 
-  // Shown only inside its own company: another company of the caller's goes
-  // back to the list (e.g. after switching company); anyone else sees "no access".
+  // Any company the caller can access opens directly (M6: another company becomes
+  // the active one silently); the admin "ver como" view goes back to the list
+  // for another company; anyone else sees "no access".
   const ownerCompanyId = await opportunityOwner(params.id)
   if (!ownerCompanyId) notFound()
   const access = await recordPageAccess(ctx, ownerCompanyId)
@@ -95,6 +98,20 @@ export default async function OpportunityDetailPage({
     where: scopedWhere(scope, { id: params.id }),
   })
   if (!opportunity) notFound()
+
+  // "También en": the same ARCE tender in the caller's other companies.
+  const otherIds = access.accessible.map((c) => c.id).filter((id) => id !== scope.companyId)
+  const siblings = otherIds.length
+    ? await prisma.opportunity.findMany({
+        where: { opportunityId: opportunity.opportunityId, companyId: { in: otherIds } },
+        select: { id: true, companyId: true },
+      })
+    : []
+  const companyName = new Map(access.accessible.map((c) => [c.id, c.name]))
+  const alsoIn = access.accessible
+    .map((c) => siblings.find((s) => s.companyId === c.id))
+    .filter((s) => s !== undefined)
+    .map((s) => ({ id: s.id, companyName: companyName.get(s.companyId) ?? '—' }))
 
   const tabParam = firstValue(searchParams.tab)
   const tab: DetailTab =
@@ -196,347 +213,356 @@ export default async function OpportunityDetailPage({
     opportunity.contactEmail || opportunity.contactPhone || opportunity.contactName || opportunity.pliegoUrl
 
   return (
-    <div className="space-y-6">
-      <Link href="/oportunidades" className="text-sm text-[#0e7490] hover:underline">
-        ← Volver a oportunidades
-      </Link>
+    <CanManageProvider value={access.canManage}>
+      <div className="space-y-6">
+        <Link href="/oportunidades" className="text-sm text-[#0e7490] hover:underline">
+          ← Volver a oportunidades
+        </Link>
 
-      <DetailTabs opportunityId={opportunity.id} active={tab} chatCount={chatMessages.length} />
+        <RecordCompanyBar
+          companyName={access.showCompany && access.company ? access.company.name : null}
+          switchTo={access.switchTo}
+          alsoIn={alsoIn}
+          hrefFor={(id) => `/oportunidades/${id}`}
+        />
 
-      {tab === 'detalle' && (
-        <div className="space-y-6">
-          <OpportunityStepper
-            effectiveStatus={effective}
-            outcome={opportunity.outcome}
-            dismissReason={opportunity.dismissReason}
-          />
-          <OpportunityActions
-            id={opportunity.id}
-            status={opportunity.status}
-            closingHasPassed={closingHasPassed}
-            demotePrimaryCta={demotePrimaryCta}
-          />
+        <DetailTabs opportunityId={opportunity.id} active={tab} chatCount={chatMessages.length} />
 
+        {tab === 'detalle' && (
           <div className="space-y-6">
-            <Card>
-              <CardBody className="space-y-4">
-                {closedBanner && (
-                  <div
-                    className="-m-5 mb-0 flex items-start gap-2 rounded-t-xl border-b border-amber-200 bg-amber-50 px-5 py-3 text-sm text-[#92400e]"
-                    role="status"
-                  >
-                    <i className="ti ti-lock mt-0.5 shrink-0 text-base" aria-hidden />
-                    <span>{closedBanner}</span>
-                  </div>
-                )}
-                <div>
-                  <h1 className="text-xl font-bold text-[#0c1e3c]">
-                    {opportunityObjeto(opportunity, 160)}
-                  </h1>
-                  <p className="mt-1 text-sm text-[#6b7280]">
-                    {opportunitySubtitle(opportunity)}
-                  </p>
-                  {opportunity.closingDate &&
-                    (closingCell.kind === 'future' ? (
-                      <p className={cn('mt-2 text-sm font-medium', CLOSING_TONE_CLASS[closingCell.tone])}>
-                        Cierra: {closingCell.primary} · {closingCell.secondary}
-                      </p>
-                    ) : (
-                      <p className="mt-2 text-sm font-medium text-[#64748b]">
-                        Cerró {formatClosingDateTime(opportunity.closingDate)}
-                      </p>
-                    ))}
-                </div>
+            <OpportunityStepper
+              effectiveStatus={effective}
+              outcome={opportunity.outcome}
+              dismissReason={opportunity.dismissReason}
+            />
+            <OpportunityActions
+              id={opportunity.id}
+              status={opportunity.status}
+              closingHasPassed={closingHasPassed}
+              demotePrimaryCta={demotePrimaryCta}
+            />
 
-                <div className="flex flex-wrap gap-2">
-                  <a
-                    href={opportunity.url}
-                    target="_blank"
-                    rel="noopener noreferrer"
-                    className={buttonClass('primary', 'sm')}
-                  >
-                    Ver en ARCE →
-                  </a>
-                  <EnrichButton opportunityId={opportunity.id} />
-                </div>
-
-                <div className="grid grid-cols-2 gap-4 border-t border-[#e0f2fe] pt-4">
-                  <MetaItem
-                    label="Fecha de publicación"
-                    value={formatWallDate(opportunity.publicationDate)}
-                  />
-                  <MetaItem label="Fuente" value={opportunity.sourceType} />
-                </div>
-
-                <div className="border-t border-[#e0f2fe] pt-4">
-                  {openState === 'adjudicacion' ? (
-                    <Badge className="bg-red-100 text-red-700">
-                      <i className="ti ti-circle-x mr-1" aria-hidden />
-                      Adjudicación/cierre
-                    </Badge>
-                  ) : openState === 'cerrado' ? (
-                    <Badge className="bg-[#f1f5f9] text-[#64748b]">
-                      <i className="ti ti-lock mr-1" aria-hidden />
-                      Llamado cerrado
-                    </Badge>
-                  ) : (
-                    <Badge className="bg-[#d1fae5] text-[#065f46]">
-                      <i className="ti ti-circle-check mr-1" aria-hidden />
-                      Llamado abierto
-                    </Badge>
-                  )}
-                  {/* The stored stage-gate reason is an "open signal" from detection
-                      time: keep it out of the way in a collapsed detail (hidden once
-                      the tender is closed, where it would be stale). */}
-                  {openState !== 'cerrado' && opportunity.stageGateReason && (
-                    <details className="mt-2 text-sm text-[#6b7280]">
-                      <summary className="cursor-pointer text-[#0e7490] hover:underline">
-                        ¿Por qué lo detectamos así?
-                      </summary>
-                      <p className="mt-1">{opportunity.stageGateReason}</p>
-                    </details>
-                  )}
-                </div>
-              </CardBody>
-            </Card>
-
-            {/* Key dates — visual timeline while the opportunity is being worked,
-                compact list otherwise. */}
-            {showTimeline ? (
+            <div className="space-y-6">
               <Card>
-                <CardBody>
-                  <h3 className="mb-4 font-semibold text-[#0c1e3c]">Línea de tiempo</h3>
-                  {opportunity.enrichedAt ? (
-                    <LicitacionTimeline
-                      publicationDate={opportunity.publicationDate}
-                      clarificationsDate={opportunity.clarificationsDate}
-                      prorrogasDate={opportunity.prorrogasDate}
-                      closingDate={opportunity.closingDate}
-                      openingDate={opportunity.openingDate}
-                    />
-                  ) : (
-                    <div className="flex flex-wrap items-center gap-3">
-                      <p className="text-sm text-[#6b7280]">
-                        Datos del llamado no disponibles aún.
-                      </p>
-                      <EnrichButton opportunityId={opportunity.id} />
+                <CardBody className="space-y-4">
+                  {closedBanner && (
+                    <div
+                      className="-m-5 mb-0 flex items-start gap-2 rounded-t-xl border-b border-amber-200 bg-amber-50 px-5 py-3 text-sm text-[#92400e]"
+                      role="status"
+                    >
+                      <i className="ti ti-lock mt-0.5 shrink-0 text-base" aria-hidden />
+                      <span>{closedBanner}</span>
                     </div>
                   )}
+                  <div>
+                    <h1 className="text-xl font-bold text-[#0c1e3c]">
+                      {opportunityObjeto(opportunity, 160)}
+                    </h1>
+                    <p className="mt-1 text-sm text-[#6b7280]">
+                      {opportunitySubtitle(opportunity)}
+                    </p>
+                    {opportunity.closingDate &&
+                      (closingCell.kind === 'future' ? (
+                        <p className={cn('mt-2 text-sm font-medium', CLOSING_TONE_CLASS[closingCell.tone])}>
+                          Cierra: {closingCell.primary} · {closingCell.secondary}
+                        </p>
+                      ) : (
+                        <p className="mt-2 text-sm font-medium text-[#64748b]">
+                          Cerró {formatClosingDateTime(opportunity.closingDate)}
+                        </p>
+                      ))}
+                  </div>
+
+                  <div className="flex flex-wrap gap-2">
+                    <a
+                      href={opportunity.url}
+                      target="_blank"
+                      rel="noopener noreferrer"
+                      className={buttonClass('primary', 'sm')}
+                    >
+                      Ver en ARCE →
+                    </a>
+                    <EnrichButton opportunityId={opportunity.id} />
+                  </div>
+
+                  <div className="grid grid-cols-2 gap-4 border-t border-[#e0f2fe] pt-4">
+                    <MetaItem
+                      label="Fecha de publicación"
+                      value={formatWallDate(opportunity.publicationDate)}
+                    />
+                    <MetaItem label="Fuente" value={opportunity.sourceType} />
+                  </div>
+
+                  <div className="border-t border-[#e0f2fe] pt-4">
+                    {openState === 'adjudicacion' ? (
+                      <Badge className="bg-red-100 text-red-700">
+                        <i className="ti ti-circle-x mr-1" aria-hidden />
+                        Adjudicación/cierre
+                      </Badge>
+                    ) : openState === 'cerrado' ? (
+                      <Badge className="bg-[#f1f5f9] text-[#64748b]">
+                        <i className="ti ti-lock mr-1" aria-hidden />
+                        Llamado cerrado
+                      </Badge>
+                    ) : (
+                      <Badge className="bg-[#d1fae5] text-[#065f46]">
+                        <i className="ti ti-circle-check mr-1" aria-hidden />
+                        Llamado abierto
+                      </Badge>
+                    )}
+                    {/* The stored stage-gate reason is an "open signal" from detection
+                        time: keep it out of the way in a collapsed detail (hidden once
+                        the tender is closed, where it would be stale). */}
+                    {openState !== 'cerrado' && opportunity.stageGateReason && (
+                      <details className="mt-2 text-sm text-[#6b7280]">
+                        <summary className="cursor-pointer text-[#0e7490] hover:underline">
+                          ¿Por qué lo detectamos así?
+                        </summary>
+                        <p className="mt-1">{opportunity.stageGateReason}</p>
+                      </details>
+                    )}
+                  </div>
                 </CardBody>
               </Card>
-            ) : (
-              opportunity.enrichedAt && (
+
+              {/* Key dates — visual timeline while the opportunity is being worked,
+                  compact list otherwise. */}
+              {showTimeline ? (
                 <Card>
                   <CardBody>
-                    <div className="mb-3 flex items-center justify-between">
-                      <h3 className="font-semibold text-[#0c1e3c]">Fechas clave</h3>
-                      {urgency && (
-                        <span
-                          className="inline-flex items-center gap-1.5 rounded-full bg-[#f1f5f9] px-2.5 py-0.5 text-xs font-medium"
-                          style={{ color: URGENCY_META[urgency].color }}
-                        >
-                          <span
-                            className="inline-block h-1.5 w-1.5 rounded-full"
-                            style={{ backgroundColor: URGENCY_META[urgency].color }}
-                            aria-hidden
-                          />
-                          {URGENCY_META[urgency].label}
-                        </span>
-                      )}
-                    </div>
-                    <DateRow
-                      label="Recepción de ofertas"
-                      value={
-                        opportunity.closingDate
-                          ? `${formatClosingDateTime(opportunity.closingDate)}${
-                              receptionDaysSuffix ? ` · ${receptionDaysSuffix}` : ''
-                            }`
-                          : '—'
-                      }
-                    />
-                    <DateRow label="Acto de apertura" value={formatClosingDateTime(opportunity.openingDate)} />
-                    <DateRow label="Prórrogas hasta" value={formatClosingDateTime(opportunity.prorrogasDate)} />
-                    <DateRow
-                      label="Aclaraciones hasta"
-                      value={formatClosingDateTime(opportunity.clarificationsDate)}
-                    />
-                    {opportunity.isElectronic !== null && (
-                      <DateRow
-                        label="Apertura electrónica"
-                        value={opportunity.isElectronic ? 'Sí' : 'No'}
+                    <h3 className="mb-4 font-semibold text-[#0c1e3c]">Línea de tiempo</h3>
+                    {opportunity.enrichedAt ? (
+                      <LicitacionTimeline
+                        publicationDate={opportunity.publicationDate}
+                        clarificationsDate={opportunity.clarificationsDate}
+                        prorrogasDate={opportunity.prorrogasDate}
+                        closingDate={opportunity.closingDate}
+                        openingDate={opportunity.openingDate}
                       />
+                    ) : (
+                      <div className="flex flex-wrap items-center gap-3">
+                        <p className="text-sm text-[#6b7280]">
+                          Datos del llamado no disponibles aún.
+                        </p>
+                        <EnrichButton opportunityId={opportunity.id} />
+                      </div>
                     )}
                   </CardBody>
                 </Card>
-              )
-            )}
+              ) : (
+                opportunity.enrichedAt && (
+                  <Card>
+                    <CardBody>
+                      <div className="mb-3 flex items-center justify-between">
+                        <h3 className="font-semibold text-[#0c1e3c]">Fechas clave</h3>
+                        {urgency && (
+                          <span
+                            className="inline-flex items-center gap-1.5 rounded-full bg-[#f1f5f9] px-2.5 py-0.5 text-xs font-medium"
+                            style={{ color: URGENCY_META[urgency].color }}
+                          >
+                            <span
+                              className="inline-block h-1.5 w-1.5 rounded-full"
+                              style={{ backgroundColor: URGENCY_META[urgency].color }}
+                              aria-hidden
+                            />
+                            {URGENCY_META[urgency].label}
+                          </span>
+                        )}
+                      </div>
+                      <DateRow
+                        label="Recepción de ofertas"
+                        value={
+                          opportunity.closingDate
+                            ? `${formatClosingDateTime(opportunity.closingDate)}${
+                                receptionDaysSuffix ? ` · ${receptionDaysSuffix}` : ''
+                              }`
+                            : '—'
+                        }
+                      />
+                      <DateRow label="Acto de apertura" value={formatClosingDateTime(opportunity.openingDate)} />
+                      <DateRow label="Prórrogas hasta" value={formatClosingDateTime(opportunity.prorrogasDate)} />
+                      <DateRow
+                        label="Aclaraciones hasta"
+                        value={formatClosingDateTime(opportunity.clarificationsDate)}
+                      />
+                      {opportunity.isElectronic !== null && (
+                        <DateRow
+                          label="Apertura electrónica"
+                          value={opportunity.isElectronic ? 'Sí' : 'No'}
+                        />
+                      )}
+                    </CardBody>
+                  </Card>
+                )
+              )}
 
-            {/* Tender items */}
-            {items.length > 0 && (
-              <Card>
-                <div className="border-b border-[#e0f2fe] px-5 py-4">
-                  <h3 className="font-semibold text-[#0c1e3c]">Ítems del llamado ({items.length})</h3>
-                </div>
-                <div className="overflow-x-auto">
-                  <table className="w-full text-sm">
-                    <thead className="bg-[#f0f9ff]">
-                      <tr className="text-left text-xs uppercase text-[#6b7280]">
-                        <th className="px-4 py-2">Ítem #</th>
-                        <th className="px-4 py-2">Nombre</th>
-                        <th className="px-4 py-2">Cód. Artículo</th>
-                        <th className="px-4 py-2">Cantidad</th>
-                      </tr>
-                    </thead>
-                    <tbody className="divide-y divide-[#e0f2fe]">
-                      {items.map((item, i) => (
-                        <tr key={`${item.itemNumber}-${i}`}>
-                          <td className="px-4 py-2 text-[#6b7280]">{item.itemNumber}</td>
-                          <td className="px-4 py-2 text-[#0c1e3c]">{item.name}</td>
-                          <td className="px-4 py-2 text-[#6b7280]">{item.articleCode ?? '—'}</td>
-                          <td className="px-4 py-2 text-[#6b7280]">{formatItemQuantity(item.quantity) ?? '—'}</td>
+              {/* Tender items */}
+              {items.length > 0 && (
+                <Card>
+                  <div className="border-b border-[#e0f2fe] px-5 py-4">
+                    <h3 className="font-semibold text-[#0c1e3c]">Ítems del llamado ({items.length})</h3>
+                  </div>
+                  <div className="overflow-x-auto">
+                    <table className="w-full text-sm">
+                      <thead className="bg-[#f0f9ff]">
+                        <tr className="text-left text-xs uppercase text-[#6b7280]">
+                          <th className="px-4 py-2">Ítem #</th>
+                          <th className="px-4 py-2">Nombre</th>
+                          <th className="px-4 py-2">Cód. Artículo</th>
+                          <th className="px-4 py-2">Cantidad</th>
                         </tr>
-                      ))}
-                    </tbody>
-                  </table>
-                </div>
-              </Card>
-            )}
+                      </thead>
+                      <tbody className="divide-y divide-[#e0f2fe]">
+                        {items.map((item, i) => (
+                          <tr key={`${item.itemNumber}-${i}`}>
+                            <td className="px-4 py-2 text-[#6b7280]">{item.itemNumber}</td>
+                            <td className="px-4 py-2 text-[#0c1e3c]">{item.name}</td>
+                            <td className="px-4 py-2 text-[#6b7280]">{item.articleCode ?? '—'}</td>
+                            <td className="px-4 py-2 text-[#6b7280]">{formatItemQuantity(item.quantity) ?? '—'}</td>
+                          </tr>
+                        ))}
+                      </tbody>
+                    </table>
+                  </div>
+                </Card>
+              )}
 
-            {/* Contact */}
-            {hasContact && (
-              <Card>
-                <CardBody className="space-y-1">
-                  <h3 className="mb-2 font-semibold text-[#0c1e3c]">Contacto</h3>
-                  {opportunity.contactName && (
-                    <DateRow label="Nombre" value={opportunity.contactName} />
-                  )}
-                  {opportunity.contactEmail && (
-                    <DateRow label="Email" value={opportunity.contactEmail} />
-                  )}
-                  {opportunity.contactPhone && (
-                    <DateRow label="Teléfono" value={opportunity.contactPhone} />
-                  )}
-                  {opportunity.pliegoUrl && (
-                    <a
-                      href={opportunity.pliegoUrl}
-                      target="_blank"
-                      rel="noopener noreferrer"
-                      className="mt-2 inline-flex items-center gap-1 text-sm text-[#0e7490] hover:underline"
-                    >
-                      <i className="ti ti-file-text" aria-hidden />
-                      Descargar pliego (PDF)
-                    </a>
-                  )}
-                </CardBody>
-              </Card>
-            )}
-
-            <Card>
-              <CardBody className="space-y-4">
-                <div className="flex items-center justify-between">
-                  <div>
-                    <div className="text-xs font-semibold uppercase tracking-wide text-[#6b7280]">
-                      Puntaje IA
-                    </div>
-                    <div className="mt-1 flex items-baseline gap-2">
-                      <span
-                        className={`rounded-lg px-3 py-1 text-3xl font-bold ${scoreColorClass(opportunity.score)}`}
+              {/* Contact */}
+              {hasContact && (
+                <Card>
+                  <CardBody className="space-y-1">
+                    <h3 className="mb-2 font-semibold text-[#0c1e3c]">Contacto</h3>
+                    {opportunity.contactName && (
+                      <DateRow label="Nombre" value={opportunity.contactName} />
+                    )}
+                    {opportunity.contactEmail && (
+                      <DateRow label="Email" value={opportunity.contactEmail} />
+                    )}
+                    {opportunity.contactPhone && (
+                      <DateRow label="Teléfono" value={opportunity.contactPhone} />
+                    )}
+                    {opportunity.pliegoUrl && (
+                      <a
+                        href={opportunity.pliegoUrl}
+                        target="_blank"
+                        rel="noopener noreferrer"
+                        className="mt-2 inline-flex items-center gap-1 text-sm text-[#0e7490] hover:underline"
                       >
-                        {opportunity.score}
-                      </span>
-                      <span className="text-sm text-[#6b7280]">/ 10</span>
-                    </div>
-                  </div>
-                  <CategoryBadge category={opportunity.category} />
-                </div>
+                        <i className="ti ti-file-text" aria-hidden />
+                        Descargar pliego (PDF)
+                      </a>
+                    )}
+                  </CardBody>
+                </Card>
+              )}
 
-                <div className="h-2 w-full overflow-hidden rounded-full bg-[#e0f2fe]">
-                  <div className="h-full rounded-full bg-[#06b6d4]" style={{ width: scoreWidth }} />
-                </div>
-
-                {opportunity.summary && (
-                  <div>
-                    <div className="text-xs font-semibold uppercase tracking-wide text-[#6b7280]">
-                      Resumen IA
-                    </div>
-                    <p className="mt-1 text-sm text-[#0c1e3c]">{opportunity.summary}</p>
-                  </div>
-                )}
-
-                {opportunity.recommendedPlay && (
-                  <div className="rounded-lg border border-blue-100 bg-blue-50 p-4">
-                    <div className="flex items-center gap-1.5 text-sm font-semibold text-[#0c1e3c]">
-                      <i className="ti ti-bulb" aria-hidden />
-                      Jugada recomendada
-                    </div>
-                    <p className="mt-1 text-sm text-[#0c1e3c]">{opportunity.recommendedPlay}</p>
-                  </div>
-                )}
-              </CardBody>
-            </Card>
-
-            <ConditionsPanel
-              opportunityId={opportunity.id}
-              analysis={parseConditions(opportunity.conditionsAnalysis)}
-            />
-
-            {opportunity.description && (
               <Card>
-                <CardBody>
-                  <details>
-                    <summary className="cursor-pointer text-sm font-semibold text-[#0c1e3c]">
-                      Descripción original
-                    </summary>
-                    <p className="mt-3 whitespace-pre-wrap text-sm text-[#374151]">
-                      {opportunity.description}
-                    </p>
-                  </details>
+                <CardBody className="space-y-4">
+                  <div className="flex items-center justify-between">
+                    <div>
+                      <div className="text-xs font-semibold uppercase tracking-wide text-[#6b7280]">
+                        Puntaje IA
+                      </div>
+                      <div className="mt-1 flex items-baseline gap-2">
+                        <span
+                          className={`rounded-lg px-3 py-1 text-3xl font-bold ${scoreColorClass(opportunity.score)}`}
+                        >
+                          {opportunity.score}
+                        </span>
+                        <span className="text-sm text-[#6b7280]">/ 10</span>
+                      </div>
+                    </div>
+                    <CategoryBadge category={opportunity.category} />
+                  </div>
+
+                  <div className="h-2 w-full overflow-hidden rounded-full bg-[#e0f2fe]">
+                    <div className="h-full rounded-full bg-[#06b6d4]" style={{ width: scoreWidth }} />
+                  </div>
+
+                  {opportunity.summary && (
+                    <div>
+                      <div className="text-xs font-semibold uppercase tracking-wide text-[#6b7280]">
+                        Resumen IA
+                      </div>
+                      <p className="mt-1 text-sm text-[#0c1e3c]">{opportunity.summary}</p>
+                    </div>
+                  )}
+
+                  {opportunity.recommendedPlay && (
+                    <div className="rounded-lg border border-blue-100 bg-blue-50 p-4">
+                      <div className="flex items-center gap-1.5 text-sm font-semibold text-[#0c1e3c]">
+                        <i className="ti ti-bulb" aria-hidden />
+                        Jugada recomendada
+                      </div>
+                      <p className="mt-1 text-sm text-[#0c1e3c]">{opportunity.recommendedPlay}</p>
+                    </div>
+                  )}
                 </CardBody>
               </Card>
-            )}
 
-            <Card>
-              <CardBody className="space-y-2 text-sm text-[#6b7280]">
-                <div>
-                  <span className="font-medium text-[#0c1e3c]">Detectada:</span>{' '}
-                  {formatDateTime(opportunity.detectedAt)}
-                </div>
-                <div className="break-all">
-                  <span className="font-medium text-[#0c1e3c]">Run ID:</span> {opportunity.runId}
-                </div>
-              </CardBody>
-            </Card>
+              <ConditionsPanel
+                opportunityId={opportunity.id}
+                analysis={parseConditions(opportunity.conditionsAnalysis)}
+              />
+
+              {opportunity.description && (
+                <Card>
+                  <CardBody>
+                    <details>
+                      <summary className="cursor-pointer text-sm font-semibold text-[#0c1e3c]">
+                        Descripción original
+                      </summary>
+                      <p className="mt-3 whitespace-pre-wrap text-sm text-[#374151]">
+                        {opportunity.description}
+                      </p>
+                    </details>
+                  </CardBody>
+                </Card>
+              )}
+
+              <Card>
+                <CardBody className="space-y-2 text-sm text-[#6b7280]">
+                  <div>
+                    <span className="font-medium text-[#0c1e3c]">Detectada:</span>{' '}
+                    {formatDateTime(opportunity.detectedAt)}
+                  </div>
+                  <div className="break-all">
+                    <span className="font-medium text-[#0c1e3c]">Run ID:</span> {opportunity.runId}
+                  </div>
+                </CardBody>
+              </Card>
+            </div>
           </div>
-        </div>
-      )}
+        )}
 
-      {tab === 'mercado' && (
-        <MarketPanel
-          opportunityId={opportunity.id}
-          status={opportunity.status}
-          analysis={marketAnalysis}
-        />
-      )}
+        {tab === 'mercado' && (
+          <MarketPanel
+            opportunityId={opportunity.id}
+            status={opportunity.status}
+            analysis={marketAnalysis}
+          />
+        )}
 
-      {tab === 'chat' && (
-        <PliegoChat
-          opportunityId={opportunity.id}
-          initialMessages={chatMessages}
-          hasPliego={Boolean(opportunity.pliegoUrl)}
-          pliegoUrl={opportunity.pliegoUrl}
-          hasArticleCodes={items.some((item) => Boolean(item.articleCode))}
-        />
-      )}
+        {tab === 'chat' && (
+          <PliegoChat
+            opportunityId={opportunity.id}
+            initialMessages={chatMessages}
+            hasPliego={Boolean(opportunity.pliegoUrl)}
+            pliegoUrl={opportunity.pliegoUrl}
+            hasArticleCodes={items.some((item) => Boolean(item.articleCode))}
+          />
+        )}
 
-      {tab === 'propuesta' && (
-        <ProposalGenerator
-          opportunityId={opportunity.id}
-          opportunity={{ title: opportunity.title, organismo: opportunity.organismo ?? '' }}
-          branding={proposalBranding}
-          savedProposal={savedProposal}
-          initialMessages={proposalChatMessages}
-        />
-      )}
-    </div>
+        {tab === 'propuesta' && (
+          <ProposalGenerator
+            opportunityId={opportunity.id}
+            opportunity={{ title: opportunity.title, organismo: opportunity.organismo ?? '' }}
+            branding={proposalBranding}
+            savedProposal={savedProposal}
+            initialMessages={proposalChatMessages}
+          />
+        )}
+      </div>
+    </CanManageProvider>
   )
 }
