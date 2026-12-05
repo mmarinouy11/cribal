@@ -3,7 +3,8 @@ import { Card } from '@/components/ui/card'
 import { Pagination } from '@/components/ui/pagination'
 import { RunPipelineButton } from '@/components/run-pipeline-button'
 import { RunsTable, type RunRowData } from '@/components/runs/runs-table'
-import { getPageContext, tryActiveCompanyScope } from '@/lib/authz/request-context'
+import { getDashboardScope, getPageContext, tryActiveCompanyScope } from '@/lib/authz/request-context'
+import { SingleCompanyPicker } from '@/components/company/single-company-picker'
 import { scopedWhere } from '@/lib/authz/guards'
 import { NoAccess } from '@/components/ui/no-access'
 import { deriveRunType, runFunnelStages, RUN_TYPE_LABEL } from '@/lib/runs/run-display'
@@ -22,6 +23,16 @@ export default async function RunsPage({
   searchParams: SearchParams
 }) {
   const ctx = await getPageContext()
+  // "Todas mis empresas": until the consolidated view exists, pick one company.
+  const dashboard = await getDashboardScope(ctx)
+  if (dashboard?.scope.kind === 'all') {
+    return (
+      <SingleCompanyPicker
+        companies={dashboard.companies.map((c) => ({ id: c.id, name: c.name }))}
+        hint="Elegí la empresa que querés ver."
+      />
+    )
+  }
 
   // Always the verified active company (selector or admin "ver como").
   const scope = await tryActiveCompanyScope(ctx, 'READ')

@@ -7,6 +7,7 @@ import {
   buildRequestContext,
   canManageActive,
   resolveActiveCompany,
+  resolveDashboardScope,
   type CompanyOption,
   type CompanySelection,
   type ContextUserRow,
@@ -88,16 +89,19 @@ test('active company: a valid cookie is honoured', () => {
   assert.equal(canManageActive(active), true)
 })
 
-test('active company: a cookie for a company without access falls back to the first accessible', () => {
-  const ctx = ctxWith(owner, { companyId: 'b1' })
-  const active = resolveActiveCompany(ctx, accessibleCompanies(ctx, [a1, a2, b1]), null)
-  assert.equal(active?.companyId, 'a2')
+test('active company: with 2+ companies, a cookie without access, missing or garbage → "Todas" (no single active)', () => {
+  for (const companyId of ['b1', null, 'garbage', '__all__']) {
+    const ctx = ctxWith(owner, { companyId }, 'a1')
+    const accessible = accessibleCompanies(ctx, [a1, a2, b1])
+    assert.equal(resolveActiveCompany(ctx, accessible, null), null)
+    assert.deepEqual(resolveDashboardScope(ctx, accessible, null), { kind: 'all', companyIds: ['a1', 'a2'] })
+  }
 })
 
-test('active company: missing or garbage cookie falls back deterministically', () => {
-  for (const companyId of [null, 'garbage']) {
-    const ctx = ctxWith(owner, { companyId }, 'a1')
-    assert.equal(resolveActiveCompany(ctx, accessibleCompanies(ctx, [a2, a1]), null)?.companyId, 'a1')
+test('active company: a single accessible company is always the active one', () => {
+  for (const companyId of [null, 'garbage', '__all__']) {
+    const ctx = ctxWith(owner, { companyId })
+    assert.equal(resolveActiveCompany(ctx, accessibleCompanies(ctx, [a1]), null)?.companyId, 'a1')
   }
 })
 
@@ -172,4 +176,59 @@ test('admin view: a deleted or mismatched company row is ignored', () => {
   const ctx = ctxWith(staffOwner, { adminViewCompanyId: 'gone' })
   assert.equal(resolveActiveCompany(ctx, accessibleCompanies(ctx, [a1]), null)?.mode, 'MEMBER')
   assert.equal(resolveActiveCompany(ctx, accessibleCompanies(ctx, [a1]), b1)?.companyId, 'a1')
+})
+
+// ---------------------------------------------------------------------------
+// Dashboard scope (M6): "Todas mis empresas"
+// ---------------------------------------------------------------------------
+
+const c1: CompanyOption = { id: 'c1', name: 'Uno', organizationId: 'orgA' }
+const c2: CompanyOption = { id: 'c2', name: 'Dos', organizationId: 'orgA' }
+const c3: CompanyOption = { id: 'c3', name: 'Tres', organizationId: 'orgA' }
+const other: CompanyOption = { id: 'x1', name: 'Otra', organizationId: 'orgX' }
+const ALL = [c1, c2, c3, other]
+
+function scopeFor(row: ContextUserRow, companyId: string | null, adminViewCompanyId: string | null = null, adminRow: CompanyOption | null = null) {
+  const ctx = ctxWith(row, { companyId, adminViewCompanyId })
+  return resolveDashboardScope(ctx, accessibleCompanies(ctx, ALL), adminRow)
+}
+const m = (role: 'OWNER' | 'ADMIN' | 'MEMBER', scope: 'ALL' | 'ASSIGNED' = 'ALL', assigned: string[] = []) => ({
+  organizationId: 'orgA',
+  role,
+  scope,
+  assignedCompanies: assigned.map((companyId) => ({ companyId })),
+})
+
+test('scope "all": OWNER, ADMIN and MEMBER ALL see every company of their org', () => {
+  for (const role of ['OWNER', 'ADMIN', 'MEMBER'] as const) {
+    const row: ContextUserRow = { id: 'u', role: 'USER', memberships: [m(role)], companyAccesses: [] }
+    assert.deepEqual(scopeFor(row, '__all__'), { kind: 'all', companyIds: ['c2', 'c3', 'c1'] })
+  }
+})
+
+test('scope "all": MEMBER ASSIGNED sees only the assigned companies', () => {
+  const row: ContextUserRow = { id: 'u', role: 'USER', memberships: [m('MEMBER', 'ASSIGNED', ['c1', 'c3'])], companyAccesses: [] }
+  assert.deepEqual(scopeFor(row, null), { kind: 'all', companyIds: ['c3', 'c1'] })
+  // A company outside the assignment can't be selected.
+  assert.deepEqual(scopeFor(row, 'c2'), { kind: 'all', companyIds: ['c3', 'c1'] })
+  assert.deepEqual(scopeFor(row, 'c3'), { kind: 'single', companyId: 'c3' })
+})
+
+test('scope: VIEWER of several companies gets "all" of exactly those; of one, single', () => {
+  const two: ContextUserRow = { id: 'v', role: 'USER', memberships: [], companyAccesses: [{ companyId: 'c1', role: 'VIEWER' }, { companyId: 'x1', role: 'VIEWER' }] }
+  assert.deepEqual(scopeFor(two, null), { kind: 'all', companyIds: ['x1', 'c1'] })
+  const one: ContextUserRow = { id: 'v', role: 'USER', memberships: [], companyAccesses: [{ companyId: 'c1', role: 'VIEWER' }] }
+  assert.deepEqual(scopeFor(one, '__all__'), { kind: 'single', companyId: 'c1' })
+})
+
+test('scope: platform admin "ver como" is always a single company', () => {
+  const staff: ContextUserRow = { id: 's', role: 'ADMIN', memberships: [m('OWNER')], companyAccesses: [] }
+  assert.deepEqual(scopeFor(staff, '__all__', 'x1', other), { kind: 'single', companyId: 'x1' })
+  // Without the admin view, the staff member's own org behaves like any owner.
+  assert.deepEqual(scopeFor(staff, '__all__'), { kind: 'all', companyIds: ['c2', 'c3', 'c1'] })
+})
+
+test('scope: nobody → null', () => {
+  const none: ContextUserRow = { id: 'n', role: 'USER', memberships: [], companyAccesses: [] }
+  assert.equal(scopeFor(none, '__all__'), null)
 })

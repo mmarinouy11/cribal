@@ -8,6 +8,7 @@ import {
   type MembershipFact,
 } from './decide-access'
 import { UnauthorizedError } from './errors'
+import { ALL_COMPANIES_ID } from '../company/all-companies'
 
 // Pure core of the request context: no Prisma client, no session, no React. The
 // server shell (request-context.ts) loads the inputs; tests call this directly.
@@ -129,21 +130,61 @@ export function accessibleCompanies(ctx: RequestContext, candidates: readonly Co
   })
 }
 
+/** Selection cookie value for "Todas mis empresas" (2+ accessible companies). */
+export const ALL_COMPANIES = ALL_COMPANIES_ID
+
 /**
- * Resolve the active company from the (untrusted) selection cookies:
- *  1. Admin view: only for platform ADMIN (role from the DB) and only when
- *     `adminViewCompany` — loaded by id from the DB — matches the cookie. Read-only.
- *  2. The selected company, only if it is in `accessible` (already verified).
- *  3. Otherwise the first accessible company (deterministic order).
- * Returns null when the caller can access no company at all.
+ * What the dashboard shows: one company, or every company the caller can READ
+ * ("Todas mis empresas"). The company list always comes from `accessible`
+ * (verified against the DB on every request), never from the client.
+ */
+export type DashboardScope =
+  | { kind: 'single'; companyId: string }
+  | { kind: 'all'; companyIds: string[] }
+
+/**
+ * Resolve the dashboard scope from the (untrusted) selection cookies:
+ *  1. Admin view ("ver como"): always that single company (platform ADMIN only,
+ *     company re-loaded from the DB).
+ *  2. With 2+ accessible companies: the selected one if it is accessible,
+ *     otherwise ("Todas", missing or invalid cookie) all of them.
+ *  3. With exactly one: that one. With none: null.
+ */
+export function resolveDashboardScope(
+  ctx: RequestContext,
+  accessible: readonly CompanyOption[],
+  adminViewCompany: CompanyOption | null
+): DashboardScope | null {
+  const wanted = ctx.selection.adminViewCompanyId
+  if (wanted && ctx.platformRole === 'ADMIN' && adminViewCompany && adminViewCompany.id === wanted) {
+    return { kind: 'single', companyId: adminViewCompany.id }
+  }
+  // Defence in depth: `accessible` is supposed to be verified already.
+  const readable = accessible.filter((c) => companyCapabilities(ctx, c).has('READ'))
+  if (readable.length === 0) return null
+  if (readable.length === 1) return { kind: 'single', companyId: readable[0].id }
+  const picked = readable.find((c) => c.id === ctx.selection.companyId)
+  return picked ? { kind: 'single', companyId: picked.id } : { kind: 'all', companyIds: readable.map((c) => c.id) }
+}
+
+/**
+ * The single active company (see resolveDashboardScope): the admin-view company
+ * (read-only), or the selected accessible company. Null when the caller can
+ * access no company, or when "Todas mis empresas" is the scope.
  */
 export function resolveActiveCompany(
   ctx: RequestContext,
   accessible: readonly CompanyOption[],
   adminViewCompany: CompanyOption | null
 ): ActiveCompany | null {
-  const wanted = ctx.selection.adminViewCompanyId
-  if (wanted && ctx.platformRole === 'ADMIN' && adminViewCompany && adminViewCompany.id === wanted) {
+  const scope = resolveDashboardScope(ctx, accessible, adminViewCompany)
+  if (!scope || scope.kind === 'all') return null
+  const adminView =
+    ctx.platformRole === 'ADMIN' &&
+    adminViewCompany !== null &&
+    ctx.selection.adminViewCompanyId === adminViewCompany.id &&
+    scope.companyId === adminViewCompany.id
+  if (adminView) {
     return {
       companyId: adminViewCompany.id,
       companyName: adminViewCompany.name,
@@ -151,13 +192,9 @@ export function resolveActiveCompany(
       capabilities: new Set<Capability>(['READ']),
     }
   }
-
-  const picked =
-    accessible.find((c) => c.id === ctx.selection.companyId) ?? accessible[0] ?? null
+  const picked = accessible.find((c) => c.id === scope.companyId)
   if (!picked) return null
-  // Defence in depth: `accessible` is supposed to be verified already.
   const capabilities = companyCapabilities(ctx, picked)
-  if (!capabilities.has('READ')) return null
   return { companyId: picked.id, companyName: picked.name, mode: 'MEMBER', capabilities }
 }
 

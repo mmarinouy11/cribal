@@ -7,7 +7,8 @@ import {
   type FailedTender,
 } from '@prisma/client'
 import { prisma } from '@/lib/db/prisma'
-import { getPageContext, tryActiveCompanyScope } from '@/lib/authz/request-context'
+import { getDashboardScope, getPageContext, tryActiveCompanyScope } from '@/lib/authz/request-context'
+import { SingleCompanyPicker } from '@/components/company/single-company-picker'
 import { scopedWhere } from '@/lib/authz/guards'
 import { NoAccess } from '@/components/ui/no-access'
 import { Card } from '@/components/ui/card'
@@ -39,6 +40,16 @@ export default async function NichesPage({
   searchParams: SearchParams
 }) {
   const ctx = await getPageContext()
+  // "Todas mis empresas": until the consolidated view exists, pick one company.
+  const dashboard = await getDashboardScope(ctx)
+  if (dashboard?.scope.kind === 'all') {
+    return (
+      <SingleCompanyPicker
+        companies={dashboard.companies.map((c) => ({ id: c.id, name: c.name }))}
+        hint="Elegí la empresa que querés ver."
+      />
+    )
+  }
   const scope = await tryActiveCompanyScope(ctx, 'READ')
   if (!scope) return <NoAccess />
 

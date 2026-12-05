@@ -3,6 +3,7 @@
 import { cookies } from 'next/headers'
 import { getRequestContext, listAccessibleCompanies } from '@/lib/authz/request-context'
 import { ForbiddenError } from '@/lib/authz/errors'
+import { ALL_COMPANIES } from '@/lib/authz/context-core'
 import { runAction, type ActionResult } from '@/lib/authz/action-result'
 import { requirePlatformAdmin } from '@/lib/authz/guards'
 import { prisma } from '@/lib/db/prisma'
@@ -22,7 +23,10 @@ export async function selectCompany(companyId: string): Promise<ActionResult> {
   return runAction(async () => {
     const ctx = await getRequestContext()
     const accessible = await listAccessibleCompanies(ctx)
-    if (!accessible.some((c) => c.id === companyId)) throw new ForbiddenError()
+    // "Todas mis empresas" only makes sense (and is only accepted) with 2+ companies.
+    const valid =
+      companyId === ALL_COMPANIES ? accessible.length >= 2 : accessible.some((c) => c.id === companyId)
+    if (!valid) throw new ForbiddenError()
 
     const jar = cookies()
     jar.set(ACTIVE_COMPANY_COOKIE, companyId, ACTIVE_COMPANY_COOKIE_OPTIONS)

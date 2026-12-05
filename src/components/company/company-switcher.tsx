@@ -7,6 +7,7 @@ import { enterAdminView, selectCompany } from '@/lib/actions/company-selection'
 import { cn } from '@/lib/cn'
 import type { ActionResult } from '@/lib/authz/action-result'
 import { pathAfterAdminView, pathAfterSwitch } from '@/lib/company/switch-path'
+import { ALL_COMPANIES_ID, ALL_COMPANIES_LABEL } from '@/lib/company/all-companies'
 
 export interface CompanyChoice {
   id: string
@@ -164,7 +165,7 @@ export function CompanySwitcher({
                 Tus empresas
               </div>
               <ul role="listbox" aria-label="Tus empresas" className="max-h-48 overflow-y-auto">
-                {companies.map((c) => {
+                {(companies.length >= 2 ? [{ id: ALL_COMPANIES_ID, name: ALL_COMPANIES_LABEL }, ...companies] : companies).map((c) => {
                   const selected = c.id === activeId && !adminView
                   return (
                     <li key={c.id} role="option" aria-selected={selected}>

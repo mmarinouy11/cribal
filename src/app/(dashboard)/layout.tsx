@@ -4,6 +4,7 @@ import { prisma } from '@/lib/db/prisma'
 import {
   getActiveCompany,
   getActiveOrganization,
+  getDashboardScope,
   getPageContext,
   listAccessibleCompanies,
 } from '@/lib/authz/request-context'
@@ -14,6 +15,7 @@ import { PageContainer } from '@/components/ui/page-container'
 import { CanManageProvider } from '@/components/company/read-only-context'
 import { AdminViewBanner } from '@/components/company/admin-view-banner'
 import type { CompanyChoice } from '@/components/company/company-switcher'
+import { ALL_COMPANIES_ID, ALL_COMPANIES_LABEL } from '@/lib/company/all-companies'
 import { cn } from '@/lib/cn'
 import { subscriptionBanner } from '@/lib/subscriptions/display'
 import { SubscriptionBanner } from '@/components/subscription/subscription-banner'
@@ -44,6 +46,7 @@ export default async function DashboardLayout({
     admin ? allCompaniesForAdmin() : Promise.resolve([]),
     getActiveOrganization(ctx),
   ])
+  const dashboard = await getDashboardScope(ctx)
   const adminView = active?.mode === 'ADMIN_VIEW'
   // Trial / plan banner for members of the active company's organization.
   const banner = organization ? subscriptionBanner(organization.subscription, new Date()) : null
@@ -51,7 +54,13 @@ export default async function DashboardLayout({
   return (
     <div className="min-h-screen bg-[#f0f9ff]">
       <Sidebar
-        activeCompany={active ? { id: active.companyId, name: active.companyName } : null}
+        activeCompany={
+          active
+            ? { id: active.companyId, name: active.companyName }
+            : dashboard?.scope.kind === 'all'
+              ? { id: ALL_COMPANIES_ID, name: ALL_COMPANIES_LABEL }
+              : null
+        }
         companies={accessible.map((c) => ({ id: c.id, name: c.name }))}
         allCompanies={allCompanies}
         adminView={adminView}

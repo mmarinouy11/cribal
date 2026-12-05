@@ -11,7 +11,8 @@ import { Pagination } from '@/components/ui/pagination'
 import { OpportunitiesFilters } from '@/components/opportunities-filters'
 import { OpportunityTabs, type OpportunityTab } from '@/components/opportunity/opportunity-tabs'
 import { OpportunityRowActions } from '@/components/opportunity/opportunity-row-actions'
-import { getPageContext, tryActiveCompanyScope } from '@/lib/authz/request-context'
+import { getDashboardScope, getPageContext, tryActiveCompanyScope } from '@/lib/authz/request-context'
+import { SingleCompanyPicker } from '@/components/company/single-company-picker'
 import { scopedWhere } from '@/lib/authz/guards'
 import { NoAccess } from '@/components/ui/no-access'
 import { truncate } from '@/lib/format'
@@ -65,6 +66,16 @@ export default async function OpportunitiesPage({
   searchParams: SearchParams
 }) {
   const ctx = await getPageContext()
+  // "Todas mis empresas": until the consolidated view exists, pick one company.
+  const dashboard = await getDashboardScope(ctx)
+  if (dashboard?.scope.kind === 'all') {
+    return (
+      <SingleCompanyPicker
+        companies={dashboard.companies.map((c) => ({ id: c.id, name: c.name }))}
+        hint="Elegí la empresa que querés ver."
+      />
+    )
+  }
 
   // Always the verified active company (selector or admin "ver como").
   const scope = await tryActiveCompanyScope(ctx, 'READ')
