@@ -7,6 +7,8 @@ export interface OnboardingMatch {
   tender: NormalizedTender
   opportunityDbId: string
   status: OpportunityStatus
+  /** The closing date stored on the onboarding row, if any. */
+  closingDate: Date | null
   // Whether the onboarding mark was an explicit user override (vs the AI's).
   userMarked: boolean
 }
@@ -44,7 +46,7 @@ export async function filterDuplicates(
 
   const existing = await prisma.opportunity.findMany({
     where: { companyId, opportunityId: { in: opportunityIds } },
-    select: { id: true, opportunityId: true, source: true, status: true, aiRawOutput: true },
+    select: { id: true, opportunityId: true, source: true, status: true, aiRawOutput: true, closingDate: true },
   })
   const existingByOppId = new Map(existing.map((o) => [o.opportunityId, o]))
 
@@ -61,6 +63,7 @@ export async function filterDuplicates(
         tender,
         opportunityDbId: match.id,
         status: match.status,
+        closingDate: match.closingDate,
         userMarked: readUserMarked(match.aiRawOutput),
       })
     } else {

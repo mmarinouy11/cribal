@@ -5,6 +5,7 @@ import { getBusinessDaysUntilClosing } from '@/lib/pipeline/urgency'
 import { sendUrgencyAlert } from '@/lib/email/urgency-alert'
 import { isClosingInPast } from '@/lib/dates'
 import { parseClosingFromText } from '@/lib/pipeline/generic-text'
+import { arceTenderId } from '@/lib/opportunities/closing-evidence'
 import { delay } from './fetch-arce'
 import { getOrFetchDetailHtml } from '@/lib/pipeline/global-ingestion'
 import {
@@ -116,6 +117,7 @@ export async function enrichOpportunity(
     select: {
       id: true,
       externalId: true,
+      opportunityId: true,
       url: true,
       title: true,
       tenderType: true,
@@ -172,9 +174,20 @@ export async function enrichOpportunity(
       // already-closed tender would be saved with no closing date and treated as
       // open. For an already-closed tender this keeps the past closing date, so it
       // becomes expired/DESCARTADA through the existing path.
+      //
+      // The RSS text is the opportunity's own (title + description) plus the
+      // full shared copy in global_tenders. That table is keyed by the BARE ARCE
+      // id ("1372026"), never by opportunityId ("arce|1372026"). Onboarding rows
+      // store the search page's buy object as description (no "Recepción de
+      // ofertas hasta"), and pipeline rows cut the RSS text to 800 chars, so the
+      // shared copy is often the only place the date survives.
+      const globalRss = await prisma.globalTender.findUnique({
+        where: { tenderId: arceTenderId(opportunity) },
+        select: { title: true, rssContent: true },
+      })
       const resolvedClosing = resolveClosingDate(
         detail.closingDate,
-        `${opportunity.title} ${opportunity.description ?? ''}`,
+        [opportunity.title, opportunity.description ?? '', globalRss?.title ?? '', globalRss?.rssContent ?? ''].join(' '),
         opportunity.closingDate
       )
       if (resolvedClosing) data.closingDate = resolvedClosing

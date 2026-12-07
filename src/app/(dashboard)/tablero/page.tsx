@@ -1,4 +1,5 @@
 import Link from 'next/link'
+import { UnknownClosing } from '@/components/opportunity/unknown-closing'
 import type { ReactNode } from 'react'
 import { OpportunityStatus, RunStatus, NicheStatus, type Prisma } from '@prisma/client'
 import { prisma } from '@/lib/db/prisma'
@@ -548,7 +549,7 @@ export default async function DashboardPage({ searchParams = {} }: { searchParam
                       }`}
                     >
                       {cierra.kind === 'none' ? (
-                        <span className="text-xs text-[#94a3b8]">Sin fecha</span>
+                        <UnknownClosing />
                       ) : cierra.kind === 'closed' ? (
                         <span className="text-xs text-[#64748b]">{cierra.label}</span>
                       ) : (

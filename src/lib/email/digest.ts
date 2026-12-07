@@ -1,4 +1,5 @@
 import { Resend } from 'resend'
+import { UNKNOWN_CLOSING_LABEL } from '@/lib/opportunities/closing-evidence'
 import { OpportunityStatus, type CompanyConfig, type NicheCategory, type Opportunity } from '@prisma/client'
 import type { NormalizedTender } from '../pipeline/normalizer'
 import { prisma } from '../db/prisma'
@@ -307,7 +308,7 @@ function renderRelevantCard(opp: Opportunity, itemNames: Map<string, string[]>, 
             ${
               countdown
                 ? `<div style="font-size:13px;font-weight:600;color:#dc2626;margin-top:4px;">${countdown}</div>`
-                : ''
+                : `<div style="font-size:13px;font-weight:600;color:#b45309;margin-top:4px;">${escapeHtml(UNKNOWN_CLOSING_LABEL)}</div>`
             }
             ${summary ? `<div style="font-size:14px;color:#0c1e3c;margin-top:8px;">${summary}</div>` : ''}
             ${
@@ -548,8 +549,8 @@ function relevantTextLines(relevant: Opportunity[], itemNames: Map<string, strin
   }
   const lines = [`RELEVANTES PARA POSTULAR (${relevant.length})`]
   for (const opp of [...relevant].sort(byClosingThenScore)) {
-    const countdown = opp.closingDate ? closingCountdownLabel(opp.closingDate, now) : ''
-    lines.push(`- ${opportunityPedido(opp, itemNames.get(opp.id)).text} — Puntaje ${opp.score}${countdown ? ` — ${countdown}` : ''}`)
+    const countdown = opp.closingDate ? closingCountdownLabel(opp.closingDate, now) : UNKNOWN_CLOSING_LABEL
+    lines.push(`- ${opportunityPedido(opp, itemNames.get(opp.id)).text} — Puntaje ${opp.score} — ${countdown}`)
     if (opp.organismo) lines.push(`  ${opp.organismo}`)
     lines.push(`  Ver en Cribal: ${fichaHref(opp.id)}`)
     lines.push(`  Ver en ARCE: ${opp.url}`)
