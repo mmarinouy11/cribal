@@ -1,4 +1,4 @@
-import type { Prisma } from '@prisma/client'
+import type { OpportunityStatus, Prisma } from '@prisma/client'
 import { prisma } from '@/lib/db/prisma'
 import { scopedWhere, type CompanyScope } from '@/lib/authz/guards'
 import { getBusinessDaysUntilClosing } from '@/lib/pipeline/urgency'
@@ -8,7 +8,7 @@ import { parseClosingFromText } from '@/lib/pipeline/generic-text'
 import { delay } from './fetch-arce'
 import { getOrFetchDetailHtml } from '@/lib/pipeline/global-ingestion'
 import {
-  isAdjudication,
+  adjudicationState,
   parseTenderDetail,
   parseAdjudicationDetail,
   extractBuyObject,
@@ -69,6 +69,15 @@ export function resolveClosingDate(
   return detailClosing ?? parseClosingFromText(rssText) ?? storedClosing
 }
 
+/**
+ * The status an enriched opportunity moves to when its detail page shows a
+ * resolution state (any procedure type): CERRADA, only while still untriaged
+ * (NUEVA) — a user's decision is never overwritten. Null = leave it as is.
+ */
+export function statusForResolution(state: string | null, status: OpportunityStatus): 'CERRADA' | null {
+  return state !== null && status === 'NUEVA' ? 'CERRADA' : null
+}
+
 export interface TenderClosingInfo {
   closingDate: Date | null
   isClosed: boolean // adjudicated, or the closing date is already in the past
@@ -85,7 +94,7 @@ export interface TenderClosingInfo {
 export async function fetchTenderClosing(tenderId: string): Promise<TenderClosingInfo> {
   const html = await getOrFetchDetailHtml(tenderId, detailUrl(tenderId))
   if (!html) return { closingDate: null, isClosed: false, isAdjudicated: false }
-  if (isAdjudication(html)) return { closingDate: null, isClosed: true, isAdjudicated: true }
+  if (adjudicationState(html)) return { closingDate: null, isClosed: true, isAdjudicated: true }
   const { closingDate } = parseTenderDetail(html)
   const isClosed = closingDate !== null && isClosingInPast(closingDate)
   return { closingDate, isClosed, isAdjudicated: false }
@@ -139,23 +148,21 @@ export async function enrichOpportunity(
   if (buyObject) data.objectDescription = buyObject
 
   try {
-    if (isAdjudication(html)) {
-      // The publication is already an adjudication — store its resolution data.
+    const state = adjudicationState(html)
+    if (state) {
+      // The publication is already resolved (adjudicada, adjudicada
+      // parcialmente, desierta, sin efecto, rechazada…) — store its resolution
+      // data. Any resolution closes the call for EVERY procedure type: it is
+      // market information, not a user decision, so mark it CERRADA (only when
+      // still untriaged: NUEVA). CERRADA is not active, so it never reaches any
+      // digest section.
       const adj = parseAdjudicationDetail(html)
-      data.similarAdjudications = adj as unknown as Prisma.InputJsonValue
-
-      // An adjudicated Compra Directa is closed — this is market information, not a
-      // user decision, so mark it CERRADA (only when still untriaged: NUEVA).
-      if (opportunity.tenderType === 'Compra Directa' && opportunity.status === 'NUEVA') {
-        data.status = 'CERRADA'
-        console.log(
-          `[CRIBAL][ENRICH] Compra Directa adjudicada detectada en enriquecimiento: ${opportunity.title} — marcada como cerrada`
-        )
-      } else {
-        console.log(
-          `[CRIBAL][ENRICH] Oportunidad enriquecida (adjudicación): ${opportunity.title} — ${adj.resolution ?? 'sin resolución'}`
-        )
-      }
+      data.similarAdjudications = { ...adj, resolution: adj.resolution ?? state } as unknown as Prisma.InputJsonValue
+      const closes = statusForResolution(state, opportunity.status) !== null
+      if (closes) data.status = 'CERRADA'
+      console.log(
+        `[CRIBAL][ENRICH] Oportunidad enriquecida (adjudicación): ${opportunity.title} — ${adj.resolution ?? state}${closes ? ' — marcada como cerrada' : ''}`
+      )
     } else {
       const detail = parseTenderDetail(html)
       // After a tender closes, ARCE's detail page drops the dates, so the detail
