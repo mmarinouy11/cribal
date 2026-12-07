@@ -19,6 +19,7 @@
     "recompute:niches": "ts-node src/lib/scripts/recompute-niches.ts",
     "delete:company": "ts-node src/lib/scripts/delete-company.ts",
     "audit:orphans": "ts-node src/lib/scripts/audit-orphans.ts",
+    "fix:stale-open": "ts-node src/lib/scripts/fix-stale-open.ts",
     "audit:tenant-fks": "ts-node src/lib/scripts/audit-tenant-fks.ts",
     "subs:run": "ts-node src/lib/scripts/run-subscriptions.ts",
     "fix:feeds": "ts-node src/lib/scripts/fix-feeds.ts",

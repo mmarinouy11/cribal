@@ -1,4 +1,5 @@
 import Link from 'next/link'
+import { UnknownClosing } from '@/components/opportunity/unknown-closing'
 import { OpportunityStatus, Prisma } from '@prisma/client'
 import { prisma } from '@/lib/db/prisma'
 import { Card } from '@/components/ui/card'
@@ -269,7 +270,7 @@ export default async function OpportunitiesPage({
                       }
                     >
                       {cierra.kind === 'none' ? (
-                        <span className="text-xs text-[#94a3b8]">Sin fecha</span>
+                        <UnknownClosing />
                       ) : cierra.kind === 'closed' ? (
                         <span className="text-xs text-[#64748b]">{cierra.label}</span>
                       ) : (

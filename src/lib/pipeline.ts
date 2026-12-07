@@ -13,6 +13,7 @@ import { filterByKeywords } from './pipeline/keywordFilter'
 import { filterExclusions } from './pipeline/exclusionFilter'
 import { applyStageGate, type StageGateResult } from './pipeline/stageGate'
 import { parseClosingFromText } from './pipeline/generic-text'
+import { promotionDecision, unknownClosingDecision } from './opportunities/closing-evidence'
 import { filterDuplicates } from './pipeline/deduplicator'
 import { classifyTenders, type ClassificationOutcome } from './pipeline/classifier'
 import { getOnboardingExamples } from './actions/onboarding-opportunities'
@@ -24,7 +25,7 @@ import { enrichOpportunity, fetchTenderClosing } from './scraper/enricher'
 import { delay } from './scraper/fetch-arce'
 import { isDueToRun, daysUntilNextRun, effectiveLookbackDays } from './cadence'
 import { hasAccessHolders } from './pipeline/access-holders'
-import { systemCompanyScope } from './authz/guards'
+import { scopedWhere, systemCompanyScope } from './authz/guards'
 import { runUnscoped } from './db/unscoped'
 import { isClosingInPast } from './dates'
 import { AiServiceError, aiErrorReason } from './ai/errors'
@@ -428,6 +429,7 @@ async function runPipelineForCompany(
     const noPromo = {
       vencida: 0,
       adjudicada: 0,
+      sin_fecha: 0,
       no_relevante_usuario: 0,
       no_relevante_ia: 0,
       otra: [] as string[],
@@ -437,6 +439,19 @@ async function runPipelineForCompany(
     // Stored whole: the UI truncates at a word boundary (CategoryBadge). It used
     // to be cut to 40 chars here, mid-word ("… distribución de elect").
     const companyRubro = company.capabilities.find((c) => c.trim())?.trim() ?? null
+    // Full RSS text of the candidates from the shared store (one query): the
+    // per-company copy is cut to 800 chars, which can drop "Recepción de
+    // ofertas hasta" at the end of a long description.
+    const onboardingRss = new Map(
+      onboardingMatches.length > 0
+        ? (
+            await prisma.globalTender.findMany({
+              where: { tenderId: { in: onboardingMatches.map((m) => m.tender.tenderId) } },
+              select: { tenderId: true, title: true, rssContent: true },
+            })
+          ).map((g) => [g.tenderId, g])
+        : []
+    )
     for (const match of onboardingMatches) {
       // The stored status encodes the final mark (the user's wins over the AI):
       // NUEVA = relevant; otherwise not relevant → keep as calibration, and
@@ -446,22 +461,34 @@ async function runPipelineForCompany(
         else noPromo.no_relevante_ia++
         continue
       }
-      const { closingDate, isClosed, isAdjudicated } = await fetchTenderClosing(match.tender.tenderId)
-      if (isAdjudicated) {
-        noPromo.adjudicada++
+      // Promote only a call confirmed open: closing date known and in the
+      // future. Onboarding samples are old tenders whose detail page often no
+      // longer shows dates, so "no date" is not "open" (it was promoted and
+      // emailed as relevant with "sin fecha"). The RSS text of this candidate
+      // and the full shared RSS copy (global_tenders, keyed by the bare ARCE id)
+      // are the fallbacks.
+      const { closingDate: detailClosing, isAdjudicated } = await fetchTenderClosing(match.tender.tenderId)
+      const globalRss = onboardingRss.get(match.tender.tenderId)
+      const rssClosing =
+        parseClosingFromText(`${match.tender.title} ${match.tender.description}`) ??
+        (globalRss ? parseClosingFromText(`${globalRss.title ?? ''} ${globalRss.rssContent ?? ''}`) : null)
+      const decision = promotionDecision(
+        { adjudicated: isAdjudicated, detailClosing, rssClosing, storedClosing: match.closingDate },
+        new Date()
+      )
+      if (!decision.promote) {
+        noPromo[decision.reason]++
         continue
       }
-      if (isClosed) {
-        noPromo.vencida++
-        continue
-      }
+      const closingDate = decision.closingDate
       try {
         const promoted = await prisma.opportunity.update({
           where: { id: match.opportunityDbId },
           data: {
             source: 'pipeline',
             runId: run.id,
-            ...(closingDate ? { closingDate } : {}),
+            closingDate,
+            ...(match.tender.publicationDate ? { publicationDate: match.tender.publicationDate } : {}),
             ...(companyRubro ? { category: companyRubro } : {}),
           },
         })
@@ -484,7 +511,7 @@ async function runPipelineForCompany(
     if (onboardingMatches.length - itemsPromoted > 0) {
       const ids = noPromo.otra.length > 0 ? ` ids_otra=[${noPromo.otra.join(', ')}]` : ''
       console.log(
-        `[CRIBAL][PROMO] empresa=${company.companyName} no_promovidas: vencida=${noPromo.vencida} adjudicada=${noPromo.adjudicada} no_relevante_usuario=${noPromo.no_relevante_usuario} no_relevante_ia=${noPromo.no_relevante_ia} otra=${noPromo.otra.length}${ids}`
+        `[CRIBAL][PROMO] empresa=${company.companyName} no_promovidas: vencida=${noPromo.vencida} adjudicada=${noPromo.adjudicada} sin_fecha=${noPromo.sin_fecha} no_relevante_usuario=${noPromo.no_relevante_usuario} no_relevante_ia=${noPromo.no_relevante_ia} otra=${noPromo.otra.length}${ids}`
       )
     }
 
@@ -780,6 +807,26 @@ async function runPipelineForCompany(
         ? await prisma.opportunity.findMany({ where: { id: { in: relevantIds } } })
         : []
     const digestNow = new Date()
+    // 11e. Still no closing date after enrichment and the RSS fallback, and no
+    // open signal: an old publication (> 21 days) is almost certainly closed
+    // (ARCE drops the dates once a call closes) → CERRADA, out of the email. A
+    // recent one is kept and shown as "Sin fecha de cierre informada".
+    for (const opp of freshRelevant) {
+      if (unknownClosingDecision(opp, digestNow) !== 'close') continue
+      try {
+        await prisma.opportunity.update({
+          where: scopedWhere(companyScope, { id: opp.id }),
+          data: { status: OpportunityStatus.CERRADA },
+        })
+        opp.status = OpportunityStatus.CERRADA
+        console.log(
+          `[CRIBAL][PIPELINE] ${opp.title} — sin fecha y antigua (publicada ${opp.publicationDate?.toISOString().slice(0, 10)}) — marcada como cerrada`
+        )
+      } catch (error) {
+        const message = error instanceof Error ? error.message : String(error)
+        console.error(`[CRIBAL][PIPELINE] Error cerrando ${opp.id} (sin fecha y antigua): ${message}`)
+      }
+    }
     const relevantForEmail = freshRelevant.filter((o) => isOpportunityStillOpen(o, digestNow))
     console.log(
       `[CRIBAL][PIPELINE] empresa=${company.companyName} relevantes=${relevantForEmail.length} (de ${relevantOpportunities.length} guardadas/promovidas, tras enriquecimiento)`

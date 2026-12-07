@@ -366,8 +366,47 @@ export function parseTenderDetail(html: string): TenderDetail {
 // ---------------------------------------------------------------------------
 
 export function isAdjudication(html: string): boolean {
+  return adjudicationState(html) !== null
+}
+
+// Resolution states ARCE shows once a call is resolved, for ANY procedure type
+// (Licitación, Concurso de Precios, Compra Directa…). Ordered from the most to
+// the least specific; the first match names the state. Phrase/label forms only
+// ("declarada desierta", "Resolución: Sin efecto"…) so an open call whose text
+// merely mentions the words is not caught.
+const LABEL = String.raw`(?:resoluci[oó]n|estado(?:\s+de\s+la\s+compra)?)\s*:?\s*`
+const ADJUDICATION_STATES: { label: string | ((m: RegExpMatchArray) => string); pattern: RegExp }[] = [
+  {
+    label: (m) => `Adjudicada ${m[1].toLowerCase()}`,
+    pattern: /adjudicad[oa]\s+(totalmente|parcialmente)/i,
+  },
+  { label: 'Desierta', pattern: new RegExp(String.raw`(?:declarad[oa]|result[oó]|qued[oó])\s+desiert[oa]|${LABEL}desiert[oa]`, 'i') },
+  { label: 'Sin efecto', pattern: new RegExp(String.raw`(?:dejad[oa]|declarad[oa]|qued[oó])\s+sin\s+efecto|${LABEL}sin\s+efecto`, 'i') },
+  { label: 'Ofertas rechazadas', pattern: /(?:todas\s+las\s+)?ofertas\s+(?:fueron\s+)?rechazadas/i },
+  { label: 'Rechazada', pattern: new RegExp(String.raw`${LABEL}rechazad[oa]`, 'i') },
+  {
+    label: (m) => `${m[1][0].toUpperCase()}${m[1].slice(1).toLowerCase().replace(/o$/, 'a')}`,
+    pattern: new RegExp(
+      String.raw`(?:${LABEL}|(?:llamado|compra|licitaci[oó]n|procedimiento|concurso)\s+)(anulad[oa]|revocad[oa]|cancelad[oa])`,
+      'i'
+    ),
+  },
+  { label: 'Adjudicada', pattern: /adjudicad[oa]|[íi]tems?\s+adjudicados/i },
+]
+
+/**
+ * The resolution state shown on an ARCE detail page — "Adjudicada parcialmente",
+ * "Desierta", "Sin efecto", "Ofertas rechazadas", "Anulada"… — or null when the
+ * page shows none (the call is not resolved). Any state means the call no
+ * longer accepts offers.
+ */
+export function adjudicationState(html: string): string | null {
   const text = stripTags(html)
-  return /adjudicad[oa]/i.test(text) || /[íi]tems?\s+adjudicados/i.test(text)
+  for (const state of ADJUDICATION_STATES) {
+    const m = text.match(state.pattern)
+    if (m) return typeof state.label === 'string' ? state.label : state.label(m)
+  }
+  return null
 }
 
 /**

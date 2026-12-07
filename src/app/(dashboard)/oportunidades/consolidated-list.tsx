@@ -1,4 +1,5 @@
 import Link from 'next/link'
+import { UnknownClosing } from '@/components/opportunity/unknown-closing'
 import { OpportunityStatus } from '@prisma/client'
 import { prisma } from '@/lib/db/prisma'
 import type { CompanyOption } from '@/lib/authz/context-core'
@@ -178,7 +179,7 @@ export async function ConsolidatedOpportunityList({
                       title={first.publicationDate ? `Publicada el ${formatWallDate(first.publicationDate)}` : undefined}
                     >
                       {cierra.kind === 'none' ? (
-                        <span className="text-xs text-[#94a3b8]">Sin fecha</span>
+                        <UnknownClosing />
                       ) : cierra.kind === 'closed' ? (
                         <span className="text-xs text-[#64748b]">{cierra.label}</span>
                       ) : (

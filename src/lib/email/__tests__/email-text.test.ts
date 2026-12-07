@@ -90,3 +90,10 @@ test('reset-link text carries the single-use URL', () => {
   assert.ok(text.includes(url))
   assert.ok(!text.includes('<'))
 })
+
+test('digest: a relevant opportunity without closing date says so, never as a normal call', () => {
+  const now = new Date('2026-12-07T12:00:00Z')
+  const opp = opportunity({ closingDate: null })
+  const text = buildDigestText([opp], [], [], [], company, '7 de diciembre', 1, { now })
+  assert.ok(text.includes('Sin fecha de cierre informada · verificá en ARCE'), text)
+})

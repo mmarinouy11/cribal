@@ -1,4 +1,5 @@
 import Link from 'next/link'
+import { UNKNOWN_CLOSING_LABEL } from '@/lib/opportunities/closing-evidence'
 import { notFound, redirect } from 'next/navigation'
 import type { OpportunityStatus, Prisma } from '@prisma/client'
 import { prisma } from '@/lib/db/prisma'
@@ -200,7 +201,10 @@ export default async function OpportunityDetailPage({
     : null
   // Open/closed badge and urgency derive from the closing date (not the stored
   // stage-gate reason, which stays "open signal" after the tender closes).
-  const openState = fichaOpenState(opportunity.stageGatePassed, opportunity.closingDate)
+  // A CERRADA status (resolved in ARCE, or no date and old) is closed even
+  // without a closing date — never "Llamado abierto".
+  const rawOpenState = fichaOpenState(opportunity.stageGatePassed, opportunity.closingDate)
+  const openState = opportunity.status === 'CERRADA' && rawOpenState === 'abierto' ? 'cerrado' : rawOpenState
   // Single app-wide urgency scale; null when there is no date or it already closed.
   const urgency = urgencyLevel(opportunity.closingDate, now)
   const receptionDaysSuffix = receptionSuffix(opportunity.closingDate, businessDays)
@@ -261,6 +265,9 @@ export default async function OpportunityDetailPage({
                     <p className="mt-1 text-sm text-[#6b7280]">
                       {opportunitySubtitle(opportunity)}
                     </p>
+                    {!opportunity.closingDate && (
+                      <p className="mt-2 text-sm font-medium text-[#b45309]">{UNKNOWN_CLOSING_LABEL}</p>
+                    )}
                     {opportunity.closingDate &&
                       (closingCell.kind === 'future' ? (
                         <p className={cn('mt-2 text-sm font-medium', CLOSING_TONE_CLASS[closingCell.tone])}>
@@ -303,6 +310,11 @@ export default async function OpportunityDetailPage({
                       <Badge className="bg-[#f1f5f9] text-[#64748b]">
                         <i className="ti ti-lock mr-1" aria-hidden />
                         Llamado cerrado
+                      </Badge>
+                    ) : opportunity.closingDate === null ? (
+                      <Badge className="bg-amber-50 text-amber-700">
+                        <i className="ti ti-help-circle mr-1" aria-hidden />
+                        Cierre sin informar
                       </Badge>
                     ) : (
                       <Badge className="bg-[#d1fae5] text-[#065f46]">
@@ -376,7 +388,7 @@ export default async function OpportunityDetailPage({
                             ? `${formatClosingDateTime(opportunity.closingDate)}${
                                 receptionDaysSuffix ? ` · ${receptionDaysSuffix}` : ''
                               }`
-                            : '—'
+                            : UNKNOWN_CLOSING_LABEL
                         }
                       />
                       <DateRow label="Acto de apertura" value={formatClosingDateTime(opportunity.openingDate)} />
