@@ -70,3 +70,27 @@ export function unknownClosingDecision(
 export function arceTenderId(opp: { externalId: string | null; opportunityId: string }): string {
   return opp.externalId || opp.opportunityId.replace(/^arce\|/, '')
 }
+
+/**
+ * Why a NUEVA pipeline opportunity should be closed by the one-off cleanup
+ * (npm run fix:stale-open), or null to leave it:
+ *  - its enrichment stored an adjudication (enrichment writes an OBJECT with a
+ *    `resolution` into similarAdjudications; market analysis writes an array),
+ *    or the cached ARCE detail page shows a resolution state (`detailState`);
+ *  - no closing date and published more than 21 days ago.
+ */
+export function staleOpenReason(
+  opp: { status: string; closingDate: Date | null; publicationDate: Date | null; similarAdjudications: unknown },
+  detailState: string | null,
+  now: Date
+): string | null {
+  if (opp.status !== 'NUEVA') return null
+  const stored = opp.similarAdjudications
+  if (stored && typeof stored === 'object' && !Array.isArray(stored)) {
+    const resolution = (stored as { resolution?: unknown }).resolution
+    return `adjudicación (${typeof resolution === 'string' && resolution ? resolution : 'enriquecimiento'})`
+  }
+  if (detailState) return `adjudicación (${detailState})`
+  if (unknownClosingDecision(opp, now) === 'close') return 'sin fecha y antigua'
+  return null
+}

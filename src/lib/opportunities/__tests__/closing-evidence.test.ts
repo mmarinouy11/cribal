@@ -5,6 +5,7 @@ import test from 'node:test'
 import {
   arceTenderId,
   promotionDecision,
+  staleOpenReason,
   STALE_UNKNOWN_CLOSING_DAYS,
   unknownClosingDecision,
 } from '../closing-evidence'
@@ -74,4 +75,22 @@ test('global_tenders is keyed by the bare ARCE id, not by opportunityId', () => 
   assert.equal(arceTenderId({ externalId: '1372026', opportunityId: 'arce|1372026' }), '1372026')
   assert.equal(arceTenderId({ externalId: null, opportunityId: 'arce|1372026' }), '1372026')
   assert.equal(arceTenderId({ externalId: '', opportunityId: 'arce|1372026' }), '1372026')
+})
+
+test('cleanup reasons: adjudication from enrichment or the cached page, or no date and old', () => {
+  const opp = { status: 'NUEVA', closingDate: FUTURE, publicationDate: days(-5), similarAdjudications: null }
+  assert.equal(staleOpenReason(opp, null, NOW), null)
+  assert.equal(
+    staleOpenReason({ ...opp, similarAdjudications: { resolution: 'Adjudicada parcialmente' } }, null, NOW),
+    'adjudicación (Adjudicada parcialmente)'
+  )
+  // Market analysis stores an ARRAY of similar awards: not a resolution of this call.
+  assert.equal(staleOpenReason({ ...opp, similarAdjudications: [{ resolution: 'x' }] }, null, NOW), null)
+  assert.equal(staleOpenReason(opp, 'Desierta', NOW), 'adjudicación (Desierta)')
+  assert.equal(
+    staleOpenReason({ ...opp, closingDate: null, publicationDate: days(-30) }, null, NOW),
+    'sin fecha y antigua'
+  )
+  assert.equal(staleOpenReason({ ...opp, closingDate: null, publicationDate: days(-3) }, null, NOW), null)
+  assert.equal(staleOpenReason({ ...opp, status: 'PROCESANDO', closingDate: null, publicationDate: days(-60) }, 'Desierta', NOW), null)
 })
