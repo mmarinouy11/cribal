@@ -176,7 +176,11 @@ export default async function OpportunityDetailPage({
 
   const marketAnalysis: MarketAnalysisView | null = marketRow
     ? {
-        adjudications: marketRow.adjudications as unknown as AdjudicationRecord[],
+        // v2 (per-item, MKT1) documents are rendered by the per-item panel;
+        // the legacy table only reads v1 arrays.
+        adjudications: Array.isArray(marketRow.adjudications)
+          ? (marketRow.adjudications as unknown as AdjudicationRecord[])
+          : [],
         competitors: marketRow.competitors as unknown as CompetitorProfile[],
         priceRange: marketRow.priceRange as unknown as PriceIntelligence,
         summary: marketRow.summary,
