@@ -1,4 +1,5 @@
 import Link from 'next/link'
+import { isLegacyWordUrl } from '@/lib/pliego/document-text'
 import { UNKNOWN_CLOSING_LABEL } from '@/lib/opportunities/closing-evidence'
 import { notFound, redirect } from 'next/navigation'
 import type { OpportunityStatus, Prisma } from '@prisma/client'
@@ -561,6 +562,11 @@ export default async function OpportunityDetailPage({
             initialMessages={chatMessages}
             hasPliego={Boolean(opportunity.pliegoUrl)}
             pliegoUrl={opportunity.pliegoUrl}
+            // Only once an extraction was tried (the chat extracts on each message
+            // while there is no text): a legacy .doc may still be readable.
+            pliegoUnreadable={
+              !opportunity.pliegoText && chatMessages.length > 0 && isLegacyWordUrl(opportunity.pliegoUrl)
+            }
             hasArticleCodes={items.some((item) => Boolean(item.articleCode))}
           />
         )}

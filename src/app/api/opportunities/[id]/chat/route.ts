@@ -8,7 +8,7 @@ import { scopedWhere, type CompanyScope } from '@/lib/authz/guards'
 import type { Capability } from '@/lib/authz/decide-access'
 import { ForbiddenError, NO_ACCESS_MESSAGE, UnauthorizedError } from '@/lib/authz/errors'
 import { logAiError } from '@/lib/ai/errors'
-import { extractPliegoText } from '@/lib/pliego/extractor'
+import { extractPliego } from '@/lib/pliego/extractor'
 import { formatClosingDateTime, formatWallDate } from '@/lib/dates'
 import type { TenderItem } from '@/lib/scraper/arce-parser'
 
@@ -223,8 +223,12 @@ export async function POST(
 
   // Lazily extract and cache the pliego PDF text the first time it is needed.
   let pliegoText = opportunity.pliegoText
+  // A legacy Word (.doc) we could not read: the client shows it in the banner.
+  let pliegoUnreadable = false
   if (!pliegoText && opportunity.pliegoUrl) {
-    pliegoText = await extractPliegoText(opportunity.pliegoUrl)
+    const extracted = await extractPliego(opportunity.pliegoUrl)
+    pliegoText = extracted.text
+    pliegoUnreadable = extracted.text === null && extracted.reason === 'legacy-doc'
     if (pliegoText) {
       await prisma.opportunity.update({
         where: scopedWhere(scope, { id: opportunity.id }),
@@ -293,5 +297,6 @@ export async function POST(
       content: assistantMessage.content,
       createdAt: assistantMessage.createdAt,
     },
+    pliegoUnreadable,
   })
 }

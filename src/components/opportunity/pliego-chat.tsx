@@ -25,6 +25,8 @@ interface PliegoChatProps {
   initialMessages: InitialMessage[]
   hasPliego: boolean
   pliegoUrl: string | null
+  /** A legacy Word (.doc) pliego whose text we could not read. */
+  pliegoUnreadable?: boolean
   hasArticleCodes: boolean
 }
 
@@ -66,6 +68,7 @@ export function PliegoChat({
   initialMessages,
   hasPliego,
   pliegoUrl,
+  pliegoUnreadable = false,
   hasArticleCodes,
 }: PliegoChatProps) {
   const [messages, setMessages] = useState<ChatMessage[]>(
@@ -96,6 +99,7 @@ export function PliegoChat({
 
   useEffect(resizeTextarea, [input])
 
+  const [unreadable, setUnreadable] = useState(pliegoUnreadable)
   const pliegoFileName = useMemo(() => (pliegoUrl ? fileName(pliegoUrl) : ''), [pliegoUrl])
 
   async function send() {
@@ -123,7 +127,9 @@ export function PliegoChat({
       const data = (await response.json()) as {
         message?: ChatMessage
         error?: string
+        pliegoUnreadable?: boolean
       }
+      if (data.pliegoUnreadable) setUnreadable(true)
 
       if (!response.ok || !data.message) {
         // The server saved nothing on failure — drop the optimistic message.
@@ -154,7 +160,22 @@ export function PliegoChat({
     <div className="flex h-[70vh] min-h-[520px] flex-col overflow-hidden rounded-xl border border-[#e0f2fe] bg-white shadow-sm">
       {/* Pliego banner */}
       <div className="flex items-center gap-2 border-b border-[#e0f2fe] bg-[#f8fafc] px-4 py-3 text-sm">
-        {hasPliego && pliegoUrl ? (
+        {hasPliego && pliegoUrl && unreadable ? (
+          <>
+            <i className="ti ti-alert-triangle text-[#d97706]" aria-hidden />
+            <span className="min-w-0 flex-1 text-[#6b7280]">
+              No pudimos leer este pliego (formato Word antiguo). Abrilo en ARCE.
+            </span>
+            <a
+              href={pliegoUrl}
+              target="_blank"
+              rel="noopener noreferrer"
+              className="shrink-0 font-medium text-[#0e7490] hover:underline"
+            >
+              Abrir en ARCE →
+            </a>
+          </>
+        ) : hasPliego && pliegoUrl ? (
           <>
             <i className="ti ti-file-text text-[#06b6d4]" aria-hidden />
             <span className="min-w-0 flex-1 truncate text-[#0c1e3c]">
