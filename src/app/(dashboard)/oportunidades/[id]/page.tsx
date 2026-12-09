@@ -1,4 +1,5 @@
 import Link from 'next/link'
+import { itemSummaryLine } from '@/lib/market/format'
 import { isLegacyWordUrl } from '@/lib/pliego/document-text'
 import { UNKNOWN_CLOSING_LABEL } from '@/lib/opportunities/closing-evidence'
 import { notFound, redirect } from 'next/navigation'
@@ -40,7 +41,7 @@ import { closingCellLabel, CLOSING_TONE_CLASS } from '@/lib/opportunities/closin
 import { cn } from '@/lib/cn'
 import { parseConditions } from '@/lib/conditions'
 import type { ProposalBranding } from '@/lib/export/proposal-docx'
-import { formatItemQuantity, type TenderItem } from '@/lib/scraper/arce-parser'
+import type { TenderItem } from '@/lib/scraper/arce-parser'
 import type {
   AdjudicationRecord,
   CompetitorProfile,
@@ -436,18 +437,18 @@ export default async function OpportunityDetailPage({
                       <thead className="bg-[#f0f9ff]">
                         <tr className="text-left text-xs uppercase text-[#6b7280]">
                           <th className="px-4 py-2">Ítem #</th>
-                          <th className="px-4 py-2">Nombre</th>
+                          <th className="px-4 py-2">Pedido</th>
                           <th className="px-4 py-2">Cód. Artículo</th>
-                          <th className="px-4 py-2">Cantidad</th>
                         </tr>
                       </thead>
                       <tbody className="divide-y divide-[#e0f2fe]">
                         {items.map((item, i) => (
                           <tr key={`${item.itemNumber}-${i}`}>
                             <td className="px-4 py-2 text-[#6b7280]">{item.itemNumber}</td>
-                            <td className="px-4 py-2 text-[#0c1e3c]">{item.name}</td>
+                            <td className="px-4 py-2 text-[#0c1e3c]" title={item.name}>
+                              {itemSummaryLine(item)}
+                            </td>
                             <td className="px-4 py-2 text-[#6b7280]">{item.articleCode ?? '—'}</td>
-                            <td className="px-4 py-2 text-[#6b7280]">{formatItemQuantity(item.quantity) ?? '—'}</td>
                           </tr>
                         ))}
                       </tbody>

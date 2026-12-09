@@ -1,5 +1,7 @@
 import { formatWallDate } from '@/lib/dates'
-import type { ReferenceStats } from './award-matching'
+import { splitQuantityUnit, type TenderItem } from '@/lib/scraper/arce-parser'
+import { toDisplayCase } from '@/lib/text/display-case'
+import { characteristicsLabel, normalizeUnit, type ReferenceStats } from './award-matching'
 
 // Text helpers of the Mercado tab (pure, unit-tested).
 
@@ -26,3 +28,19 @@ export function referenceLine(ref: ReferenceStats): string {
   ].join(' · ')
 }
 
+
+/**
+ * One line per tender item in Detalle: "7 × Equipo de aire acondicionado split ·
+ * Potencia 18.000 BTU/h" (+ "· USD" when the item is not in pesos). Non-unit
+ * quantities keep their unit ("500 KG × Cemento portland").
+ */
+export function itemSummaryLine(item: TenderItem): string {
+  const { quantity, unit } = splitQuantityUnit(item.quantity ?? '')
+  const amount = quantity !== null ? quantity.toLocaleString('es-UY', { maximumFractionDigits: 2 }) : null
+  const qty = amount ? (normalizeUnit(unit) === 'UNIDAD' || !unit ? `${amount} × ` : `${amount} ${unit} × `) : ''
+  const parts = [`${qty}${toDisplayCase(item.name)}`]
+  const chars = characteristicsLabel(item.characteristics)
+  if (chars) parts.push(chars)
+  if (item.currency && item.currency !== 'UYU') parts.push(item.currency)
+  return parts.join(' · ')
+}

@@ -2,7 +2,7 @@
 
 import assert from 'node:assert/strict'
 import test from 'node:test'
-import { formatPrice, referenceLine } from '../format'
+import { formatPrice, itemSummaryLine, referenceLine } from '../format'
 
 test('prices: two decimals, currency always shown', () => {
   assert.equal(formatPrice(9500, 'UYU'), '$ 9.500,00')
@@ -31,4 +31,25 @@ test('reference line, sin IVA, with date and n', () => {
       'Referencia sin IVA por KG: mediana $ 18,50'
     )
   )
+})
+
+test('Detalle item line: quantity × name · key characteristics (· currency when not pesos)', () => {
+  assert.equal(
+    itemSummaryLine({
+      itemNumber: 1,
+      name: 'EQUIPO DE AIRE ACONDICIONADO SPLIT',
+      articleCode: '17384',
+      quantity: '7,00 UNIDAD',
+      unit: 'UNIDAD',
+      characteristics: { Potencia: '18000 BTU / H' },
+      currency: 'UYU',
+    }),
+    '7 × Equipo de aire acondicionado split · Potencia 18.000 BTU/h'
+  )
+  assert.equal(
+    itemSummaryLine({ itemNumber: 2, name: 'CEMENTO PORTLAND', articleCode: '1', quantity: '500,00 KG', unit: 'KG', characteristics: { Presentación: 'BOLSA' }, currency: 'USD' }),
+    '500 KG × Cemento portland · Presentación BOLSA · USD'
+  )
+  // Old shape, no quantity.
+  assert.equal(itemSummaryLine({ itemNumber: 3, name: 'SERVICIO', articleCode: null, quantity: null, unit: null }), 'Servicio')
 })
