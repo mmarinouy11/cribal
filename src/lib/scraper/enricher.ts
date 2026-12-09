@@ -7,7 +7,7 @@ import { isClosingInPast } from '@/lib/dates'
 import { parseClosingFromText } from '@/lib/pipeline/generic-text'
 import { arceTenderId } from '@/lib/opportunities/closing-evidence'
 import { delay } from './fetch-arce'
-import { getOrFetchDetailHtml } from '@/lib/pipeline/global-ingestion'
+import { fetchCallViewDetail, getOrFetchDetailHtml, getOrFetchTenderDetail } from '@/lib/pipeline/global-ingestion'
 import {
   adjudicationState,
   parseTenderDetail,
@@ -99,6 +99,22 @@ export async function fetchTenderClosing(tenderId: string): Promise<TenderClosin
   const { closingDate } = parseTenderDetail(html)
   const isClosed = closingDate !== null && isClosingInPast(closingDate)
   return { closingDate, isClosed, isAdjudicated: false }
+}
+
+/** The call-view items of a tender (shared cache), or [] when ARCE did not answer. */
+async function callViewItems(tenderId: string): Promise<TenderItem[]> {
+  try {
+    // Paced like the detail fetch; the delay only applies when ARCE is hit.
+    const fetchPaced = async (id: string) => {
+      await delay(500)
+      return fetchCallViewDetail(id)
+    }
+    return (await getOrFetchTenderDetail(tenderId, fetchPaced)).tenderItems
+  } catch (error) {
+    const message = error instanceof Error ? error.message : String(error)
+    console.warn(`[CRIBAL][ENRICH] Sin vista del llamado para ${tenderId} (se usan los ítems del detalle): ${message}`)
+    return []
+  }
 }
 
 /**
@@ -199,10 +215,17 @@ export async function enrichOpportunity(
       data.contactName = detail.contactName
       data.pliegoUrl = detail.pliegoUrl
       data.isElectronic = detail.isElectronic
-      if (detail.items.length > 0) {
-        data.tenderItems = detail.items as unknown as Prisma.InputJsonValue
+      // Items come from the call view (/mostrar-llamado/1), shared across
+      // companies through global_tenders: its markup parses reliably (with
+      // characteristics and currency), while some base detail pages produced
+      // "Ítem Nº 1 DEMOLICION" / unit "DEMOLICION" (LA 9/2026). The base page
+      // items are only a fallback when the call view is unavailable.
+      const callItems = await callViewItems(opportunity.externalId)
+      const items = callItems.length > 0 ? callItems : detail.items
+      if (items.length > 0) {
+        data.tenderItems = items as unknown as Prisma.InputJsonValue
         // Teach the catalog any new codes this tender uses (best-effort).
-        await learnCatalogFromDetail(detail.items)
+        await learnCatalogFromDetail(items)
       }
       if (detail.publicationDate) data.publicationDate = detail.publicationDate
 

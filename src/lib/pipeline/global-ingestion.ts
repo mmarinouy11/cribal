@@ -328,7 +328,7 @@ export interface SecondPassStats {
  * is retried next run. A page that genuinely has no items returns an empty list
  * (and the caller DOES mark it processed, so it is not retried forever).
  */
-async function fetchGenericTenderDetail(tenderId: string): Promise<TenderDetail> {
+export async function fetchCallViewDetail(tenderId: string): Promise<TenderDetail> {
   const html = await fetchArceHtml(callViewUrl(tenderId))
   if (html === null) throw new Error(`ARCE no devolvió el llamado ${tenderId}`)
   const items = parseTenderDetail(html).items
@@ -401,7 +401,7 @@ export async function runGenericSecondPass(
     attempts++
 
     try {
-      const detail = await fetchGenericTenderDetail(row.tenderId)
+      const detail = await fetchCallViewDetail(row.tenderId)
       const data: Prisma.GlobalTenderUpdateInput = {
         tenderItems: detail.tenderItems as unknown as Prisma.InputJsonValue,
         articleCodes: detail.articleCodes,
@@ -596,8 +596,12 @@ export async function getOrFetchTenderDetail(
   now: Date = new Date()
 ): Promise<TenderDetail> {
   const existing = await prisma.globalTender.findUnique({ where: { tenderId } })
+  // Items stored before MKT1 lack characteristics/currency: re-scrape them once.
+  const oldShape =
+    Array.isArray(existing?.tenderItems) &&
+    existing.tenderItems.some((item) => typeof item === 'object' && item !== null && !('characteristics' in item))
   const hasParsed =
-    existing != null && (existing.objectDescription !== null || existing.tenderItems !== null)
+    existing != null && !oldShape && (existing.objectDescription !== null || existing.tenderItems !== null)
   if (existing && hasParsed && isFresh(existing.detailFetchedAt, now, DETAIL_FRESH_TTL_MS)) {
     return {
       objectDescription: existing.objectDescription,

@@ -12,6 +12,45 @@ export interface TenderItem {
   articleCode: string | null // e.g. "13175" from "(Cód. Artículo 13175)"
   quantity: string | null // e.g. "1,00 UNIDAD"
   unit: string | null
+  /**
+   * The item's "Características" table, label → value ("Potencia" → "18000 BTU
+   * / H"). Absent in rows stored before MKT1 (old shape, still readable).
+   */
+  characteristics?: Record<string, string>
+  /** Item currency from "Moneda: Pesos Uruguayos" → "UYU"; absent/null when not shown. */
+  currency?: string | null
+}
+
+/**
+ * What an award line is about. Only 'article' lines (a priced good/service of
+ * the item) feed price references; labour charges ("Leyes Sociales", "Monto
+ * Imponible LLSS"), hourly rates ("valor hora de trabajo") and unpriced lines
+ * are shown but never averaged.
+ */
+export type AwardLineKind = 'article' | 'labour_charges' | 'hourly' | 'other'
+
+/**
+ * One awarded line of an adjudication page. An item can have several lines:
+ * several suppliers, sub-items per site, sizes, or labour-charge lines in public
+ * works — each is kept separately.
+ */
+export interface AwardLine {
+  itemNumber: number
+  articleCode: string | null
+  name: string
+  /** The item's "Características" table (label → value), from THAT item block. */
+  characteristics: Record<string, string>
+  /** "Variación": what the supplier offered (brand/model, technology, sub-item…). */
+  variation: string | null
+  /** "Régimen de preferencia", e.g. "MIPYMES (Mediana)". */
+  mipyme: string | null
+  supplier: { name: string; rut: string | null }
+  quantity: number | null
+  unit: string | null
+  unitPriceNoTax: number | null
+  totalWithTax: number | null
+  currency: string
+  kind: AwardLineKind
 }
 
 export interface TenderDetail {
@@ -54,7 +93,10 @@ export interface AdjudicationDetail {
   totalAmount: number | null // parsed from "$ 644.160,00"
   currency: string // "UYU" or "USD"
   participants: Participant[]
+  /** Legacy per-item view (one entry per priced line), kept for competitors. */
   adjudicatedItems: AdjudicatedItem[]
+  /** Every awarded line, with characteristics, variation and kind (MKT1). */
+  lines: AwardLine[]
   actaUrl: string | null
 }
 
@@ -83,6 +125,7 @@ function decodeEntities(str: string): string {
 
 function stripTags(html: string): string {
   return decodeEntities(html.replace(/<[^>]*>/g, ' '))
+    .normalize('NFC')
     .replace(/\s+/g, ' ')
     .trim()
 }
@@ -268,10 +311,94 @@ function sliceDescItemBlocks(html: string): string[] {
   const starts: number[] = []
   const descRegex = /class="[^"]*\bdesc-item\b[^"]*"/gi
   let match: RegExpExecArray | null
-  while ((match = descRegex.exec(html)) !== null) starts.push(match.index)
-  return starts.map((start, i) =>
-    html.slice(start, i + 1 < starts.length ? starts[i + 1] : html.length)
-  )
+  while ((match = descRegex.exec(html)) !== null) {
+    // Back up to the "<" of the element that carries the class.
+    const lt = html.lastIndexOf('<', match.index)
+    starts.push(lt >= 0 ? lt : match.index)
+  }
+  return starts.map((start, i) => {
+    const next = i + 1 < starts.length ? starts[i + 1] : html.length
+    // Never past the element's own closing tag: the last block would otherwise
+    // run into the rest of the page (participants table, footer…).
+    const own = elementEnd(html, start)
+    return html.slice(start, own !== null ? Math.min(own, next) : next)
+  })
+}
+
+/**
+ * Index just after the closing tag of the element opening at `start` (div/li/
+ * section…), counting nested tags of the same name; null when unbalanced.
+ */
+function elementEnd(html: string, start: number): number | null {
+  const open = /^<([a-z0-9]+)/i.exec(html.slice(start, start + 20))
+  if (!open) return null
+  const tag = open[1].toLowerCase()
+  const re = new RegExp(`<(/?)${tag}\\b[^>]*>`, 'gi')
+  re.lastIndex = start
+  let depth = 0
+  let m: RegExpExecArray | null
+  while ((m = re.exec(html)) !== null) {
+    if (m[0].endsWith('/>')) continue
+    depth += m[1] ? -1 : 1
+    if (depth === 0) return m.index + m[0].length
+  }
+  return null
+}
+
+/** Label normalised for lookups: lower-case, no accents, no trailing colon. */
+function normLabel(label: string): string {
+  return label
+    .normalize('NFD')
+    .replace(/[\u0300-\u036f]/g, '')
+    .replace(/\s*:\s*$/, '')
+    .replace(/\s+/g, ' ')
+    .trim()
+    .toLowerCase()
+}
+
+/**
+ * The "Características" table of an item block as label → value ("Potencia" →
+ * "18000 BTU / H"). Reads two-column rows of the tables inside the block,
+ * skipping header rows. Labels keep their original spelling.
+ */
+export function extractCharacteristics(block: string): Record<string, string> {
+  const out: Record<string, string> = {}
+  for (const table of block.matchAll(/<table[^>]*>([\s\S]*?)<\/table>/gi)) {
+    for (const row of table[1].matchAll(/<tr[^>]*>([\s\S]*?)<\/tr>/gi)) {
+      const cells = Array.from(row[1].matchAll(/<t[hd][^>]*>([\s\S]*?)<\/t[hd]>/gi)).map((c) => stripTags(c[1]))
+      if (cells.length < 2) continue
+      const [label, value] = cells
+      if (!label || !value) continue
+      if (/^caracter[ií]sticas?$/i.test(label) || /^valor(es)?$/i.test(value)) continue
+      out[label] = value
+    }
+  }
+  return out
+}
+
+/** Every label/value pair of every `<ul class="list-inline">`, in document order. */
+function extractAllLiPairs(block: string): { label: string; value: string; index: number }[] {
+  const pairs: { label: string; value: string; index: number }[] = []
+  for (const ul of block.matchAll(/<ul[^>]*class="[^"]*list-inline[^"]*"[^>]*>([\s\S]*?)<\/ul>/gi)) {
+    const cells = Array.from(ul[1].matchAll(/<li[^>]*>([\s\S]*?)<\/li>/gi)).map((m) => stripTags(m[1]))
+    for (let i = 0; i + 1 < cells.length; i += 2) {
+      const label = normLabel(cells[i])
+      if (label) pairs.push({ label, value: cells[i + 1].trim(), index: ul.index ?? 0 })
+    }
+  }
+  return pairs
+}
+
+/** "Pesos Uruguayos" → "UYU", "Dólares Americanos" → "USD", "Euros" → "EUR", "Unidades Indexadas" → "UI". */
+export function currencyFromName(name: string): string | null {
+  const n = normLabel(name)
+  if (!n) return null
+  if (/peso/.test(n)) return 'UYU'
+  if (/dolar|u\$s|usd/.test(n)) return 'USD'
+  if (/euro/.test(n)) return 'EUR'
+  if (/indexad|\bui\b/.test(n)) return 'UI'
+  if (/reajustab|\bur\b/.test(n)) return 'UR'
+  return null
 }
 
 /**
@@ -286,7 +413,7 @@ function extractItemName(headingHtml: string): string {
     .replace(/<span[^>]*buy-item-title-small[^>]*>[\s\S]*?<\/span>/i, ' ')
     .replace(/<span[^>]*cod-art[^>]*>[\s\S]*?<\/span>/i, ' ')
   return stripTags(withoutSpans)
-    .replace(/^[íi]tem\s*N[ºo°]?\s*\d+\s*[-–—:]?\s*/i, '')
+    .replace(/^[íi]tem\s*N(?:[ºo°]|ro\.?)?\s*\d+\s*[-–—:]?\s*/i, '')
     .split(/\(?\s*C[óo]d\.?\s*Art[íi]culo/i)[0]
     .replace(/[-–—:]\s*$/, '')
     .trim()
@@ -333,12 +460,23 @@ function extractTenderItems(html: string): TenderItem[] {
     const itemNumber = numberMatch ? Number(numberMatch[1]) : counter
     const name = extractItemName(heading)
 
-    // Real quantity from the "Cantidad:" label/value pair only. Absent → null.
-    const quantityRaw = block ? extractLiPairs(block).get('cantidad') ?? '' : ''
+    // Real quantity from the "Cantidad:" label/value pair only (any of the
+    // block's lists). Absent → null.
+    const pairs = block ? extractAllLiPairs(block) : []
+    const quantityRaw = pairs.find((p) => p.label === 'cantidad')?.value ?? ''
     const quantity = quantityRaw.trim() || null
     const unit = quantity ? splitQuantityUnit(quantityRaw).unit : null
+    const moneda = pairs.find((p) => p.label === 'moneda')?.value ?? ''
 
-    items.push({ itemNumber, name: name || `Ítem ${itemNumber}`, articleCode: codeMatch[1], quantity, unit })
+    items.push({
+      itemNumber,
+      name: name || `Ítem ${itemNumber}`,
+      articleCode: codeMatch[1],
+      quantity,
+      unit,
+      characteristics: block ? extractCharacteristics(block) : {},
+      currency: currencyFromName(moneda),
+    })
   }
 
   return items
@@ -455,90 +593,132 @@ function extractParticipants(html: string): Participant[] {
   return participants
 }
 
-/** Read the provider name from `<h4 class="provider-name">Proveedor: <strong>NAME</strong></h4>`. */
-function extractProviderName(block: string): string {
-  const h4 = block.match(/<h4[^>]*class="[^"]*provider-name[^"]*"[^>]*>([\s\S]*?)<\/h4>/i)
-  if (!h4) return ''
-  const strong = h4[1].match(/<strong[^>]*>([\s\S]*?)<\/strong>/i)
-  const raw = strong ? strong[1] : h4[1].replace(/proveedor\s*:?/i, '')
-  return stripTags(raw)
+const LABOUR_RE = /leyes\s+sociales|monto\s+imponible|\bllss\b|aportes?\s+(?:al\s+)?bps/i
+const HOURLY_RE = /(?:valor|costo|precio)\s+(?:de\s+(?:la\s+)?)?hora/i
+
+/** What an award line is about (see AwardLineKind). */
+export function awardLineKind(line: { variation: string | null; name: string; unitPriceNoTax: number | null }): AwardLineKind {
+  const text = `${line.variation ?? ''} ${line.name}`
+  if (LABOUR_RE.test(text)) return 'labour_charges'
+  if (HOURLY_RE.test(line.variation ?? '')) return 'hourly'
+  if (line.unitPriceNoTax === null) return 'other'
+  return 'article'
 }
+
+/** Provider headings ("Proveedor: NAME (RUT n)") of a block, with positions. */
+function providerHeadings(block: string): { index: number; name: string; rut: string | null }[] {
+  return Array.from(block.matchAll(/<h4[^>]*class="[^"]*provider-name[^"]*"[^>]*>([\s\S]*?)<\/h4>/gi)).map((m) => {
+    const strong = m[1].match(/<strong[^>]*>([\s\S]*?)<\/strong>/i)
+    const name = stripTags(strong ? strong[1] : m[1].replace(/proveedor\s*:?/i, ''))
+    const rut = stripTags(m[1]).match(/RUT\s*(\d+)/i)
+    return { index: m.index ?? 0, name, rut: rut ? rut[1] : null }
+  })
+}
+
+const PRICE_LABEL = 'precio unitario sin impuestos'
+const TOTAL_LABELS = ['monto total con impuestos', 'precio total con impuestos']
+// Labels that, when seen again, start a new line of the same supplier.
+const LINE_LABELS = new Set(['cantidad', PRICE_LABEL, ...TOTAL_LABELS, 'variacion'])
 
 /**
- * Read a `<ul class="list-inline">` where labels and values alternate as sibling
- * `<li>` elements — "<li>Cantidad:</li><li><strong>1,00 UNIDAD</strong></li>" —
- * into a label→value map. Labels are lowercased with the trailing colon stripped.
+ * Every awarded line of an adjudication page. Each item block (`desc-item`) is
+ * read whole: its heading (number, name, code), its "Características" table,
+ * provider headings and ALL label/value lists in order — "Variación",
+ * "Régimen de preferencia", then "Cantidad" / prices. A new line starts at each
+ * provider heading and whenever a line label repeats, so several suppliers,
+ * sub-items or sizes of one item stay separate.
  */
-function extractLiPairs(block: string): Map<string, string> {
-  const ul = block.match(/<ul[^>]*class="[^"]*list-inline[^"]*"[^>]*>([\s\S]*?)<\/ul>/i)
-  const scope = ul ? ul[1] : ''
-  const cells = Array.from(scope.matchAll(/<li[^>]*>([\s\S]*?)<\/li>/gi)).map((m) =>
-    stripTags(m[1])
-  )
-  const map = new Map<string, string>()
-  for (let i = 0; i + 1 < cells.length; i += 2) {
-    const label = cells[i].replace(/\s*:\s*$/, '').trim().toLowerCase()
-    if (label) map.set(label, cells[i + 1].trim())
-  }
-  return map
-}
-
-function extractAdjudicatedItems(html: string, pageCurrency: string): AdjudicatedItem[] {
-  const items: AdjudicatedItem[] = []
-
-  // Each adjudicated item is a `<div class="desc-item">` block; slicing keeps
-  // each block's own heading, provider and price together.
-  const blocks = sliceDescItemBlocks(html)
-
-  for (let i = 0; i < blocks.length; i++) {
-    const block = blocks[i]
-
-    // Heading: "<span class="buy-item-title-small">Ítem Nº 1</span> NAME <span
-    // class="cod-art">(Cód. Artículo 13175)</span>". Strip the two spans to get
-    // the clean item name.
+export function parseAwardLines(html: string, pageCurrency = 'UYU'): AwardLine[] {
+  const lines: AwardLine[] = []
+  sliceDescItemBlocks(html).forEach((block, i) => {
     const h3 = block.match(/<h3[^>]*>([\s\S]*?)<\/h3>/i)
     const h3html = h3 ? h3[1] : ''
     const h3text = stripTags(h3html)
     const codeMatch = h3text.match(/C[óo]d\.?\s*Art[íi]culo\s*(\d+)/i)
-    const numberMatch = h3text.match(/[íi]tem\s*N[ºo°]?\s*(\d+)/i)
-    const name = extractItemName(h3html)
+    const numberMatch = h3text.match(/[íi]tem\s*N(?:[ºo°]|ro\.?)?\s*(\d+)/i)
+    const itemNumber = numberMatch ? Number(numberMatch[1]) : i + 1
+    const name = extractItemName(h3html) || `Ítem ${itemNumber}`
+    const articleCode = codeMatch ? codeMatch[1] : null
+    const characteristics = extractCharacteristics(block)
 
-    // Provider: "<h4 class="provider-name">Proveedor: <strong>NAME</strong>
-    // <span>(RUT 213453280018)</span></h4>".
-    const providerH4 = block.match(
-      /<h4[^>]*class="[^"]*provider-name[^"]*"[^>]*>([\s\S]*?)<\/h4>/i
-    )
-    const providerName = extractProviderName(block)
-    const rutMatch = providerH4 ? stripTags(providerH4[1]).match(/RUT\s*(\d+)/i) : null
+    const providers = providerHeadings(block)
+    type Event = { index: number; provider?: { name: string; rut: string | null }; label?: string; value?: string }
+    const events: Event[] = [
+      ...providers.map((p) => ({ index: p.index, provider: { name: p.name, rut: p.rut } })),
+      ...extractAllLiPairs(block).map((p) => ({ index: p.index, label: p.label, value: p.value })),
+    ].sort((a, b) => a.index - b.index)
 
-    const pairs = extractLiPairs(block)
-    const quantityRaw = pairs.get('cantidad') ?? ''
-    const unitPriceRaw = pairs.get('precio unitario sin impuestos') ?? ''
-    const totalRaw =
-      pairs.get('monto total con impuestos') ?? pairs.get('precio total con impuestos') ?? ''
+    let supplier = providers[0] ? { name: providers[0].name, rut: providers[0].rut } : { name: '', rut: null }
+    let mipyme: string | null = null
+    let draft = new Map<string, string>()
 
-    const { quantity, unit } = splitQuantityUnit(quantityRaw)
+    const emit = () => {
+      const quantityRaw = draft.get('cantidad') ?? ''
+      const priceRaw = draft.get(PRICE_LABEL) ?? ''
+      const totalRaw = TOTAL_LABELS.map((l) => draft.get(l)).find(Boolean) ?? ''
+      if (!quantityRaw && !priceRaw && !totalRaw) return false
+      const { quantity, unit } = splitQuantityUnit(quantityRaw)
+      const unitPriceNoTax = priceRaw ? parseUruguayanAmount(priceRaw) : null
+      const variation = draft.get('variacion') || null
+      lines.push({
+        itemNumber,
+        articleCode,
+        name,
+        characteristics,
+        variation,
+        mipyme,
+        supplier,
+        quantity,
+        unit,
+        unitPriceNoTax,
+        totalWithTax: totalRaw ? parseUruguayanAmount(totalRaw) : null,
+        // Currency from the amount's own prefix; the page currency otherwise.
+        currency: priceRaw || totalRaw ? detectCurrency(priceRaw || totalRaw) : pageCurrency,
+        kind: awardLineKind({ variation, name, unitPriceNoTax }),
+      })
+      return true
+    }
 
-    // Currency from the amount's own prefix so mixed-currency pages don't corrupt
-    // the statistics; fall back to the page currency only when absent.
-    const currency =
-      unitPriceRaw || totalRaw ? detectCurrency(unitPriceRaw || totalRaw) : pageCurrency
+    for (const ev of events) {
+      if (ev.provider) {
+        // A new supplier closes the previous line (an unpriced draft, e.g. a
+        // "Variación" printed before the heading, carries over).
+        if (emit()) draft = new Map()
+        supplier = ev.provider
+        mipyme = null
+        continue
+      }
+      const label = ev.label ?? ''
+      const value = ev.value ?? ''
+      if (label.startsWith('regimen de preferencia')) {
+        mipyme = value || null
+        continue
+      }
+      if (LINE_LABELS.has(label) && draft.has(label)) {
+        if (emit()) draft = new Map()
+        else draft.delete(label)
+      }
+      draft.set(label, value)
+    }
+    emit()
+  })
+  return lines
+}
 
-    items.push({
-      itemNumber: numberMatch ? Number(numberMatch[1]) : i + 1,
-      name: name || `Ítem ${i + 1}`,
-      articleCode: codeMatch ? codeMatch[1] : null,
-      providerName,
-      providerRut: rutMatch ? rutMatch[1] : null,
-      quantity,
-      unit,
-      unitPriceNoTax: unitPriceRaw ? parseUruguayanAmount(unitPriceRaw) : null,
-      totalWithTax: totalRaw ? parseUruguayanAmount(totalRaw) : null,
-      currency,
-    })
-  }
-
-  return items
+/** Legacy per-item view: one entry per priced line (competitor map, summary). */
+function adjudicatedItemsFromLines(lines: AwardLine[]): AdjudicatedItem[] {
+  return lines.map((line) => ({
+    itemNumber: line.itemNumber,
+    name: line.name,
+    articleCode: line.articleCode,
+    providerName: line.supplier.name,
+    providerRut: line.supplier.rut,
+    quantity: line.quantity,
+    unit: line.unit,
+    unitPriceNoTax: line.kind === 'article' ? line.unitPriceNoTax : null,
+    totalWithTax: line.totalWithTax,
+    currency: line.currency,
+  }))
 }
 
 /**
@@ -573,6 +753,8 @@ export function parseAdjudicationDetail(html: string): AdjudicationDetail {
   const totalAmount = totalRaw ? parseUruguayanAmount(totalRaw) : parseUruguayanAmount(text)
   const currency = totalRaw ? detectCurrency(totalRaw) : detectCurrency(text)
 
+  const lines = parseAwardLines(html, currency)
+
   const actaMatch = html.match(/href="([^"]*\.pdf)"[^>]*>[^<]*acta/i)
   const actaUrl = actaMatch
     ? actaMatch[1].startsWith('http')
@@ -587,7 +769,8 @@ export function parseAdjudicationDetail(html: string): AdjudicationDetail {
     totalAmount,
     currency,
     participants: extractParticipants(html),
-    adjudicatedItems: extractAdjudicatedItems(html, currency),
+    adjudicatedItems: adjudicatedItemsFromLines(lines),
+    lines,
     actaUrl,
   }
 }
