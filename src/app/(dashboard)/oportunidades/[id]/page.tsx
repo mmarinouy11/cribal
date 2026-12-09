@@ -22,7 +22,8 @@ import { ConditionsPanel } from '@/components/opportunity/conditions-panel'
 import { ProposalGenerator } from '@/components/proposal/proposal-generator'
 import { DetailTabs, type DetailTab } from '@/components/opportunity/detail-tabs'
 import { EnrichButton } from '@/components/opportunity/enrich-button'
-import { MarketPanel, type MarketAnalysisView } from '@/components/opportunity/market-panel'
+import { MarketPanel, type ItemAnalysisView, type MarketAnalysisView } from '@/components/opportunity/market-panel'
+import { jobState, readMarketDoc } from '@/lib/market/analysis-doc'
 import { PliegoChat } from '@/components/opportunity/pliego-chat'
 import { scoreColorClass } from '@/components/ui/score-badge'
 import { getBusinessDaysUntilClosing, urgencyLevel, URGENCY_META } from '@/lib/urgency-utils'
@@ -174,19 +175,30 @@ export default async function OpportunityDetailPage({
     brandColorSecondary: companyProfile?.brandColorSecondary ?? null,
   }
 
-  const marketAnalysis: MarketAnalysisView | null = marketRow
-    ? {
-        // v2 (per-item, MKT1) documents are rendered by the per-item panel;
-        // the legacy table only reads v1 arrays.
-        adjudications: Array.isArray(marketRow.adjudications)
-          ? (marketRow.adjudications as unknown as AdjudicationRecord[])
-          : [],
-        competitors: marketRow.competitors as unknown as CompetitorProfile[],
-        priceRange: marketRow.priceRange as unknown as PriceIntelligence,
-        summary: marketRow.summary,
-        analyzedAt: marketRow.analyzedAt.toISOString(),
-      }
-    : null
+  // Per-item analyses (MKT1, v2 document) and older ones (v1 arrays).
+  const marketDoc = marketRow ? readMarketDoc(marketRow.adjudications) : null
+  const itemAnalysis: ItemAnalysisView | null =
+    marketRow && marketDoc
+      ? {
+          doc: marketDoc,
+          state: jobState(marketDoc, new Date()),
+          competitors: Array.isArray(marketRow.competitors)
+            ? (marketRow.competitors as unknown as CompetitorProfile[])
+            : [],
+          summary: marketRow.summary,
+          analyzedAt: marketRow.analyzedAt.toISOString(),
+        }
+      : null
+  const marketAnalysis: MarketAnalysisView | null =
+    marketRow && !marketDoc && Array.isArray(marketRow.adjudications)
+      ? {
+          adjudications: marketRow.adjudications as unknown as AdjudicationRecord[],
+          competitors: marketRow.competitors as unknown as CompetitorProfile[],
+          priceRange: marketRow.priceRange as unknown as PriceIntelligence,
+          summary: marketRow.summary,
+          analyzedAt: marketRow.analyzedAt.toISOString(),
+        }
+      : null
 
   const scoreWidth = `${Math.max(0, Math.min(10, opportunity.score)) * 10}%`
   const closingHasPassed =
@@ -556,6 +568,7 @@ export default async function OpportunityDetailPage({
           <MarketPanel
             opportunityId={opportunity.id}
             status={opportunity.status}
+            itemAnalysis={itemAnalysis}
             analysis={marketAnalysis}
           />
         )}

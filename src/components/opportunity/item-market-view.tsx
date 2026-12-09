@@ -1,0 +1,212 @@
+import { characteristicsLabel, type MarketLine } from '@/lib/market/award-matching'
+import { dateLabel, formatPrice, referenceLine } from '@/lib/market/format'
+import type { ItemMarket } from '@/lib/market/analysis-doc'
+import { formatItemQuantity } from '@/lib/scraper/arce-parser'
+import type { CompetitorProfile } from '@/lib/scraper/market-intelligence'
+import { cn } from '@/lib/cn'
+
+// Mercado tab, per tender item (MKT1). Prices are unit prices WITHOUT IVA, as
+// ARCE publishes them ("Precio unitario sin impuestos"); the currency is always
+// shown and never mixed.
+
+function LinesTable({ lines, muted = false }: { lines: MarketLine[]; muted?: boolean }) {
+  return (
+    <div className="overflow-x-auto">
+      <table className={cn('w-full text-sm', muted && 'text-[#94a3b8]')}>
+        <thead>
+          <tr className="text-left text-[11px] uppercase tracking-[0.3px] text-[#6b7280]">
+            <th className="py-2 pr-3 font-medium">Fecha</th>
+            <th className="py-2 pr-3 font-medium">Precio unit. (sin IVA)</th>
+            <th className="py-2 pr-3 font-medium">Características</th>
+            <th className="py-2 pr-3 font-medium">Ofrecido</th>
+            <th className="py-2 pr-3 font-medium">Cant.</th>
+            <th className="py-2 pr-3 font-medium">Adjudicado a</th>
+            <th className="py-2 pr-3 font-medium">Organismo</th>
+            <th className="py-2 font-medium">
+              <span className="sr-only">Enlace</span>
+            </th>
+          </tr>
+        </thead>
+        <tbody className="divide-y divide-[#e0f2fe]">
+          {lines.map((line, i) => (
+            <tr key={`${line.awardId}-${line.itemNumber}-${i}`} className="align-top">
+              <td className="whitespace-nowrap py-2 pr-3 text-[#6b7280]">{dateLabel(line.date)}</td>
+              <td className={cn('whitespace-nowrap py-2 pr-3 font-semibold', muted ? '' : 'text-[#0c1e3c]')}>
+                {line.unitPriceNoTax !== null ? formatPrice(line.unitPriceNoTax, line.currency) : '—'}
+                {line.unit && line.unit !== 'UNIDAD' && (
+                  <span className="ml-1 text-xs font-normal text-[#6b7280]">/ {line.unit}</span>
+                )}
+              </td>
+              <td className="max-w-[200px] py-2 pr-3 text-xs text-[#475569]">
+                {characteristicsLabel(line.characteristics) || '—'}
+              </td>
+              <td className="max-w-[220px] py-2 pr-3 text-xs text-[#475569]">
+                {line.variation ? (
+                  <span className="line-clamp-2" title={line.variation}>
+                    {line.variation}
+                  </span>
+                ) : (
+                  '—'
+                )}
+              </td>
+              <td className="whitespace-nowrap py-2 pr-3 text-[#6b7280]">
+                {line.quantity !== null ? line.quantity.toLocaleString('es-UY') : '—'}
+              </td>
+              <td className="max-w-[200px] py-2 pr-3">
+                <span className={muted ? '' : 'text-[#0c1e3c]'}>{line.supplier.name || '—'}</span>
+                {line.mipyme && (
+                  <span
+                    className="ml-1.5 inline-flex rounded-full bg-[#ecfdf5] px-1.5 py-0.5 text-[10px] font-medium text-[#047857]"
+                    title={`Régimen de preferencia: ${line.mipyme}`}
+                  >
+                    MIPYME
+                  </span>
+                )}
+              </td>
+              <td className="max-w-[160px] truncate py-2 pr-3 text-xs text-[#6b7280]" title={line.organismo ?? undefined}>
+                {line.organismo ?? '—'}
+              </td>
+              <td className="py-2">
+                <a href={line.url} target="_blank" rel="noopener noreferrer" className="text-[#0e7490] hover:underline">
+                  Ver
+                </a>
+              </td>
+            </tr>
+          ))}
+        </tbody>
+      </table>
+    </div>
+  )
+}
+
+const EXCLUSION_LABEL: Record<string, string> = {
+  kind: 'leyes sociales / valor hora',
+  no_price: 'sin precio unitario',
+  unit: 'otra unidad',
+  currency: 'otra moneda',
+}
+
+function ItemBlock({ market }: { market: ItemMarket }) {
+  const { item } = market
+  const chars = characteristicsLabel(item.characteristics)
+  const qty = formatItemQuantity(item.quantity)
+  const header = [`Ítem ${item.itemNumber}`, item.name, chars, qty].filter(Boolean).join(' · ')
+  const empty = market.exact.length === 0 && market.sameArticle.length === 0
+  return (
+    <section className="rounded-xl border border-[#e0f2fe] bg-white p-5 shadow-sm" aria-label={`Ítem ${item.itemNumber}`}>
+      <h3 className="font-semibold text-[#0c1e3c]">{header}</h3>
+      {item.currency && item.currency !== 'UYU' && (
+        <p className="mt-0.5 text-xs text-[#6b7280]">Moneda del ítem: {item.currency}</p>
+      )}
+
+      {empty ? (
+        <p className="mt-3 text-sm text-[#6b7280]">No encontramos adjudicaciones recientes de este artículo.</p>
+      ) : (
+        <>
+          <p className="mt-2 text-sm font-medium text-[#0e7490]">
+            {market.reference
+              ? referenceLine(market.reference)
+              : 'Sin precios con las mismas características; mirá las de otras características abajo.'}
+          </p>
+          {market.exact.length > 0 && (
+            <div className="mt-3">
+              <LinesTable lines={market.exact} />
+            </div>
+          )}
+        </>
+      )}
+
+      {market.sameArticle.length > 0 && (
+        <details className="mt-4 rounded-lg border border-[#e0f2fe] bg-[#f8fafc] px-3 py-2">
+          <summary className="cursor-pointer text-sm font-medium text-[#0c1e3c]">
+            Mismo artículo, otras características ({market.sameArticle.length})
+          </summary>
+          {market.sameArticleReference && (
+            <p className="mt-2 text-xs text-[#475569]">{referenceLine(market.sameArticleReference)}</p>
+          )}
+          <div className="mt-2">
+            <LinesTable lines={market.sameArticle} />
+          </div>
+        </details>
+      )}
+
+      {market.excluded.length > 0 && (
+        <details className="mt-3 px-1">
+          <summary className="cursor-pointer text-xs text-[#94a3b8]">
+            Líneas no comparables ({market.excluded.length}):{' '}
+            {[...new Set(market.excluded.map((e) => EXCLUSION_LABEL[e.reason]))].join(', ')}
+          </summary>
+          <div className="mt-2">
+            <LinesTable lines={market.excluded.map((e) => e.line)} muted />
+          </div>
+        </details>
+      )}
+    </section>
+  )
+}
+
+export function ItemMarketView({
+  items,
+  ownResult,
+  competitors,
+  summary,
+  analyzedAt,
+  awardsAnalysed,
+}: {
+  items: ItemMarket[]
+  ownResult: MarketLine[] | null
+  competitors: CompetitorProfile[]
+  summary: string | null
+  analyzedAt: string
+  awardsAnalysed: number
+}) {
+  return (
+    <div className="space-y-5">
+      <p className="text-xs text-[#6b7280]">
+        {awardsAnalysed} adjudicaciones recientes analizadas · {dateLabel(analyzedAt)} · precios unitarios sin IVA
+      </p>
+
+      {ownResult && ownResult.length > 0 && (
+        <section className="rounded-xl border border-amber-200 bg-amber-50 p-5" aria-label="Resultado de este llamado">
+          <h3 className="font-semibold text-[#92400e]">Resultado de este llamado</h3>
+          <p className="mt-1 text-xs text-[#92400e]">Este llamado ya fue adjudicado; no se usa como referencia.</p>
+          <div className="mt-3">
+            <LinesTable lines={ownResult} />
+          </div>
+        </section>
+      )}
+
+      {items.length === 0 ? (
+        <p className="rounded-xl border border-[#e0f2fe] bg-white p-5 text-sm text-[#6b7280]">
+          Este llamado no tiene ítems con código de artículo, así que no podemos buscar adjudicaciones comparables.
+        </p>
+      ) : (
+        items.map((market, i) => <ItemBlock key={`${market.item.itemNumber}-${i}`} market={market} />)
+      )}
+
+      {competitors.length > 0 && (
+        <section className="rounded-xl border border-[#e0f2fe] bg-white p-5 shadow-sm">
+          <h3 className="mb-2 font-semibold text-[#0c1e3c]">Quién ganó estos artículos</h3>
+          <ul className="divide-y divide-[#e0f2fe] text-sm">
+            {competitors.slice(0, 10).map((c, i) => (
+              <li key={`${c.rut}-${i}`} className="flex flex-wrap items-baseline justify-between gap-2 py-2">
+                <span className="text-[#0c1e3c]">{c.name}</span>
+                <span className="text-xs text-[#6b7280]">
+                  ganó {c.timesWon} de {c.timesParticipated}
+                  {c.lastSeen ? ` · última ${dateLabel(c.lastSeen)}` : ''}
+                </span>
+              </li>
+            ))}
+          </ul>
+        </section>
+      )}
+
+      {summary && (
+        <section className="rounded-xl border border-blue-100 bg-blue-50 p-5">
+          <h3 className="mb-2 font-semibold text-[#0c1e3c]">Análisis IA</h3>
+          <div className="whitespace-pre-wrap text-sm text-[#0c1e3c]">{summary}</div>
+        </section>
+      )}
+    </div>
+  )
+}

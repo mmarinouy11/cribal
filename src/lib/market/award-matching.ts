@@ -248,7 +248,11 @@ export function displayCharacteristicValue(value: string): string {
  */
 export function characteristicsLabel(characteristics: Record<string, string> | undefined, max = 3): string {
   const entries = Object.entries(characteristics ?? {}).filter(([, v]) => v.trim())
-  entries.sort(([a], [b]) => Number(IGNORED_LABELS.has(plain(a))) - Number(IGNORED_LABELS.has(plain(b))))
+  // Stored as jsonb, the table order is lost (keys come back sorted), so rank:
+  // measured values first ("Potencia 18.000 BTU/h"), then text, colour/brand last.
+  const rank = ([label, value]: [string, string]) =>
+    IGNORED_LABELS.has(plain(label)) ? 2 : /\d/.test(value) ? 0 : 1
+  entries.sort((a, b) => rank(a) - rank(b))
   return entries
     .slice(0, max)
     .map(([label, value]) => `${label} ${displayCharacteristicValue(value)}`)
