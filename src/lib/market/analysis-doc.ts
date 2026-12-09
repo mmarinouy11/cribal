@@ -1,0 +1,72 @@
+import type { TenderItem } from '@/lib/scraper/arce-parser'
+import type { ExclusionReason, MarketLine, ReferenceStats } from './award-matching'
+
+// The per-item market analysis (MKT1), stored as a versioned JSON document in
+// MarketAnalysis.adjudications — no schema change. Version 1 (before MKT1) was
+// a plain array of AdjudicationRecord and is still rendered as before.
+//
+// The same document carries the background job's state, so the Mercado tab can
+// show "Analizando mercado… (N de M adjudicaciones)" and refresh when done.
+
+export const MARKET_DOC_VERSION = 2
+
+/** A running job whose heartbeat is older than this was interrupted (deploy, crash). */
+export const STALE_JOB_MS = 5 * 60 * 1000
+
+export interface ItemMarket {
+  item: TenderItem
+  exact: MarketLine[]
+  sameArticle: MarketLine[]
+  excluded: { line: MarketLine; reason: ExclusionReason }[]
+  /** Main reference over the exact matches (largest unit + currency bucket). */
+  reference: ReferenceStats | null
+  /** Reference over "mismo artículo, otras características". */
+  sameArticleReference: ReferenceStats | null
+}
+
+export interface MarketDocV2 {
+  version: 2
+  status: 'running' | 'done' | 'error'
+  progress: { done: number; total: number }
+  startedAt: string
+  /** Updated at every step of a running job. */
+  heartbeatAt: string
+  finishedAt: string | null
+  /** Spanish message shown with "Reintentar". */
+  error: string | null
+  items: ItemMarket[]
+  /** This very tender's award lines, when it is already adjudicated. */
+  ownResult: MarketLine[] | null
+  awardsAnalysed: number
+}
+
+export function runningDoc(now: Date): MarketDocV2 {
+  const iso = now.toISOString()
+  return {
+    version: 2,
+    status: 'running',
+    progress: { done: 0, total: 0 },
+    startedAt: iso,
+    heartbeatAt: iso,
+    finishedAt: null,
+    error: null,
+    items: [],
+    ownResult: null,
+    awardsAnalysed: 0,
+  }
+}
+
+/** The v2 document stored in `adjudications`, or null for the old (v1) shape. */
+export function readMarketDoc(value: unknown): MarketDocV2 | null {
+  if (!value || typeof value !== 'object' || Array.isArray(value)) return null
+  const doc = value as Partial<MarketDocV2>
+  return doc.version === MARKET_DOC_VERSION ? (value as MarketDocV2) : null
+}
+
+export type MarketJobState = 'running' | 'done' | 'error' | 'interrupted'
+
+/** The state to show: a running job without heartbeat for 5 minutes was interrupted. */
+export function jobState(doc: MarketDocV2, now: Date): MarketJobState {
+  if (doc.status !== 'running') return doc.status
+  return now.getTime() - new Date(doc.heartbeatAt).getTime() > STALE_JOB_MS ? 'interrupted' : 'running'
+}

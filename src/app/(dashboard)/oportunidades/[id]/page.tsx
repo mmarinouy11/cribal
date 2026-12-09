@@ -1,4 +1,5 @@
 import Link from 'next/link'
+import { itemSummaryLine } from '@/lib/market/format'
 import { isLegacyWordUrl } from '@/lib/pliego/document-text'
 import { UNKNOWN_CLOSING_LABEL } from '@/lib/opportunities/closing-evidence'
 import { notFound, redirect } from 'next/navigation'
@@ -22,7 +23,8 @@ import { ConditionsPanel } from '@/components/opportunity/conditions-panel'
 import { ProposalGenerator } from '@/components/proposal/proposal-generator'
 import { DetailTabs, type DetailTab } from '@/components/opportunity/detail-tabs'
 import { EnrichButton } from '@/components/opportunity/enrich-button'
-import { MarketPanel, type MarketAnalysisView } from '@/components/opportunity/market-panel'
+import { MarketPanel, type ItemAnalysisView, type MarketAnalysisView } from '@/components/opportunity/market-panel'
+import { jobState, readMarketDoc } from '@/lib/market/analysis-doc'
 import { PliegoChat } from '@/components/opportunity/pliego-chat'
 import { scoreColorClass } from '@/components/ui/score-badge'
 import { getBusinessDaysUntilClosing, urgencyLevel, URGENCY_META } from '@/lib/urgency-utils'
@@ -39,7 +41,7 @@ import { closingCellLabel, CLOSING_TONE_CLASS } from '@/lib/opportunities/closin
 import { cn } from '@/lib/cn'
 import { parseConditions } from '@/lib/conditions'
 import type { ProposalBranding } from '@/lib/export/proposal-docx'
-import { formatItemQuantity, type TenderItem } from '@/lib/scraper/arce-parser'
+import type { TenderItem } from '@/lib/scraper/arce-parser'
 import type {
   AdjudicationRecord,
   CompetitorProfile,
@@ -174,15 +176,30 @@ export default async function OpportunityDetailPage({
     brandColorSecondary: companyProfile?.brandColorSecondary ?? null,
   }
 
-  const marketAnalysis: MarketAnalysisView | null = marketRow
-    ? {
-        adjudications: marketRow.adjudications as unknown as AdjudicationRecord[],
-        competitors: marketRow.competitors as unknown as CompetitorProfile[],
-        priceRange: marketRow.priceRange as unknown as PriceIntelligence,
-        summary: marketRow.summary,
-        analyzedAt: marketRow.analyzedAt.toISOString(),
-      }
-    : null
+  // Per-item analyses (MKT1, v2 document) and older ones (v1 arrays).
+  const marketDoc = marketRow ? readMarketDoc(marketRow.adjudications) : null
+  const itemAnalysis: ItemAnalysisView | null =
+    marketRow && marketDoc
+      ? {
+          doc: marketDoc,
+          state: jobState(marketDoc, new Date()),
+          competitors: Array.isArray(marketRow.competitors)
+            ? (marketRow.competitors as unknown as CompetitorProfile[])
+            : [],
+          summary: marketRow.summary,
+          analyzedAt: marketRow.analyzedAt.toISOString(),
+        }
+      : null
+  const marketAnalysis: MarketAnalysisView | null =
+    marketRow && !marketDoc && Array.isArray(marketRow.adjudications)
+      ? {
+          adjudications: marketRow.adjudications as unknown as AdjudicationRecord[],
+          competitors: marketRow.competitors as unknown as CompetitorProfile[],
+          priceRange: marketRow.priceRange as unknown as PriceIntelligence,
+          summary: marketRow.summary,
+          analyzedAt: marketRow.analyzedAt.toISOString(),
+        }
+      : null
 
   const scoreWidth = `${Math.max(0, Math.min(10, opportunity.score)) * 10}%`
   const closingHasPassed =
@@ -420,18 +437,18 @@ export default async function OpportunityDetailPage({
                       <thead className="bg-[#f0f9ff]">
                         <tr className="text-left text-xs uppercase text-[#6b7280]">
                           <th className="px-4 py-2">Ítem #</th>
-                          <th className="px-4 py-2">Nombre</th>
+                          <th className="px-4 py-2">Pedido</th>
                           <th className="px-4 py-2">Cód. Artículo</th>
-                          <th className="px-4 py-2">Cantidad</th>
                         </tr>
                       </thead>
                       <tbody className="divide-y divide-[#e0f2fe]">
                         {items.map((item, i) => (
                           <tr key={`${item.itemNumber}-${i}`}>
                             <td className="px-4 py-2 text-[#6b7280]">{item.itemNumber}</td>
-                            <td className="px-4 py-2 text-[#0c1e3c]">{item.name}</td>
+                            <td className="px-4 py-2 text-[#0c1e3c]" title={item.name}>
+                              {itemSummaryLine(item)}
+                            </td>
                             <td className="px-4 py-2 text-[#6b7280]">{item.articleCode ?? '—'}</td>
-                            <td className="px-4 py-2 text-[#6b7280]">{formatItemQuantity(item.quantity) ?? '—'}</td>
                           </tr>
                         ))}
                       </tbody>
@@ -552,6 +569,7 @@ export default async function OpportunityDetailPage({
           <MarketPanel
             opportunityId={opportunity.id}
             status={opportunity.status}
+            itemAnalysis={itemAnalysis}
             analysis={marketAnalysis}
           />
         )}
