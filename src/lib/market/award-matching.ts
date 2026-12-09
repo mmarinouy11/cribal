@@ -1,0 +1,256 @@
+import type { AwardLine, TenderItem } from '@/lib/scraper/arce-parser'
+
+// Matching past award lines to a tender item, and the price references shown
+// per item in the Mercado tab. Pure: no Prisma, no network.
+//
+//  exact       same article code AND the same normalised key characteristics
+//              ("18000 BTU / H" → btu_h:18000, "60 X 60 CM X CM" → 60x60cm,
+//              "20 KG" → kg:20). Colour is shown but never matched on.
+//  sameArticle same code, different or unknown characteristics.
+//  excluded    same code but not usable as a price: labour charges / hourly /
+//              unpriced lines, a unit or a currency that cannot be compared.
+// Lines of other article codes are not returned at all.
+
+/** An award line with the award's own facts (where/when it was adjudicated). */
+export interface MarketLine extends AwardLine {
+  /** ARCE id of the adjudication page. */
+  awardId: string
+  url: string
+  /** ISO purchase/resolution date of the award, when known. */
+  date: string | null
+  organismo: string | null
+}
+
+export type ExclusionReason = 'kind' | 'no_price' | 'unit' | 'currency'
+
+export interface AwardGroups {
+  exact: MarketLine[]
+  sameArticle: MarketLine[]
+  excluded: { line: MarketLine; reason: ExclusionReason }[]
+}
+
+export interface ReferenceStats {
+  unit: string
+  currency: string
+  n: number
+  median: number
+  min: number
+  max: number
+  /** The newest price (by award date). */
+  last: { date: string | null; price: number }
+}
+
+// Characteristics shown but never used to tell items apart.
+const IGNORED_LABELS = new Set(['color', 'colour', 'marca', 'modelo'])
+
+function plain(text: string): string {
+  return text
+    .normalize('NFD')
+    .replace(/[̀-ͯ]/g, '')
+    .toLowerCase()
+    .replace(/\s+/g, ' ')
+    .trim()
+}
+
+/**
+ * A number as ARCE writes it: "18.000" → 18000 (thousands), "1.40" → 1.4,
+ * "2,50" → 2.5, "1.234,5" → 1234.5.
+ */
+export function parseLooseNumber(raw: string): number | null {
+  const t = raw.trim()
+  if (!/^\d[\d.,]*$/.test(t)) return null
+  let n: number
+  if (t.includes(',')) n = Number(t.replace(/\./g, '').replace(',', '.'))
+  else if (/^\d{1,3}(\.\d{3})+$/.test(t)) n = Number(t.replace(/\./g, ''))
+  else n = Number(t)
+  return Number.isFinite(n) ? n : null
+}
+
+function unitKey(unit: string): string {
+  return plain(unit)
+    .replace(/\s*\/\s*/g, '_')
+    .replace(/\s+/g, '')
+}
+
+const NUM = String.raw`\d[\d.,]*`
+
+/**
+ * Normalised value of one characteristic, for matching:
+ *  - dimensions "60 X 60 CM X CM" → "60x60cm", "1.40 X 1.40 X 0.50 M" → "1.4x1.4x0.5m";
+ *  - a number with a unit "18000 BTU / H" → "btu_h:18000", "20 KG" → "kg:20";
+ *  - anything else: lower-case text without accents ("BOLSA" → "bolsa").
+ */
+export function normalizeCharacteristicValue(value: string): string {
+  const v = plain(value)
+  const dims = new RegExp(String.raw`^(${NUM})\s*x\s*(${NUM})(?:\s*x\s*(${NUM}))?\s*([a-z]+)?`).exec(v)
+  if (dims) {
+    const nums = [dims[1], dims[2], dims[3]].filter((x): x is string => Boolean(x)).map((x) => parseLooseNumber(x))
+    if (nums.every((x) => x !== null)) return `${nums.join('x')}${dims[4] ?? ''}`
+  }
+  const withUnit = new RegExp(String.raw`^(${NUM})\s*([^\d\s.,].*)$`).exec(v)
+  if (withUnit) {
+    const n = parseLooseNumber(withUnit[1])
+    if (n !== null) return `${unitKey(withUnit[2])}:${n}`
+  }
+  const bare = parseLooseNumber(v)
+  if (bare !== null) return String(bare)
+  return v
+}
+
+/** The characteristics used for matching: normalised label → normalised value. */
+export function keyCharacteristics(characteristics: Record<string, string> | undefined): Map<string, string> {
+  const out = new Map<string, string>()
+  for (const [label, value] of Object.entries(characteristics ?? {})) {
+    const key = plain(label)
+    if (!key || IGNORED_LABELS.has(key) || !value.trim()) continue
+    out.set(key, normalizeCharacteristicValue(value))
+  }
+  return out
+}
+
+const UNIT_ALIASES: Record<string, string> = {
+  unidad: 'UNIDAD',
+  unidades: 'UNIDAD',
+  un: 'UNIDAD',
+  u: 'UNIDAD',
+  unid: 'UNIDAD',
+  kg: 'KG',
+  kilo: 'KG',
+  kilos: 'KG',
+  kilogramo: 'KG',
+  kilogramos: 'KG',
+  m2: 'M2',
+  'metro cuadrado': 'M2',
+  'metros cuadrados': 'M2',
+  m3: 'M3',
+  'metro cubico': 'M3',
+  'metros cubicos': 'M3',
+  lt: 'LITRO',
+  lts: 'LITRO',
+  litro: 'LITRO',
+  litros: 'LITRO',
+  hora: 'HORA',
+  horas: 'HORA',
+}
+
+/** Unit of measure normalised for comparison ("Unidades" → "UNIDAD"); null when unknown. */
+export function normalizeUnit(unit: string | null | undefined): string | null {
+  if (!unit || !unit.trim()) return null
+  const p = plain(unit)
+  return UNIT_ALIASES[p] ?? p.toUpperCase()
+}
+
+function newestFirst(a: MarketLine, b: MarketLine): number {
+  if (a.date === b.date) return 0
+  if (a.date === null) return 1
+  if (b.date === null) return -1
+  return a.date < b.date ? 1 : -1
+}
+
+/**
+ * The award lines of `tenderItem`'s article, grouped as exact / sameArticle /
+ * excluded (see the module comment), each newest first.
+ */
+export function groupAwardLines(tenderItem: TenderItem, lines: readonly MarketLine[]): AwardGroups {
+  const groups: AwardGroups = { exact: [], sameArticle: [], excluded: [] }
+  if (!tenderItem.articleCode) return groups
+  const wanted = keyCharacteristics(tenderItem.characteristics)
+  const tenderUnit = normalizeUnit(tenderItem.unit)
+  const tenderCurrency = tenderItem.currency ?? null
+
+  for (const line of lines) {
+    if (line.articleCode !== tenderItem.articleCode) continue
+    if (line.kind !== 'article') {
+      groups.excluded.push({ line, reason: line.unitPriceNoTax === null && line.kind === 'other' ? 'no_price' : 'kind' })
+      continue
+    }
+    if (line.unitPriceNoTax === null) {
+      groups.excluded.push({ line, reason: 'no_price' })
+      continue
+    }
+    const lineUnit = normalizeUnit(line.unit)
+    if (tenderUnit && lineUnit && tenderUnit !== lineUnit) {
+      groups.excluded.push({ line, reason: 'unit' })
+      continue
+    }
+    if (tenderCurrency && line.currency !== tenderCurrency) {
+      groups.excluded.push({ line, reason: 'currency' })
+      continue
+    }
+    const got = keyCharacteristics(line.characteristics)
+    const same = [...wanted].every(([label, value]) => got.get(label) === value)
+    ;(same ? groups.exact : groups.sameArticle).push(line)
+  }
+
+  groups.exact.sort(newestFirst)
+  groups.sameArticle.sort(newestFirst)
+  groups.excluded.sort((a, b) => newestFirst(a.line, b.line))
+  return groups
+}
+
+function round2(n: number): number {
+  return Math.round(n * 100) / 100
+}
+
+/**
+ * Price references of a group, one per unit + currency (never mixed), largest
+ * sample first: median, last (newest), min–max and n. Only 'article' lines
+ * with a unit price count.
+ */
+export function referenceStats(lines: readonly MarketLine[]): ReferenceStats[] {
+  const buckets = new Map<string, MarketLine[]>()
+  for (const line of lines) {
+    if (line.kind !== 'article' || line.unitPriceNoTax === null) continue
+    const unit = normalizeUnit(line.unit) ?? 'SIN UNIDAD'
+    const key = `${line.currency}|${unit}`
+    const list = buckets.get(key) ?? []
+    list.push(line)
+    buckets.set(key, list)
+  }
+  const out: ReferenceStats[] = []
+  for (const [key, list] of buckets) {
+    const [currency, unit] = key.split('|')
+    const prices = list.map((l) => l.unitPriceNoTax as number).sort((a, b) => a - b)
+    const mid = Math.floor(prices.length / 2)
+    const median = prices.length % 2 ? prices[mid] : (prices[mid - 1] + prices[mid]) / 2
+    const newest = [...list].sort(newestFirst)[0]
+    out.push({
+      unit,
+      currency,
+      n: prices.length,
+      median: round2(median),
+      min: prices[0],
+      max: prices[prices.length - 1],
+      last: { date: newest.date, price: newest.unitPriceNoTax as number },
+    })
+  }
+  return out.sort((a, b) => b.n - a.n || (a.currency === 'UYU' ? -1 : 1))
+}
+
+/**
+ * A characteristic for display: "18000 BTU / H" → "18.000 BTU/h", "20 KG" →
+ * "20 KG"; other values unchanged.
+ */
+export function displayCharacteristicValue(value: string): string {
+  const m = new RegExp(String.raw`^(${NUM})\s*([^\d\s.,].*)$`).exec(value.trim())
+  if (!m) return value.trim()
+  const n = parseLooseNumber(m[1])
+  if (n === null || /x/i.test(m[2].split(' ')[0] ?? '')) return value.trim()
+  const unit = m[2]
+    .replace(/\s*\/\s*/g, '/')
+    .replace(/\/([A-Z])$/, (_, c: string) => `/${c.toLowerCase()}`)
+  return `${n.toLocaleString('es-UY', { maximumFractionDigits: 2 })} ${unit}`
+}
+
+/**
+ * "Potencia 18.000 BTU/h · Tipo SPLIT": the key characteristics of an item
+ * (colour and other ignored labels last), for headers and the Detalle list.
+ */
+export function characteristicsLabel(characteristics: Record<string, string> | undefined, max = 3): string {
+  const entries = Object.entries(characteristics ?? {}).filter(([, v]) => v.trim())
+  entries.sort(([a], [b]) => Number(IGNORED_LABELS.has(plain(a))) - Number(IGNORED_LABELS.has(plain(b))))
+  return entries
+    .slice(0, max)
+    .map(([label, value]) => `${label} ${displayCharacteristicValue(value)}`)
+    .join(' · ')
+}
