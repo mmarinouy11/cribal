@@ -202,7 +202,7 @@ test('display helpers', () => {
 })
 
 test('end to end on the BICLIMA fixture: 9000 vs 12000 BTU are told apart', () => {
-  const html = readFileSync(join(__dirname, '../../scraper/__tests__/fixtures/award-biclima-1383180.html'), 'utf8')
+  const html = readFileSync(join(__dirname, '../../scraper/__tests__/fixtures/award-1383180.html'), 'utf8')
   const lines: MarketLine[] = parseAwardLines(html).map((l) => ({
     ...l,
     awardId: '1383180',

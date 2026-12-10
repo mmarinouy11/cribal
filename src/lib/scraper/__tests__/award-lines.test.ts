@@ -10,7 +10,7 @@ import { awardLineKind, currencyFromName, parseAdjudicationDetail, parseAwardLin
 const fixture = (name: string) => readFileSync(join(__dirname, 'fixtures', name), 'utf8')
 
 test('BICLIMA 1383180: every list is read — items 5–6 keep quantity and unit price', () => {
-  const lines = parseAwardLines(fixture('award-biclima-1383180.html'))
+  const lines = parseAwardLines(fixture('award-1383180.html'))
   assert.equal(lines.length, 2)
   const [l5, l6] = lines
   assert.equal(l5.itemNumber, 5)
@@ -29,14 +29,20 @@ test('BICLIMA 1383180: every list is read — items 5–6 keep quantity and unit
   assert.equal(l6.characteristics.Potencia, '12000 BTU / H')
 })
 
+test('BICLIMA 1383180: block 5 opens "Ítem Nº 2", block 6 opens "Ítem Nº 3" — decoys titled 5 / 6 are ignored', () => {
+  const [l5, l6] = parseAwardLines(fixture('award-1383180.html'))
+  assert.equal(l5.characteristics.Potencia, '9000 BTU / H')
+  assert.equal(l6.characteristics.Potencia, '12000 BTU / H')
+})
+
 test('characteristics come from THAT block only (the participants table after the last item is not read)', () => {
-  const [, l6] = parseAwardLines(fixture('award-biclima-1383180.html'))
+  const [, l6] = parseAwardLines(fixture('award-1383180.html'))
   assert.equal(Object.keys(l6.characteristics).length, 2)
   assert.ok(!Object.values(l6.characteristics).some((v) => v.includes('BICLIMA') || v.includes('FRIO SUR')))
 })
 
 test('the legacy per-item view gets the prices too (they were lost before)', () => {
-  const detail = parseAdjudicationDetail(fixture('award-biclima-1383180.html'))
+  const detail = parseAdjudicationDetail(fixture('award-1383180.html'))
   assert.deepEqual(
     detail.adjudicatedItems.map((i) => [i.itemNumber, i.unitPriceNoTax, i.unit]),
     [
@@ -74,7 +80,7 @@ test('LA 9/2026 (1380406): labour charges and hourly lines are kept but not arti
 })
 
 test('CD 268/2026: KG / M2 / M3 units and presentation / size characteristics', () => {
-  const lines = parseAwardLines(fixture('award-cd-268-2026.html'))
+  const lines = parseAwardLines(fixture('award-1385411.html'))
   assert.deepEqual(
     lines.map((l) => [l.itemNumber, l.unit, l.unitPriceNoTax]),
     [
@@ -97,20 +103,58 @@ test('Fiscalía: MIPYME preference and dollar prices', () => {
   assert.equal(line.kind, 'article')
 })
 
-test('tender call view (7044/2026): characteristics and item currency are captured', () => {
-  const { items } = parseTenderDetail(fixture('call-7044-2026.html'))
-  assert.equal(items.length, 2)
-  assert.deepEqual(items[0], {
-    itemNumber: 1,
-    name: 'EQUIPO DE AIRE ACONDICIONADO SPLIT',
-    articleCode: '17384',
-    quantity: '7,00 UNIDAD',
-    unit: 'UNIDAD',
-    characteristics: { Potencia: '18000 BTU / H', Tipo: 'SPLIT' },
-    currency: 'UYU',
-  })
-  assert.equal(items[1].currency, 'USD')
-  assert.deepEqual(items[1].characteristics, {})
+test('tender 1389707 (7044/2026): characteristics come from the modal each item opens', () => {
+  const { items } = parseTenderDetail(fixture('tender-1389707-llamado.html'))
+  assert.deepEqual(
+    items.map((i) => [i.itemNumber, i.characteristics?.Potencia, i.currency, i.quantity]),
+    [
+      [1, '18000 BTU / H', 'UYU', '7,00 UNIDAD'],
+      [2, '24000 BTU / H', 'UYU', '7,00 UNIDAD'],
+      [3, '12000 BTU / H', 'UYU', '7,00 UNIDAD'],
+    ]
+  )
+  assert.deepEqual(items[0].characteristics, { Potencia: '18000 BTU / H', Tipo: 'SPLIT' })
+})
+
+test('tender 1389472 (90044/2026): no openers — consistent modal numbers link items 1–8', () => {
+  const { items } = parseTenderDetail(fixture('tender-1389472-llamado.html'))
+  const sizes = ['12000 BTU / H', '9000 BTU / H', '18000 BTU / H', '24000 BTU / H']
+  assert.deepEqual(
+    items.map((i) => [i.itemNumber, i.articleCode, i.characteristics?.Potencia]),
+    [...sizes.map((s, k) => [k + 1, '17384', s]), ...sizes.map((s, k) => [k + 5, '8441', s])]
+  )
+})
+
+test('tender pages: inconsistent modal numbers are never used (no wrong attachment)', () => {
+  const block = (n: number) =>
+    `<div class="desc-item"><h3><span class="buy-item-title-small">Ítem Nº ${n}</span> AIRE <span class="cod-art">(Cód. Artículo 17384)</span></h3><ul class="list-inline"><li>Cantidad:</li><li>1,00 UNIDAD</li></ul></div>`
+  const modal = (id: string, n: number, v: string) =>
+    `<div class="modal" id="${id}"><h4>Características del Ítem Nº ${n}</h4><table><tr><td>Potencia</td><td>${v}</td></tr></table></div>`
+  // Two modals titled "Nº 1": ambiguous → nothing attached.
+  const dup = parseTenderDetail(`${block(1)}${block(2)}${modal('a', 1, '9000 BTU / H')}${modal('b', 1, '12000 BTU / H')}`)
+  assert.deepEqual(dup.items.map((i) => i.characteristics), [{}, {}])
+  // A modal numbered for an item that is not on the page → nothing attached.
+  const stray = parseTenderDetail(`${block(1)}${modal('a', 1, '9000 BTU / H')}${modal('b', 7, '12000 BTU / H')}`)
+  assert.deepEqual(stray.items.map((i) => i.characteristics), [{}])
+})
+
+test('award 1393634: items 1–4 with 18000/9000 and their prices (openers via href)', () => {
+  const lines = parseAwardLines(fixture('award-1393634.html'))
+  assert.deepEqual(
+    lines.map((l) => [l.itemNumber, l.characteristics.Potencia, l.unitPriceNoTax, l.supplier.name]),
+    [
+      [1, '18000 BTU / H', 21900, 'FRIO SUR SRL'],
+      [2, '9000 BTU / H', 11200, 'FRIO SUR SRL'],
+      [3, '18000 BTU / H', 20500, 'CLIMA NORTE SA'],
+      [4, '9000 BTU / H', 10000, 'CLIMA NORTE SA'],
+    ]
+  )
+})
+
+test('award pages never link by number: a block without opener gets no characteristics', () => {
+  const html = `<div class="desc-item"><h3><span class="buy-item-title-small">Ítem Nº 1</span> AIRE <span class="cod-art">(Cód. Artículo 17384)</span></h3><h4 class="provider-name">Proveedor: <strong>X</strong></h4><ul class="list-inline"><li>Cantidad:</li><li>1,00 UNIDAD</li><li>Precio unitario sin impuestos:</li><li>$ 10,00</li></ul></div>
+    <div class="modal" id="m1"><h4>Características del Ítem Nº 1</h4><table><tr><td>Potencia</td><td>9000 BTU / H</td></tr></table></div>`
+  assert.deepEqual(parseAwardLines(html)[0].characteristics, {})
 })
 
 test('LA 9/2026 call view parses name, quantity and unit correctly', () => {
