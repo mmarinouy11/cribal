@@ -47,12 +47,21 @@ function businessDaysPhrase(closingDate: Date, days: number, now: Date): string 
  * The "Cierra" cell for a closing date: "Sin fecha" (null), a muted "Cerró DD/MM"
  * once the closing instant has passed (for every state — the "Cerrada" badge lives
  * in the Estado column), or a future line "Vie 04/12 12:00" with a muted "en N días
- * hábiles" and an urgency tone.
+ * hábiles" and an urgency tone. A terminal opportunity (isTerminalOpportunity)
+ * with a future closing shows only the date: no countdown (empty secondary) and
+ * no urgency.
  */
-export function closingCellLabel(closingDate: Date | null, now: Date = new Date()): ClosingCell {
+export function closingCellLabel(
+  closingDate: Date | null,
+  now: Date = new Date(),
+  opts: { terminal?: boolean } = {}
+): ClosingCell {
   if (closingDate === null) return { kind: 'none' }
   if (isClosingInPast(closingDate, now)) {
     return { kind: 'closed', label: formatClosedShort(closingDate) }
+  }
+  if (opts.terminal) {
+    return { kind: 'future', primary: formatClosingShort(closingDate), secondary: '', tone: 'NORMAL' }
   }
   const businessDays = getBusinessDaysUntilClosing(closingDate, now)
   return {

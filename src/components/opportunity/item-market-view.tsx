@@ -4,12 +4,25 @@ import type { ItemMarket } from '@/lib/market/analysis-doc'
 import { formatItemQuantity } from '@/lib/scraper/arce-parser'
 import type { CompetitorProfile } from '@/lib/scraper/market-intelligence'
 import { cn } from '@/lib/cn'
+import { priceBarModel } from '@/lib/market/price-bar'
+import { PriceBar } from './price-bar'
 
 // Mercado tab, per tender item (MKT1). Prices are unit prices WITHOUT IVA, as
 // ARCE publishes them ("Precio unitario sin impuestos"); the currency is always
 // shown and never mixed.
 
-function LinesTable({ lines, muted = false }: { lines: MarketLine[]; muted?: boolean }) {
+const OUTLIER_TOOLTIP = 'Muy lejos de la mediana del resto; no se usa en la referencia.'
+
+function LinesTable({
+  lines,
+  muted = false,
+  outliers,
+}: {
+  lines: MarketLine[]
+  muted?: boolean
+  /** Indexes of atypical prices: shown greyed with an "Atípico" badge. */
+  outliers?: ReadonlySet<number>
+}) {
   return (
     <div className="overflow-x-auto">
       <table className={cn('w-full text-sm', muted && 'text-[#94a3b8]')}>
@@ -28,51 +41,73 @@ function LinesTable({ lines, muted = false }: { lines: MarketLine[]; muted?: boo
           </tr>
         </thead>
         <tbody className="divide-y divide-[#e0f2fe]">
-          {lines.map((line, i) => (
-            <tr key={`${line.awardId}-${line.itemNumber}-${i}`} className="align-top">
-              <td className="whitespace-nowrap py-2 pr-3 text-[#6b7280]">{dateLabel(line.date)}</td>
-              <td className={cn('whitespace-nowrap py-2 pr-3 font-semibold', muted ? '' : 'text-[#0c1e3c]')}>
-                {line.unitPriceNoTax !== null ? formatPrice(line.unitPriceNoTax, line.currency) : '—'}
-                {line.unit && line.unit !== 'UNIDAD' && (
-                  <span className="ml-1 text-xs font-normal text-[#6b7280]">/ {line.unit}</span>
-                )}
-              </td>
-              <td className="max-w-[200px] py-2 pr-3 text-xs text-[#475569]">
-                {characteristicsLabel(line.characteristics) || '—'}
-              </td>
-              <td className="max-w-[220px] py-2 pr-3 text-xs text-[#475569]">
-                {line.variation ? (
-                  <span className="line-clamp-2" title={line.variation}>
-                    {line.variation}
-                  </span>
-                ) : (
-                  '—'
-                )}
-              </td>
-              <td className="whitespace-nowrap py-2 pr-3 text-[#6b7280]">
-                {line.quantity !== null ? line.quantity.toLocaleString('es-UY') : '—'}
-              </td>
-              <td className="max-w-[200px] py-2 pr-3">
-                <span className={muted ? '' : 'text-[#0c1e3c]'}>{line.supplier.name || '—'}</span>
-                {line.mipyme && (
-                  <span
-                    className="ml-1.5 inline-flex rounded-full bg-[#ecfdf5] px-1.5 py-0.5 text-[10px] font-medium text-[#047857]"
-                    title={`Régimen de preferencia: ${line.mipyme}`}
+          {lines.map((line, i) => {
+            const atypical = outliers?.has(i) ?? false
+            return (
+              <tr
+                key={`${line.awardId}-${line.itemNumber}-${i}`}
+                className={cn('align-top', atypical && 'text-[#94a3b8] [&_*]:!text-[#94a3b8]')}
+              >
+                <td className="whitespace-nowrap py-2 pr-3 text-[#6b7280]">{dateLabel(line.date)}</td>
+                <td className={cn('whitespace-nowrap py-2 pr-3 font-semibold', muted ? '' : 'text-[#0c1e3c]')}>
+                  {line.unitPriceNoTax !== null ? formatPrice(line.unitPriceNoTax, line.currency) : '—'}
+                  {atypical && (
+                    <span
+                      className="ml-1.5 inline-flex rounded-full bg-[#f1f5f9] px-1.5 py-0.5 text-[10px] font-medium"
+                      title={OUTLIER_TOOLTIP}
+                    >
+                      Atípico
+                    </span>
+                  )}
+                  {line.unit && line.unit !== 'UNIDAD' && (
+                    <span className="ml-1 text-xs font-normal text-[#6b7280]">/ {line.unit}</span>
+                  )}
+                </td>
+                <td className="max-w-[200px] py-2 pr-3 text-xs text-[#475569]">
+                  {characteristicsLabel(line.characteristics) || '—'}
+                </td>
+                <td className="max-w-[220px] py-2 pr-3 text-xs text-[#475569]">
+                  {line.variation ? (
+                    <span className="line-clamp-2" title={line.variation}>
+                      {line.variation}
+                    </span>
+                  ) : (
+                    '—'
+                  )}
+                </td>
+                <td className="whitespace-nowrap py-2 pr-3 text-[#6b7280]">
+                  {line.quantity !== null ? line.quantity.toLocaleString('es-UY') : '—'}
+                </td>
+                <td className="max-w-[200px] py-2 pr-3">
+                  <span className={muted ? '' : 'text-[#0c1e3c]'}>{line.supplier.name || '—'}</span>
+                  {line.mipyme && (
+                    <span
+                      className="ml-1.5 inline-flex rounded-full bg-[#ecfdf5] px-1.5 py-0.5 text-[10px] font-medium text-[#047857]"
+                      title={`Régimen de preferencia: ${line.mipyme}`}
+                    >
+                      MIPYME
+                    </span>
+                  )}
+                </td>
+                <td
+                  className="max-w-[160px] truncate py-2 pr-3 text-xs text-[#6b7280]"
+                  title={line.organismo ?? undefined}
+                >
+                  {line.organismo ?? '—'}
+                </td>
+                <td className="py-2">
+                  <a
+                    href={line.url}
+                    target="_blank"
+                    rel="noopener noreferrer"
+                    className="text-[#0e7490] hover:underline"
                   >
-                    MIPYME
-                  </span>
-                )}
-              </td>
-              <td className="max-w-[160px] truncate py-2 pr-3 text-xs text-[#6b7280]" title={line.organismo ?? undefined}>
-                {line.organismo ?? '—'}
-              </td>
-              <td className="py-2">
-                <a href={line.url} target="_blank" rel="noopener noreferrer" className="text-[#0e7490] hover:underline">
-                  Ver
-                </a>
-              </td>
-            </tr>
-          ))}
+                    Ver
+                  </a>
+                </td>
+              </tr>
+            )
+          })}
         </tbody>
       </table>
     </div>
@@ -86,14 +121,32 @@ const EXCLUSION_LABEL: Record<string, string> = {
   currency: 'otra moneda',
 }
 
-function ItemBlock({ market }: { market: ItemMarket }) {
+function ItemBlock({ market, yourPrice }: { market: ItemMarket; yourPrice?: number | null }) {
   const { item } = market
+  const outlierSet = new Set(market.outliers ?? [])
+  const bar = priceBarModel(
+    market.exact.filter((_, i) => !outlierSet.has(i)),
+    market.reference,
+    yourPrice
+  )
   const chars = characteristicsLabel(item.characteristics)
   const qty = formatItemQuantity(item.quantity)
-  const header = [`Ítem ${item.itemNumber}`, item.name, chars, qty].filter(Boolean).join(' · ')
+  const outlierCount = market.outliers?.length ?? 0
+  const header = [
+    `Ítem ${item.itemNumber}`,
+    item.name,
+    chars,
+    qty,
+    outlierCount > 0 ? `${outlierCount} ${outlierCount === 1 ? 'atípico excluido' : 'atípicos excluidos'}` : '',
+  ]
+    .filter(Boolean)
+    .join(' · ')
   const empty = market.exact.length === 0 && market.sameArticle.length === 0
   return (
-    <section className="rounded-xl border border-[#e0f2fe] bg-white p-5 shadow-sm" aria-label={`Ítem ${item.itemNumber}`}>
+    <section
+      className="rounded-xl border border-[#e0f2fe] bg-white p-5 shadow-sm"
+      aria-label={`Ítem ${item.itemNumber}`}
+    >
       <h3 className="font-semibold text-[#0c1e3c]">{header}</h3>
       {item.currency && item.currency !== 'UYU' && (
         <p className="mt-0.5 text-xs text-[#6b7280]">Moneda del ítem: {item.currency}</p>
@@ -108,9 +161,10 @@ function ItemBlock({ market }: { market: ItemMarket }) {
               ? referenceLine(market.reference)
               : 'Sin precios con las mismas características; mirá las de otras características abajo.'}
           </p>
+          {bar && <PriceBar model={bar} />}
           {market.exact.length > 0 && (
             <div className="mt-3">
-              <LinesTable lines={market.exact} />
+              <LinesTable lines={market.exact} outliers={outlierSet} />
             </div>
           )}
         </>

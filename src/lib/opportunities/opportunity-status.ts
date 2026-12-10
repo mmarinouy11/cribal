@@ -105,3 +105,19 @@ const ALLOWED_TRANSITIONS: Record<OpportunityStatus, OpportunityStatus[]> = {
 export function canTransition(from: OpportunityStatus, to: OpportunityStatus): boolean {
   return ALLOWED_TRANSITIONS[from].includes(to)
 }
+
+/**
+ * Terminal opportunity: closed, discarded, or with a registered outcome. Such an
+ * opportunity never shows a closing countdown or urgency, even when its closing
+ * date is still in the future (e.g. closed by hand before the deadline).
+ */
+export function isTerminalOpportunity(opp: {
+  status: OpportunityStatus
+  outcome?: OpportunityOutcome | null
+}): boolean {
+  return (
+    opp.status === OpportunityStatus.CERRADA ||
+    opp.status === OpportunityStatus.DESESTIMADA ||
+    opp.outcome != null
+  )
+}

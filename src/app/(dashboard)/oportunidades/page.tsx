@@ -25,6 +25,7 @@ import { truncate } from '@/lib/format'
 import { formatWallDate } from '@/lib/dates'
 import { opportunityPedido, opportunityCallLabel } from '@/lib/opportunities/opportunity-labels'
 import { loadPedidoItemNames } from '@/lib/opportunities/pedido-items'
+import { isTerminalOpportunity } from '@/lib/opportunities/opportunity-status'
 import { closingCellLabel, CLOSING_TONE_CLASS } from '@/lib/opportunities/closing-cell'
 import {
   effectiveStatus,
@@ -258,7 +259,7 @@ export default async function OpportunitiesPage({
                 const rowStyle = closedRowStyle(closed)
                 const pedido = opportunityPedido(opp, pedidoItems.get(opp.id))
                 const call = opportunityCallLabel(opp, { shortType: true })
-                const cierra = closingCellLabel(opp.closingDate, now)
+                const cierra = closingCellLabel(opp.closingDate, now, { terminal: isTerminalOpportunity(opp) })
                 return (
                   <ClickableRow key={opp.id} href={`/oportunidades/${opp.id}`} className={rowStyle.row}>
                     <Td
@@ -278,9 +279,11 @@ export default async function OpportunitiesPage({
                           <div className={cn('text-xs font-medium', closed ? CLOSED_TEXT : 'text-[#0c1e3c]')}>
                             {cierra.primary}
                           </div>
-                          <div className={cn('text-[11px]', CLOSING_TONE_CLASS[cierra.tone])}>
-                            {cierra.secondary}
-                          </div>
+                          {cierra.secondary && (
+                            <div className={cn('text-[11px]', CLOSING_TONE_CLASS[cierra.tone])}>
+                              {cierra.secondary}
+                            </div>
+                          )}
                         </div>
                       )}
                     </Td>

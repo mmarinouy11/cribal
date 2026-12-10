@@ -11,10 +11,11 @@ import { loadOpportunityItems } from '@/lib/opportunities/load-items'
 import {
   groupAwardLines,
   referenceStats,
-  characteristicsLabel,
   type MarketLine,
 } from '@/lib/market/award-matching'
-import { jobState, readMarketDoc, runningDoc, type ItemMarket, type MarketDocV2 } from '@/lib/market/analysis-doc'
+import { buildMarketSummaryPrompt, SUMMARY_SYSTEM, type SummaryPromptInput } from '@/lib/market/summary-prompt'
+import { parseConditions } from '@/lib/conditions'
+import { jobState, readMarketDoc, refineItemMarket, runningDoc, type ItemMarket, type MarketDocV2 } from '@/lib/market/analysis-doc'
 
 // Market analysis per tender item (MKT1). For each article code of the
 // opportunity it reads the ARCE award (ADJ) feed, fetches the award pages
@@ -242,76 +243,27 @@ function marketLines(tenderId: string, detail: ReturnType<typeof parseAdjudicati
 export function buildItemMarkets(items: TenderItem[], lines: MarketLine[]): ItemMarket[] {
   return items.map((item) => {
     const groups = groupAwardLines(item, lines)
-    return {
+    // Outliers flagged and excluded from the reference (refineItemMarket).
+    return refineItemMarket({
       item,
       ...groups,
-      reference: referenceStats(groups.exact)[0] ?? null,
+      reference: null,
       sameArticleReference: referenceStats(groups.sameArticle)[0] ?? null,
-    }
+    })
   })
 }
 
 // --- AI summary -----------------------------------------------------------------
 
-function money(n: number, currency: string): string {
-  return `${currency} ${n.toLocaleString('es-UY', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`
-}
-
 /**
- * Summary of the per-item references. The prompt carries only public tender
- * and award data (items, award prices, suppliers) — never the company's data.
+ * Summary of the per-item references. The prompt (lib/market/summary-prompt.ts)
+ * carries only public tender and award data, plus this opportunity's own pliego
+ * analysis when it exists — never other company data.
  */
-async function generateSummary(
-  title: string,
-  organismo: string,
-  itemMarkets: ItemMarket[],
-  competitors: CompetitorProfile[]
-): Promise<string | null> {
+async function generateSummary(input: SummaryPromptInput): Promise<string | null> {
   const client = new Anthropic({ apiKey: process.env.ANTHROPIC_API_KEY })
-  const system = `Sos un analista de inteligencia de mercado para licitaciones del Estado uruguayo.
-Analizás precios históricos de adjudicaciones, ítem por ítem, para ayudar a preparar ofertas competitivas.
-
-Respondé SOLO en español. Sé concreto y accionable. Los precios son unitarios SIN IVA.`
-
-  const itemLines = itemMarkets
-    .map((m) => {
-      const head = `Ítem ${m.item.itemNumber}: ${m.item.name}${
-        characteristicsLabel(m.item.characteristics) ? ` (${characteristicsLabel(m.item.characteristics)})` : ''
-      } — cantidad ${m.item.quantity ?? 'sin dato'}`
-      const ref = m.reference
-        ? `mismas características: mediana ${money(m.reference.median, m.reference.currency)} por ${m.reference.unit}, última ${money(m.reference.last.price, m.reference.currency)}, rango ${money(m.reference.min, m.reference.currency)}–${money(m.reference.max, m.reference.currency)}, ${m.reference.n} precios`
-        : 'sin adjudicaciones con las mismas características'
-      const other = m.sameArticleReference
-        ? `; mismo artículo con otras características: mediana ${money(m.sameArticleReference.median, m.sameArticleReference.currency)} (${m.sameArticleReference.n} precios)`
-        : ''
-      const offered = [...new Set(m.exact.map((l) => l.variation).filter((v): v is string => Boolean(v)))].slice(0, 5)
-      return `- ${head}\n  ${ref}${other}${offered.length ? `\n  Ofrecido antes: ${offered.join('; ')}` : ''}`
-    })
-    .join('\n')
-
-  const competitorLines = competitors
-    .slice(0, 8)
-    .map((c) => `- ${c.name}: ganó ${c.timesWon} de ${c.timesParticipated}, organismos: ${c.organisms.slice(0, 3).join(', ')}`)
-    .join('\n')
-
-  const user = `Licitación: ${title}
-Organismo: ${organismo}
-
-Referencias de precio por ítem (adjudicaciones recientes del mismo artículo):
-${itemLines || 'Sin ítems.'}
-
-Proveedores que ganaron estos artículos:
-${competitorLines || 'Sin datos.'}
-
-IMPORTANTE: compará siempre por ítem y por unidad; nunca mezcles monedas ni unidades. Si un ítem no tiene referencias, decilo.
-
-Generá un análisis con:
-1. Lectura de precios por ítem (dónde hay referencia sólida y dónde no)
-2. Principales competidores y qué ofrecieron
-3. Estrategia de precio recomendada por ítem
-4. Riesgos o advertencias
-
-Máximo 450 palabras. Formato: secciones con títulos en negrita.`
+  const system = SUMMARY_SYSTEM
+  const user = buildMarketSummaryPrompt(input)
 
   try {
     const response = await client.messages.create({
@@ -457,7 +409,13 @@ export async function runMarketAnalysisJob(scope: CompanyScope, opportunityId: s
   doc.items = buildItemMarkets(items, lines)
   doc.awardsAnalysed = parsed.length
   const competitors = buildCompetitorMap(parsed, codes)
-  const summary = await generateSummary(opportunity.title, opportunity.organismo ?? '', doc.items, competitors)
+  const summary = await generateSummary({
+    title: opportunity.title,
+    organismo: opportunity.organismo ?? '',
+    items: doc.items,
+    competitors,
+    conditions: parseConditions(opportunity.conditionsAnalysis),
+  })
 
   doc.status = 'done'
   doc.finishedAt = new Date().toISOString()

@@ -135,51 +135,6 @@ export function LegacyMarketView({ analysis }: { analysis: MarketAnalysisView })
         )}
       </Card>
 
-      {/* Inteligencia de precios */}
-      <Card>
-        <h2 className="mb-3 font-semibold text-[#0c1e3c]">Inteligencia de precios</h2>
-        {buckets.length === 0 ? (
-          <p className="text-sm text-[#6b7280]">Muestra insuficiente para estimar precios.</p>
-        ) : (
-          <div className="space-y-6">
-            {buckets.map((bucket) => {
-              // Position of the suggested range within this bucket's [min, max].
-              const span = Math.max(1, bucket.max - bucket.min)
-              const lowPct = Math.max(0, ((bucket.suggestedRange.low - bucket.min) / span) * 100)
-              const highPct = Math.min(
-                100,
-                ((bucket.suggestedRange.high - bucket.min) / span) * 100
-              )
-              return (
-                <div key={`${bucket.currency}-${bucket.unit}`}>
-                  <p className="mb-2 text-sm font-medium text-[#0c1e3c]">
-                    Por {bucket.unit}{' '}
-                    <span className="font-normal text-[#6b7280]">
-                      ({bucket.sampleSize} muestras · {bucket.currency})
-                    </span>
-                  </p>
-                  <div className="relative mt-3 h-3 w-full rounded-full bg-[#e0f2fe]">
-                    <div
-                      className="absolute top-0 h-3 rounded-full bg-[#06b6d4]"
-                      style={{ left: `${lowPct}%`, width: `${Math.max(4, highPct - lowPct)}%` }}
-                    />
-                  </div>
-                  <div className="mt-2 flex justify-between text-xs text-[#6b7280]">
-                    <span>{formatMoney(bucket.min, bucket.currency)}</span>
-                    <span>{formatMoney(bucket.max, bucket.currency)}</span>
-                  </div>
-                  <p className="mt-2 text-sm font-semibold text-[#0c1e3c]">
-                    Sugerido: {formatMoney(bucket.suggestedRange.low, bucket.currency)} –{' '}
-                    {formatMoney(bucket.suggestedRange.high, bucket.currency)} {bucket.currency} /{' '}
-                    {bucket.unit}
-                  </p>
-                </div>
-              )
-            })}
-          </div>
-        )}
-      </Card>
-
       {/* Análisis IA */}
       {summary && (
         <div className="rounded-xl border border-blue-100 bg-blue-50 p-5">

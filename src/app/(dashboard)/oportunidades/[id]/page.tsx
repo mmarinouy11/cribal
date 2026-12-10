@@ -20,13 +20,14 @@ import { buttonClass } from '@/components/ui/button-styles'
 import { OpportunityActions } from '@/components/opportunity/opportunity-actions'
 import { OpportunityStepper } from '@/components/opportunity/opportunity-stepper'
 import { effectiveStatus } from '@/lib/opportunities/active'
+import { isTerminalOpportunity } from '@/lib/opportunities/opportunity-status'
 import { LicitacionTimeline } from '@/components/opportunity/licitacion-timeline'
 import { ConditionsPanel } from '@/components/opportunity/conditions-panel'
 import { ProposalGenerator } from '@/components/proposal/proposal-generator'
 import { DetailTabs, type DetailTab } from '@/components/opportunity/detail-tabs'
 import { EnrichButton } from '@/components/opportunity/enrich-button'
 import { MarketPanel, type ItemAnalysisView, type MarketAnalysisView } from '@/components/opportunity/market-panel'
-import { jobState, readMarketDoc } from '@/lib/market/analysis-doc'
+import { jobState, readMarketDoc, refineItemMarket } from '@/lib/market/analysis-doc'
 import { PliegoChat } from '@/components/opportunity/pliego-chat'
 import { scoreColorClass } from '@/components/ui/score-badge'
 import { getBusinessDaysUntilClosing, urgencyLevel, URGENCY_META } from '@/lib/urgency-utils'
@@ -186,7 +187,9 @@ export default async function OpportunityDetailPage({
   const itemAnalysis: ItemAnalysisView | null =
     marketRow && marketDoc
       ? {
-          doc: marketDoc,
+          // Outliers flagged and references recomputed when reading, so analyses
+          // stored before the rule benefit without re-analysing.
+          doc: { ...marketDoc, items: marketDoc.items.map(refineItemMarket) },
           state: jobState(marketDoc, new Date()),
           competitors: Array.isArray(marketRow.competitors)
             ? (marketRow.competitors as unknown as CompetitorProfile[])
@@ -212,7 +215,9 @@ export default async function OpportunityDetailPage({
   const effective = effectiveStatus(opportunity)
   // Closing summary for the header card (reuses the list's "Cierra" formatter).
   const now = new Date()
-  const closingCell = closingCellLabel(opportunity.closingDate, now)
+  // Closed, discarded or with an outcome: no countdown nor urgency, even with a future closing.
+  const terminal = isTerminalOpportunity(opportunity)
+  const closingCell = closingCellLabel(opportunity.closingDate, now, { terminal })
   // The visual timeline is only shown while the opportunity is being worked.
   const showTimeline = (
     ['PROCESANDO', 'PENDIENTE_RESPUESTA', 'OFERTADA'] as OpportunityStatus[]
@@ -230,11 +235,13 @@ export default async function OpportunityDetailPage({
   const rawOpenState = fichaOpenState(opportunity.stageGatePassed, opportunity.closingDate)
   const openState = opportunity.status === 'CERRADA' && rawOpenState === 'abierto' ? 'cerrado' : rawOpenState
   // Single app-wide urgency scale; null when there is no date or it already closed.
-  const urgency = urgencyLevel(opportunity.closingDate, now)
-  const receptionDaysSuffix = receptionSuffix(opportunity.closingDate, businessDays)
+  const urgency = terminal ? null : urgencyLevel(opportunity.closingDate, now)
+  const receptionDaysSuffix = receptionSuffix(opportunity.closingDate, businessDays, now, terminal)
+  // "Cerró el <fecha>" only when that date is actually past (a call closed by
+  // hand before its deadline must not read "cerró el" a future date).
   const closedBanner = fichaClosedBannerText(
     openState,
-    opportunity.closingDate ? formatClosingDateTime(opportunity.closingDate) : null
+    opportunity.closingDate && closingHasPassed ? formatClosingDateTime(opportunity.closingDate) : null
   )
   const demotePrimaryCta = shouldDemotePrimaryCta(openState)
   const hasContact =
@@ -294,9 +301,14 @@ export default async function OpportunityDetailPage({
                     )}
                     {opportunity.closingDate &&
                       (closingCell.kind === 'future' ? (
-                        <p className={cn('mt-2 text-sm font-medium', CLOSING_TONE_CLASS[closingCell.tone])}>
-                          Cierra: {closingCell.primary} · {closingCell.secondary}
-                        </p>
+                        terminal ? (
+                          // Terminal: the date only, muted, no countdown nor urgency colour.
+                          <p className="mt-2 text-sm font-medium text-[#64748b]">Cierre del llamado: {closingCell.primary}</p>
+                        ) : (
+                          <p className={cn('mt-2 text-sm font-medium', CLOSING_TONE_CLASS[closingCell.tone])}>
+                            Cierra: {closingCell.primary} · {closingCell.secondary}
+                          </p>
+                        )
                       ) : (
                         <p className="mt-2 text-sm font-medium text-[#64748b]">
                           Cerró {formatClosingDateTime(opportunity.closingDate)}

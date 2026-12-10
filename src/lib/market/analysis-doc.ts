@@ -1,5 +1,5 @@
 import type { TenderItem } from '@/lib/scraper/arce-parser'
-import type { ExclusionReason, MarketLine, ReferenceStats } from './award-matching'
+import { referenceStats, withoutOutliers, type ExclusionReason, type MarketLine, type ReferenceStats } from './award-matching'
 
 // The per-item market analysis (MKT1), stored as a versioned JSON document in
 // MarketAnalysis.adjudications — no schema change. Version 1 (before MKT1) was
@@ -18,8 +18,14 @@ export interface ItemMarket {
   exact: MarketLine[]
   sameArticle: MarketLine[]
   excluded: { line: MarketLine; reason: ExclusionReason }[]
-  /** Main reference over the exact matches (largest unit + currency bucket). */
+  /**
+   * Main reference over the exact matches WITHOUT their outliers (largest unit
+   * + currency bucket). Recomputed on read (refineItemMarket), so analyses
+   * stored before the outlier rule benefit too.
+   */
   reference: ReferenceStats | null
+  /** Indexes into `exact` of the atypical prices (absent in older documents). */
+  outliers?: number[]
   /** Reference over "mismo artículo, otras características". */
   sameArticleReference: ReferenceStats | null
 }
@@ -69,4 +75,15 @@ export type MarketJobState = 'running' | 'done' | 'error' | 'interrupted'
 export function jobState(doc: MarketDocV2, now: Date): MarketJobState {
   if (doc.status !== 'running') return doc.status
   return now.getTime() - new Date(doc.heartbeatAt).getTime() > STALE_JOB_MS ? 'interrupted' : 'running'
+}
+
+/**
+ * An item block as shown and summarised: outliers of the exact matches flagged
+ * and the reference recomputed without them. Applied when READING, so stored
+ * analyses (with or without `outliers`) get the same treatment without
+ * re-analysing; the document version does not change.
+ */
+export function refineItemMarket(market: ItemMarket): ItemMarket {
+  const { kept, outliers } = withoutOutliers(market.exact)
+  return { ...market, outliers, reference: referenceStats(kept)[0] ?? null }
 }

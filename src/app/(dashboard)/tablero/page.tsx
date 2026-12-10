@@ -45,6 +45,7 @@ import { formatDateDMY, formatSpanishDate, formatRelativeTime, formatDateTime, t
 import { opportunityPedido } from '@/lib/opportunities/opportunity-labels'
 import { toDisplayCase } from '@/lib/text/display-case'
 import { loadPedidoItemNames } from '@/lib/opportunities/pedido-items'
+import { isTerminalOpportunity } from '@/lib/opportunities/opportunity-status'
 import { closingCellLabel, CLOSING_TONE_CLASS } from '@/lib/opportunities/closing-cell'
 
 function MetricCard({
@@ -537,7 +538,7 @@ export default async function DashboardPage({ searchParams = {} }: { searchParam
                 const closed = effective === OpportunityStatus.CERRADA
                 const rowStyle = closedRowStyle(closed)
                 const pedido = opportunityPedido(opp, pedidoItems.get(opp.id))
-                const cierra = closingCellLabel(opp.closingDate, now)
+                const cierra = closingCellLabel(opp.closingDate, now, { terminal: isTerminalOpportunity(opp) })
                 return (
                   <ClickableRow key={opp.id} href={`/oportunidades/${opp.id}`} className={rowStyle.row}>
                     <Td
@@ -557,9 +558,11 @@ export default async function DashboardPage({ searchParams = {} }: { searchParam
                           <div className={cn('text-xs font-medium', closed ? CLOSED_TEXT : 'text-[#0c1e3c]')}>
                             {cierra.primary}
                           </div>
-                          <div className={cn('text-[11px]', CLOSING_TONE_CLASS[cierra.tone])}>
-                            {cierra.secondary}
-                          </div>
+                          {cierra.secondary && (
+                            <div className={cn('text-[11px]', CLOSING_TONE_CLASS[cierra.tone])}>
+                              {cierra.secondary}
+                            </div>
+                          )}
                         </div>
                       )}
                     </Td>
