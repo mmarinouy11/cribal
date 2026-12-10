@@ -36,3 +36,10 @@ export const READ_ONLY_TOOLTIP: Record<ReadOnlyReason, string> = {
 export function marketLaunchLabel(hasAnalysis: boolean): string {
   return hasAnalysis ? 'Volver a analizar' : 'Analizar mercado'
 }
+
+/** Tooltip of the disabled "Mi cotización" inputs (MKT2), per read-only reason. */
+export const QUOTE_READ_ONLY_TOOLTIP: Record<ReadOnlyReason, string> = {
+  admin_view: READ_ONLY_TOOLTIP.admin_view,
+  plan: 'Tu plan está en solo lectura. Activalo para editar la cotización.',
+  role: READ_ONLY_TOOLTIP.role,
+}

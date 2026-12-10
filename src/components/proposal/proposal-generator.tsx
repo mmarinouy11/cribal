@@ -11,6 +11,8 @@ import {
   editProposalWithChat,
 } from '@/lib/actions/proposals'
 import type { ProposalBranding } from '@/lib/export/proposal-docx'
+import { quoteDocument, unpricedItemCount, type QuoteExportLine } from '@/lib/quote/export'
+import type { TenderItem } from '@/lib/scraper/arce-parser'
 import { AiMarkdown } from '@/components/ui/ai-markdown'
 
 type Role = 'USER' | 'ASSISTANT'
@@ -36,6 +38,9 @@ interface ProposalGeneratorProps {
   branding: ProposalBranding
   savedProposal: string | null
   initialMessages: InitialMessage[]
+  /** "Mi cotización" (MKT2): priced items go into the Word document as a table. */
+  quoteLines?: QuoteExportLine[]
+  items?: TenderItem[]
 }
 
 const EDIT_SUGGESTIONS = [
@@ -51,6 +56,8 @@ export function ProposalGenerator({
   branding,
   savedProposal,
   initialMessages,
+  quoteLines = [],
+  items = [],
 }: ProposalGeneratorProps) {
   const [proposal, setProposal] = useState<string>(savedProposal ?? '')
   const [messages, setMessages] = useState<ChatMessage[]>(initialMessages)
@@ -67,6 +74,10 @@ export function ProposalGenerator({
   const inputRef = useRef<HTMLTextAreaElement>(null)
 
   const hasProposal = proposal.trim().length > 0
+  // Recomputed from the server props, refreshed after every quote save.
+  const quote = quoteDocument(quoteLines, items)
+  const unpriced = quote ? unpricedItemCount(quoteLines, items) : 0
+  const canExport = hasProposal || quote !== null
 
   // Auto-resize the proposal editor to fit its content.
   useEffect(() => {
@@ -119,10 +130,10 @@ export function ProposalGenerator({
   }
 
   async function handleExport() {
-    if (!hasProposal) return
+    if (!canExport) return
     try {
       const { exportProposalToDocx } = await import('@/lib/export/proposal-docx')
-      await exportProposalToDocx(proposal, opportunity, branding)
+      await exportProposalToDocx(proposal, opportunity, branding, quote)
     } catch {
       setToast({ message: 'No se pudo exportar a Word', type: 'error' })
     }
@@ -213,7 +224,7 @@ export function ProposalGenerator({
                 )}
               </Button>
             )}
-            <Button variant="secondary" onClick={() => void handleExport()} disabled={!hasProposal}>
+            <Button variant="secondary" onClick={() => void handleExport()} disabled={!canExport}>
               <span className="inline-flex items-center gap-2">
                 <i className="ti ti-download" aria-hidden />
                 Descargar Word
@@ -225,6 +236,23 @@ export function ProposalGenerator({
               </Button>
             )}
           </div>
+          {quote ? (
+            <p className="text-xs text-[#6b7280]">
+              El documento incluye la tabla de cotización ({quote.rows.length}{' '}
+              {quote.rows.length === 1 ? 'ítem' : 'ítems'}).
+              {unpriced > 0 && (
+                <span className="ml-1 font-medium text-[#b45309]">
+                  Hay {unpriced} {unpriced === 1 ? 'ítem' : 'ítems'} sin precio; no van a aparecer en el documento.
+                </span>
+              )}
+            </p>
+          ) : (
+            items.length > 0 && (
+              <p className="text-xs text-[#6b7280]">
+                Todavía no cotizaste ningún ítem: el documento no incluye tabla de precios.
+              </p>
+            )
+          )}
         </div>
       </div>
 

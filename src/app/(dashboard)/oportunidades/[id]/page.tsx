@@ -7,7 +7,10 @@ import { notFound, redirect } from 'next/navigation'
 import type { OpportunityStatus } from '@prisma/client'
 import { prisma } from '@/lib/db/prisma'
 import { getActiveCompany, getPageContext, loadOrgAccessLevel, recordPageAccess } from '@/lib/authz/request-context'
-import { marketLaunchBlock } from '@/lib/market/launch'
+import { marketLaunchBlock, QUOTE_READ_ONLY_TOOLTIP } from '@/lib/market/launch'
+import { QuoteSection } from '@/components/quote/quote-section'
+import { loadQuoteLines } from '@/lib/quote/load'
+import { quoteReferenceOf, type QuoteReference } from '@/lib/quote/quote'
 import { scopedWhere } from '@/lib/authz/guards'
 import { opportunityOwner } from '@/lib/authz/records'
 import { NoAccess } from '@/components/ui/no-access'
@@ -184,21 +187,43 @@ export default async function OpportunityDetailPage({
   })
 
   // Per-item analyses (MKT1, v2 document) and older ones (v1 arrays).
+  const toItemAnalysis = (row: NonNullable<typeof marketRow>): ItemAnalysisView | null => {
+    const doc = readMarketDoc(row.adjudications)
+    if (!doc) return null
+    return {
+      id: row.id,
+      // Outliers flagged and references recomputed when reading, so analyses
+      // stored before the rule benefit without re-analysing.
+      doc: { ...doc, items: doc.items.map(refineItemMarket) },
+      state: jobState(doc, new Date()),
+      competitors: Array.isArray(row.competitors) ? (row.competitors as unknown as CompetitorProfile[]) : [],
+      summary: row.summary,
+      analyzedAt: row.analyzedAt.toISOString(),
+    }
+  }
   const marketDoc = marketRow ? readMarketDoc(marketRow.adjudications) : null
-  const itemAnalysis: ItemAnalysisView | null =
-    marketRow && marketDoc
-      ? {
-          // Outliers flagged and references recomputed when reading, so analyses
-          // stored before the rule benefit without re-analysing.
-          doc: { ...marketDoc, items: marketDoc.items.map(refineItemMarket) },
-          state: jobState(marketDoc, new Date()),
-          competitors: Array.isArray(marketRow.competitors)
-            ? (marketRow.competitors as unknown as CompetitorProfile[])
-            : [],
-          summary: marketRow.summary,
-          analyzedAt: marketRow.analyzedAt.toISOString(),
-        }
-      : null
+  const itemAnalysis: ItemAnalysisView | null = marketRow ? toItemAnalysis(marketRow) : null
+  // While a re-analysis runs (or after it failed), the last finished analysis
+  // stays on screen: the Mercado tab dims it instead of blanking the page.
+  let previousAnalysis: ItemAnalysisView | null = null
+  if (marketRow && itemAnalysis && itemAnalysis.state !== 'done') {
+    const older = await prisma.marketAnalysis.findMany({
+      where: scopedWhere(scope, { opportunityId: opportunity.id, id: { not: marketRow.id } }),
+      orderBy: { analyzedAt: 'desc' },
+      take: 5,
+    })
+    previousAnalysis =
+      older.map(toItemAnalysis).find((a): a is ItemAnalysisView => a !== null && a.state === 'done') ?? null
+  }
+  // References for the quote: the analysis on screen (the previous one during a re-run).
+  const referenceAnalysis = itemAnalysis?.state === 'done' ? itemAnalysis : (previousAnalysis ?? itemAnalysis)
+
+  // "Mi cotización" (MKT2): the company's lines and, per item, the market
+  // reference they are compared with (null map = no per-item analysis yet).
+  const quoteLines = await loadQuoteLines(scope, opportunity.id)
+  const quoteReferences: Record<number, QuoteReference | null> | null = referenceAnalysis
+    ? Object.fromEntries(referenceAnalysis.doc.items.map((m) => [m.item.itemNumber, quoteReferenceOf(m)]))
+    : null
   const marketAnalysis: MarketAnalysisView | null =
     marketRow && !marketDoc && Array.isArray(marketRow.adjudications)
       ? {
@@ -599,8 +624,10 @@ export default async function OpportunityDetailPage({
             opportunityId={opportunity.id}
             status={opportunity.status}
             itemAnalysis={itemAnalysis}
+            previousAnalysis={previousAnalysis}
             analysis={marketAnalysis}
             launchBlock={marketBlock}
+            quotes={quoteLines}
           />
         )}
 
@@ -620,13 +647,24 @@ export default async function OpportunityDetailPage({
         )}
 
         {tab === 'propuesta' && (
-          <ProposalGenerator
-            opportunityId={opportunity.id}
-            opportunity={{ title: opportunity.title, organismo: opportunity.organismo ?? '' }}
-            branding={proposalBranding}
-            savedProposal={savedProposal}
-            initialMessages={proposalChatMessages}
-          />
+          <div className="space-y-6">
+            <QuoteSection
+              opportunityId={opportunity.id}
+              items={items}
+              lines={quoteLines}
+              references={quoteReferences}
+              readOnlyTooltip={marketBlock ? QUOTE_READ_ONLY_TOOLTIP[marketBlock] : null}
+            />
+            <ProposalGenerator
+              opportunityId={opportunity.id}
+              opportunity={{ title: opportunity.title, organismo: opportunity.organismo ?? '' }}
+              branding={proposalBranding}
+              savedProposal={savedProposal}
+              initialMessages={proposalChatMessages}
+              quoteLines={quoteLines.map(({ note: _note, ...line }) => line)}
+              items={items}
+            />
+          </div>
         )}
       </div>
     </CanManageProvider>

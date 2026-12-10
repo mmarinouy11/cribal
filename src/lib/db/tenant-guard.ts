@@ -27,6 +27,7 @@ export const DIRECT_TENANT_MODELS: ReadonlySet<string> = new Set([
   'Proposal',
   'PliegoChat',
   'ProposalChat',
+  'QuoteLine',
 ])
 
 /** Child models scoped through their parent: the parent key or relation filter. */

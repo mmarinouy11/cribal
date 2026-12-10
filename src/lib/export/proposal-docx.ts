@@ -7,9 +7,14 @@ import {
   HeadingLevel,
   AlignmentType,
   BorderStyle,
+  Table,
+  TableRow,
+  TableCell,
+  WidthType,
 } from 'docx'
-import { saveAs } from 'file-saver'
 import { formatSpanishDate } from '@/lib/format'
+import { formatPrice } from '@/lib/market/format'
+import type { QuoteDocument } from '@/lib/quote/export'
 
 const FONT = 'Calibri'
 const DEFAULT_PRIMARY = '0c1e3c'
@@ -138,21 +143,121 @@ async function buildLogoParagraph(logoUrl: string | null): Promise<Paragraph | n
   }
 }
 
-export async function exportProposalToDocx(
-  fullText: string,
-  opportunity: OpportunityDocxData,
+const CELL_MARGINS = { top: 60, bottom: 60, left: 100, right: 100 }
+
+function cell(text: string, opts: { bold?: boolean; right?: boolean; color?: string; fill?: string } = {}): TableCell {
+  return new TableCell({
+    margins: CELL_MARGINS,
+    shading: opts.fill ? { fill: opts.fill } : undefined,
+    children: [
+      new Paragraph({
+        alignment: opts.right ? AlignmentType.RIGHT : AlignmentType.LEFT,
+        children: [
+          new TextRun({ text, font: FONT, size: 20, bold: opts.bold, color: opts.color ?? BODY_COLOR }),
+        ],
+      }),
+    ],
+  })
+}
+
+/**
+ * "Cotización": one row per priced item and, below, per currency the subtotal
+ * without IVA, IVA and total with IVA. Built only from QuoteDocument (no market
+ * data, no internal note: see lib/quote/export.ts).
+ */
+function quoteSection(quote: QuoteDocument, primary: string): (Paragraph | Table)[] {
+  const headers = [
+    'Ítem',
+    'Descripción',
+    ...(quote.showBrandModel ? ['Marca / Modelo'] : []),
+    'Cantidad',
+    'Precio unitario sin IVA',
+    'Moneda',
+    'Subtotal',
+  ]
+  const numeric = new Set(['Cantidad', 'Precio unitario sin IVA', 'Subtotal'])
+  const amount = (n: number) => n.toLocaleString('es-UY', { minimumFractionDigits: 2, maximumFractionDigits: 2 })
+  const table = new Table({
+    width: { size: 100, type: WidthType.PERCENTAGE },
+    rows: [
+      new TableRow({
+        tableHeader: true,
+        children: headers.map((h) => cell(h, { bold: true, color: 'ffffff', fill: primary, right: numeric.has(h) })),
+      }),
+      ...quote.rows.map(
+        (r) =>
+          new TableRow({
+            children: [
+              cell(String(r.itemNumber)),
+              cell(r.description),
+              ...(quote.showBrandModel ? [cell(r.brandModel ?? '—')] : []),
+              cell(r.quantity, { right: true }),
+              cell(amount(r.unitPrice), { right: true }),
+              cell(r.currency),
+              cell(amount(r.subtotal), { right: true }),
+            ],
+          })
+      ),
+    ],
+  })
+  const totals = quote.totals.flatMap((t) => [
+    new Paragraph({
+      alignment: AlignmentType.RIGHT,
+      spacing: { before: 120 },
+      children: [
+        new TextRun({
+          text: `Subtotal sin IVA: ${formatPrice(t.subtotal, t.currency)}  ·  IVA: ${formatPrice(t.iva, t.currency)}`,
+          font: FONT,
+          color: BODY_COLOR,
+          size: BODY_SIZE,
+        }),
+      ],
+    }),
+    new Paragraph({
+      alignment: AlignmentType.RIGHT,
+      children: [
+        new TextRun({
+          text: `Total con IVA (${t.currency}): ${formatPrice(t.total, t.currency)}`,
+          font: FONT,
+          color: primary,
+          bold: true,
+          size: BODY_SIZE,
+        }),
+      ],
+    }),
+  ])
+  return [
+    new Paragraph({
+      heading: HeadingLevel.HEADING_2,
+      spacing: { before: 240, after: 120 },
+      children: [new TextRun({ text: 'Cotización', font: FONT, color: primary, bold: true })],
+    }),
+    table,
+    ...totals,
+  ]
+}
+
+export interface ProposalDocInput {
+  fullText: string
+  opportunity: OpportunityDocxData
   branding: ProposalBranding
-): Promise<void> {
-  const now = new Date()
+  /** "Mi cotización" as it may be shown to the organism (null = no priced item). */
+  quote: QuoteDocument | null
+  logoParagraph?: Paragraph | null
+  now?: Date
+}
+
+/** The proposal document (pure: no network, no download). */
+export function buildProposalDocument(input: ProposalDocInput): Document {
+  const { fullText, opportunity, branding, quote } = input
+  const now = input.now ?? new Date()
   const dateStr = formatSpanishDate(now)
 
   const primary = normalizeHex(branding.brandColorPrimary, DEFAULT_PRIMARY)
   const secondary = normalizeHex(branding.brandColorSecondary, DEFAULT_SECONDARY)
 
-  const logoParagraph = await buildLogoParagraph(branding.logoUrl)
-
   const header: Paragraph[] = []
-  if (logoParagraph) header.push(logoParagraph)
+  if (input.logoParagraph) header.push(input.logoParagraph)
 
   if (branding.legalName) {
     header.push(
@@ -198,13 +303,14 @@ export async function exportProposalToDocx(
     })
   )
 
-  const doc = new Document({
+  return new Document({
     styles: { default: { document: { run: { font: FONT } } } },
     sections: [
       {
         children: [
           ...header,
-          ...contentParagraphs(fullText, primary),
+          ...(fullText.trim() ? contentParagraphs(fullText, primary) : []),
+          ...(quote ? quoteSection(quote, primary) : []),
           new Paragraph({
             spacing: { before: 360 },
             border: {
@@ -223,10 +329,21 @@ export async function exportProposalToDocx(
       },
     ],
   })
+}
 
+export async function exportProposalToDocx(
+  fullText: string,
+  opportunity: OpportunityDocxData,
+  branding: ProposalBranding,
+  quote: QuoteDocument | null = null
+): Promise<void> {
+  const now = new Date()
+  const logoParagraph = await buildLogoParagraph(branding.logoUrl)
+  const doc = buildProposalDocument({ fullText, opportunity, branding, quote, logoParagraph, now })
   const blob = await Packer.toBlob(doc)
+  const { saveFile } = await import('./save-file')
   const filename = `propuesta-${slugify(opportunity.organismo || 'licitacion')}-${now
     .toISOString()
     .slice(0, 10)}.docx`
-  saveAs(blob, filename)
+  saveFile(blob, filename)
 }
