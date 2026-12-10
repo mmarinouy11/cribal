@@ -5,7 +5,16 @@ import { readFileSync } from 'node:fs'
 import { join } from 'node:path'
 import test from 'node:test'
 import { extractCharacteristics, parseTenderDetail } from '../arce-parser'
-import { itemConditions, matchAwardCharacteristics, matchingConditions, parseConstraint } from '@/lib/market/constraints'
+import {
+  itemConditions,
+  matchAwardCharacteristics,
+  matchingConditions,
+  parseConstraint,
+  type LineMatch,
+} from '@/lib/market/constraints'
+
+/** The match summary (met / total / failures), without the per-condition detail. */
+const core = (m: LineMatch | undefined) => m && { met: m.met, total: m.total, failures: m.failures }
 
 const html = readFileSync(join(__dirname, 'fixtures', 'tender-cm-7-2026-items.html'), 'utf8')
 
@@ -77,12 +86,12 @@ test('real rows: an empty <strong> </strong> is EMPTY (no restriction); values a
   // …and never filter in the market matching: any value of Empotrable / Ancho is fine.
   const conditions = matchingConditions(chars)
   assert.deepEqual(conditions.map((c) => c.label), ['A supergas'])
-  assert.deepEqual(matchAwardCharacteristics(conditions, { Empotrable: 'Si', Ancho: '60 CM', 'A supergas': 'SI' }), {
+  assert.deepEqual(core(matchAwardCharacteristics(conditions, { Empotrable: 'Si', Ancho: '60 CM', 'A supergas': 'SI' })), {
     met: 1,
     total: 1,
     failures: [],
   })
-  assert.deepEqual(matchAwardCharacteristics(conditions, { Empotrable: 'No', 'Encendido electronico': 'No' }), {
+  assert.deepEqual(core(matchAwardCharacteristics(conditions, { Empotrable: 'No', 'Encendido electronico': 'No' })), {
     met: 0,
     total: 1,
     failures: [],

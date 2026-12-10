@@ -44,7 +44,9 @@
   "characteristicsMandatory": true,
   "characteristics": {
    "Potencia (*)": "Rango de 400 a 900 W",
-   "Tipo (*)": "Valores posibles: CUARZO, HALOGENA"
+   "Tipo (*)": "Valores posibles: CUARZO, HALOGENA",
+   "Conveccion de aire (*)": "Sin restricciones",
+   "Garantia (*)": "Mayor o igual a 12 MES"
   }
  },
  {

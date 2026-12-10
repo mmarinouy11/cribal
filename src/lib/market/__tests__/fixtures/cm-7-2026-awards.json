@@ -1,0 +1,148 @@
+{
+ "aspiradora": [
+  {
+   "itemNumber": 1,
+   "articleCode": "4477",
+   "name": "ASPIRADORA",
+   "characteristics": {
+    "Filtro": "polvo y agua"
+   },
+   "variation": "INGCO 12 L, 1000 W, para agua y polvo, garantía 1 año",
+   "mipyme": null,
+   "supplier": {
+    "name": "MENASOL",
+    "rut": null
+   },
+   "quantity": 1,
+   "unit": "UNIDAD",
+   "unitPriceNoTax": 4352.46,
+   "totalWithTax": null,
+   "currency": "UYU",
+   "kind": "article",
+   "awardId": "menasol",
+   "url": "",
+   "date": null,
+   "organismo": null
+  },
+  {
+   "itemNumber": 1,
+   "articleCode": "4477",
+   "name": "ASPIRADORA",
+   "characteristics": {
+    "Filtro": "tela"
+   },
+   "variation": "CUORI - RPC. Mod. CUO7018. 2L, 1600W. Garantía 1 año.",
+   "mipyme": null,
+   "supplier": {
+    "name": "WALAN",
+    "rut": null
+   },
+   "quantity": 1,
+   "unit": "UNIDAD",
+   "unitPriceNoTax": 1650.0,
+   "totalWithTax": null,
+   "currency": "UYU",
+   "kind": "article",
+   "awardId": "walan",
+   "url": "",
+   "date": null,
+   "organismo": null
+  },
+  {
+   "itemNumber": 1,
+   "articleCode": "4477",
+   "name": "ASPIRADORA",
+   "characteristics": {
+    "Filtro": "polvo y agua"
+   },
+   "variation": null,
+   "mipyme": null,
+   "supplier": {
+    "name": "CINAMON",
+    "rut": null
+   },
+   "quantity": 1,
+   "unit": "UNIDAD",
+   "unitPriceNoTax": 2868.03,
+   "totalWithTax": null,
+   "currency": "UYU",
+   "kind": "article",
+   "awardId": "cinamon",
+   "url": "",
+   "date": null,
+   "organismo": null
+  }
+ ],
+ "estufa": [
+  {
+   "itemNumber": 1,
+   "articleCode": "442",
+   "name": "ESTUFA ELECTRICA",
+   "characteristics": {
+    "Tipo": "halogena"
+   },
+   "variation": null,
+   "mipyme": null,
+   "supplier": {
+    "name": "VARELA HNOS. SOCIEDAD ANONIMA",
+    "rut": null
+   },
+   "quantity": 1,
+   "unit": "UNIDAD",
+   "unitPriceNoTax": 2700.0,
+   "totalWithTax": null,
+   "currency": "UYU",
+   "kind": "article",
+   "awardId": "varela",
+   "url": "",
+   "date": "2026-12-04T00:00:00.000Z",
+   "organismo": "Ministerio de Educación y Cultura"
+  },
+  {
+   "itemNumber": 1,
+   "articleCode": "442",
+   "name": "ESTUFA ELECTRICA",
+   "characteristics": {},
+   "variation": null,
+   "mipyme": null,
+   "supplier": {
+    "name": "SANQUILCO SOCIEDAD ANONIMA",
+    "rut": null
+   },
+   "quantity": 6,
+   "unit": "UNIDAD",
+   "unitPriceNoTax": 1957.0,
+   "totalWithTax": null,
+   "currency": "UYU",
+   "kind": "article",
+   "awardId": "sanquilco",
+   "url": "",
+   "date": "2026-11-17T00:00:00.000Z",
+   "organismo": "Ministerio de Defensa Nacional"
+  },
+  {
+   "itemNumber": 1,
+   "articleCode": "442",
+   "name": "ESTUFA ELECTRICA",
+   "characteristics": {
+    "Tipo": "halogena"
+   },
+   "variation": "Estufa Halógena Punktal PK-2220 CF Giratoria",
+   "mipyme": null,
+   "supplier": {
+    "name": "AGROURBANO SRL",
+    "rut": null
+   },
+   "quantity": 150,
+   "unit": "UNIDAD",
+   "unitPriceNoTax": 728.0,
+   "totalWithTax": null,
+   "currency": "UYU",
+   "kind": "article",
+   "awardId": "agrourbano",
+   "url": "",
+   "date": "2026-08-27T00:00:00.000Z",
+   "organismo": "Ministerio del Interior"
+  }
+ ]
+}

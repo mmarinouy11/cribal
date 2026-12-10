@@ -8,6 +8,7 @@ import {
   matchingConditions,
   normalizeCharacteristics,
   parseConstraint,
+  type ConditionCheckDetail,
   type LineMatch,
 } from './constraints'
 
@@ -202,23 +203,34 @@ export function groupAwardLines(tenderItem: TenderItem, lines: readonly MarketLi
     }
     let match: LineMatch
     if (exactOnly) {
+      // Classic exact pliego: same normalised value, a missing one disqualifies; no inference.
       const got = keyCharacteristics(line.characteristics)
       const awardValues = new Map(
         Object.entries(normalizeCharacteristics(line.characteristics)).map(([label, value]) => [plain(label), value])
       )
       const failures: string[] = []
+      const checks: ConditionCheckDetail[] = []
       for (const [key, value] of wanted) {
-        if (got.get(key) === value) continue
         const label = wantedLabels.get(key) ?? key
-        const awarded = awardValues.get(key)
         const required = conditionOnly(label, parseConstraint(itemChars[label] ?? ''))
-        failures.push(
-          awarded ? `${label} ${conditionOnly(label, parseConstraint(awarded))} no cumple ${required}` : `${label}: no informada`
-        )
+        const awarded = awardValues.get(key)
+        const shown = awarded ? conditionOnly(label, parseConstraint(awarded)) : null
+        const status = got.get(key) === value ? 'met' : awarded ? 'failed' : 'no-data'
+        checks.push({ label, condition: required, status, value: shown, inferred: false })
+        if (status === 'failed') failures.push(`${label} ${shown} no cumple ${required}`)
+        if (status === 'no-data') failures.push(`${label}: no informada`)
       }
-      match = { met: wanted.size - failures.length, total: wanted.size, failures }
+      const met = checks.filter((k) => k.status === 'met').length
+      match = {
+        met,
+        total: wanted.size,
+        failures,
+        verifiable: checks.filter((k) => k.status !== 'no-data').length,
+        inferred: 0,
+        checks,
+      }
     } else {
-      match = matchAwardCharacteristics(conditions, line.characteristics)
+      match = matchAwardCharacteristics(conditions, line.characteristics, line.variation)
     }
     const withMatch: MarketLine = { ...line, match }
     ;(match.failures.length === 0 ? groups.exact : groups.sameArticle).push(withMatch)

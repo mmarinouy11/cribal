@@ -1,0 +1,78 @@
+[
+ {
+  "itemNumber": 5,
+  "name": "ASPIRADORA",
+  "articleCode": "4477",
+  "quantity": null,
+  "unit": null,
+  "currency": "UYU",
+  "characteristicsMandatory": true,
+  "characteristics": {
+   "Potencia (*)": "Mayor o igual a 1200 W",
+   "Poder de succion (*)": "Mayor o igual a 9000 PASCAL",
+   "Capacidad del deposito (*)": "Rango de 3 a 19 L",
+   "Tipo (*)": "POLVO Y LIQUIDOS",
+   "Inalambrica (*)": "No",
+   "Tipo de filtro (*)": "FILTRO LAVABLE",
+   "Garantia (*)": "Mayor o igual a 12 MES"
+  }
+ },
+ {
+  "itemNumber": 24,
+  "name": "ESTUFA ELECTRICA",
+  "articleCode": "442",
+  "quantity": null,
+  "unit": null,
+  "currency": "UYU",
+  "characteristicsMandatory": true,
+  "characteristics": {
+   "Potencia (*)": "Rango de 901 a 1700 W",
+   "Tipo (*)": "Valores posibles: CUARZO, HALOGENA",
+   "Conveccion de aire (*)": "Sin restricciones",
+   "Garantia (*)": "Mayor o igual a 12 MES"
+  }
+ },
+ {
+  "itemNumber": 25,
+  "name": "ESTUFA ELECTRICA",
+  "articleCode": "442",
+  "quantity": null,
+  "unit": null,
+  "currency": "UYU",
+  "characteristicsMandatory": true,
+  "characteristics": {
+   "Potencia (*)": "Rango de 1701 a 2200 W",
+   "Tipo (*)": "Valores posibles: CUARZO, HALOGENA",
+   "Conveccion de aire (*)": "Sin restricciones",
+   "Garantia (*)": "Mayor o igual a 12 MES"
+  }
+ },
+ {
+  "itemNumber": 26,
+  "name": "ESTUFA ELECTRICA",
+  "articleCode": "442",
+  "quantity": null,
+  "unit": null,
+  "currency": "UYU",
+  "characteristicsMandatory": true,
+  "characteristics": {
+   "Potencia (*)": "Rango de 750 a 1250 W",
+   "Tipo (*)": "Valores posibles: Convector, Vitroconvector",
+   "Garantia (*)": "Mayor o igual a 12 MES"
+  }
+ },
+ {
+  "itemNumber": 27,
+  "name": "ESTUFA ELECTRICA",
+  "articleCode": "442",
+  "quantity": null,
+  "unit": null,
+  "currency": "UYU",
+  "characteristicsMandatory": true,
+  "characteristics": {
+   "Potencia (*)": "Rango de 2000 a 2500 W",
+   "Tipo (*)": "Valores posibles: Convector, Vitroconvector",
+   "Garantia (*)": "Mayor o igual a 12 MES"
+  }
+ }
+]

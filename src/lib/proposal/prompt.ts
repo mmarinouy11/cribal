@@ -36,6 +36,7 @@ export const NO_INVENTION_RULES = `REGLAS SOBRE COMPROMISOS Y CIFRAS (obligatori
 - No inventes clientes, casos, cantidades de años ni cifras de la empresa.
 - Afirmaciones sobre el estado de la empresa — inscripción en el RUPE, certificados al día (DGI, BPS u otros), stock, disponibilidad o entrega inmediata, técnicos o servicio técnico propios, antecedentes o contratos con el Estado — SOLO si figuran en el perfil de la empresa o los cargó el usuario. Si no, usá un marcador: [COMPLETAR: inscripción en el RUPE], [COMPLETAR: disponibilidad y plazo de entrega], etc.
 - No justifiques por qué se cotizan solo algunos ítems (nada como "correspondientes a los productos disponibles en stock"): indicá cuáles se cotizan, sin dar motivos.
+- Marcas: de las marcas que figuren en el perfil de la empresa, mencioná SOLO las relacionadas con el rubro y los artículos de este llamado (mirá "Ítems del llamado"); si ninguna se relaciona, no menciones marcas. Nunca enumeres el portafolio completo de la empresa.
 - Nunca pidas en un marcador características de un ítem (capacidad, potencia, medidas, BTU…): ya están en "Ítems del llamado". Para un ítem cotizado sin marca y modelo, el único marcador posible es exactamente [COMPLETAR: marca y modelo del ítem N — cargalos en Mi cotización] (con su número). Si el ítem ya tiene marca y modelo cargados, usalos tal cual.`
 
 /** The economic-section instructions, coherent with the quote (or its absence). */

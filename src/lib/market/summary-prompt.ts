@@ -1,6 +1,7 @@
 import type { ConditionsAnalysis } from '@/lib/conditions'
 import { characteristicsLabel, type ReferenceStats } from './award-matching'
 import { refineItemMarket, type ItemMarket } from './analysis-doc'
+import { genericReferences, genericReferenceText, type GenericReference } from './generic-reference'
 
 // Prompt of the market AI analysis (pure, so it can be tested). It carries only
 // public tender and award data, plus the opportunity's own pliego analysis when
@@ -47,9 +48,7 @@ function statsText(ref: ReferenceStats): string {
   )}), rango ${money(ref.min, ref.currency)} – ${money(ref.max, ref.currency)}, ${ref.n} precios`
 }
 
-function itemBlock(raw: ItemMarket): string {
-  // Stats always without outliers, also for documents stored before the rule.
-  const m = refineItemMarket(raw)
+function itemBlock(m: ItemMarket, generic: GenericReference | undefined): string {
   const outliers = new Set(m.outliers ?? [])
   const chars = characteristicsLabel(m.item.characteristics)
   const lines = [`- Ítem ${m.item.itemNumber}: ${m.item.name}${chars ? ` (${chars})` : ''} — cantidad ${m.item.quantity ?? 'sin dato'}`]
@@ -60,6 +59,11 @@ function itemBlock(raw: ItemMarket): string {
     lines.push('  Sin adjudicaciones con las mismas características.')
   }
   lines.push(`  Precios atípicos excluidos de la referencia: ${outliers.size}`)
+  if (generic) {
+    lines.push(
+      `  ATENCIÓN — ${genericReferenceText(generic)} No recomiendes precios distintos para esos ítems sobre esta misma base sin aclararlo.`
+    )
+  }
   if (m.sameArticleReference) {
     lines.push(
       `  Mismo artículo con otras características (no comparable directo): mediana ${money(
@@ -106,6 +110,7 @@ export function conditionsBlock(c: ConditionsAnalysis | null): string {
 export const SUMMARY_RULES = `REGLAS (obligatorias):
 - Compará siempre por ítem y por unidad; nunca mezcles monedas ni unidades. Si un ítem no tiene referencias, decilo.
 - Las referencias ya excluyen los precios atípicos; no los uses ni los reintroduzcas.
+- Si un ítem dice "Referencia genérica", su referencia es la misma base que la de los ítems que nombra: no recomiendes precios distintos para ellos a partir de esa base sin aclarar que las adjudicaciones no informan la característica que los diferencia.
 - Las variaciones ("lo que ofreció el adjudicatario en esa compra de referencia") describen ESAS compras pasadas, nunca el pliego de este llamado.
 - Solo podés decir qué incluye o exige este llamado si figura en "Análisis del pliego de este llamado". Si no figura, no lo afirmes.
 - Si una referencia incluye servicios o accesorios según su variación (por ejemplo instalación), podés mencionarlo como característica de ESA referencia, no de este llamado.
@@ -118,7 +123,10 @@ export const SUMMARY_FORMAT = `FORMATO: markdown GFM válido.
 
 /** The user message of the AI analysis. */
 export function buildMarketSummaryPrompt(input: SummaryPromptInput): string {
-  const items = input.items.map(itemBlock).join('\n')
+  // Stats always without outliers, also for documents stored before the rule.
+  const refined = input.items.map(refineItemMarket)
+  const generic = genericReferences(refined)
+  const items = refined.map((m) => itemBlock(m, generic.get(m.item.itemNumber))).join('\n')
   const competitors = input.competitors
     .slice(0, 8)
     .map((c) => `- ${c.name}: ganó ${c.timesWon} de ${c.timesParticipated}, organismos: ${c.organisms.slice(0, 3).join(', ')}`)

@@ -7,6 +7,8 @@ import { cn } from '@/lib/cn'
 import { priceBarModel } from '@/lib/market/price-bar'
 import { PriceBar } from './price-bar'
 import { ItemConditionsText } from './item-conditions'
+import { matchSummaryText, matchTooltip } from '@/lib/market/match-text'
+import { genericReferences, genericReferenceText, type GenericReference } from '@/lib/market/generic-reference'
 import { AnalyzeArticleButton } from './analyze-article-button'
 import { analysisSummaryLine, itemCoverageMessage, itemCoverageText } from '@/lib/market/coverage'
 import { articleJobState, type MarketDocV2 } from '@/lib/market/analysis-doc'
@@ -25,24 +27,29 @@ import { AiMarkdown } from '@/components/ui/ai-markdown'
 const OUTLIER_TOOLTIP = 'Muy lejos de la mediana del resto; no se usa en la referencia.'
 
 /**
- * How an award line matched the item's conditions: "coincide en 3 de 4
- * condiciones informadas" for a comparable line that does not report all of
- * them, or why it is not comparable ("Potencia 900 W no cumple ≥ 1.200 W").
+ * How an award line matched the item's conditions: why it is not comparable
+ * ("Potencia 1.000 W (según lo ofrecido) no cumple ≥ 1.200 W"), or "Cumple N
+ * de M condiciones verificables · K según lo ofrecido" / "No informa las
+ * condiciones del pliego"; the tooltip details each condition.
  */
 function MatchNote({ line }: { line: MarketLine }) {
   const m = line.match
   if (!m) return null
+  const title = matchTooltip(m)
   if (m.failures.length > 0) {
-    return <div className="mt-0.5 text-[#b45309]">{m.failures.join(' · ')}</div>
-  }
-  if (m.total > 0 && m.met < m.total) {
     return (
-      <div className="mt-0.5 text-[#94a3b8]">
-        coincide en {m.met} de {m.total} {m.total === 1 ? 'condición informada' : 'condiciones informadas'}
+      <div className="mt-0.5 text-[#b45309]" title={title}>
+        {m.failures.join(' · ')}
       </div>
     )
   }
-  return null
+  const text = matchSummaryText(m)
+  if (!text) return null
+  return (
+    <div className="mt-0.5 cursor-help text-[#94a3b8]" title={title}>
+      {text}
+    </div>
+  )
 }
 
 function LinesTable({
@@ -197,12 +204,15 @@ function ItemBlock({
   opportunityId,
   coverageDoc,
   launchBlock,
+  generic,
 }: {
   market: ItemMarket
   quote?: QuoteLineView
   opportunityId: string
   coverageDoc: CoverageDoc
   launchBlock: ReadOnlyReason | null
+  /** Same comparable awards as other items, without the conditions that tell them apart. */
+  generic?: GenericReference
 }) {
   const { item } = market
   // Why there are no comparable prices, from the per-code coverage (v3 documents).
@@ -263,6 +273,12 @@ function ItemBlock({
               ? referenceLine(market.reference)
               : 'Sin precios con las mismas características; mirá las de otras características abajo.'}
           </p>
+          {generic && (
+            <p className="mt-1 flex items-start gap-1.5 text-xs text-[#92400e]" role="note">
+              <i className="ti ti-info-circle mt-0.5 shrink-0" aria-hidden />
+              {genericReferenceText(generic)}
+            </p>
+          )}
           {bar && <PriceBar model={bar} />}
           <YourPriceLine quote={quote} comparison={comparison} opportunityId={opportunityId} />
           {market.exact.length > 0 && (
@@ -330,6 +346,8 @@ export function ItemMarketView({
   analyzedAt: string
   awardsAnalysed: number
 }) {
+  // Items sharing the same awards without the conditions that tell them apart.
+  const generic = genericReferences(items)
   return (
     <div className="space-y-5">
       <p className="text-xs text-[#6b7280]">
@@ -359,6 +377,7 @@ export function ItemMarketView({
             opportunityId={opportunityId}
             coverageDoc={coverageDoc}
             launchBlock={launchBlock}
+            generic={generic.get(market.item.itemNumber)}
           />
         ))
       )}
