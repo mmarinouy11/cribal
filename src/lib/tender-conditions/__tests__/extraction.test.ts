@@ -9,7 +9,15 @@ import { buildConditionsMessage, CONDITIONS_SYSTEM } from '../prompt'
 import { conditionsSchema } from '../schema'
 import { normalizeForQuote, quoteAppears, verifyCitations } from '../verify'
 import { storedConditions } from '../generate'
-import { conditionsPromptText, formatWallIso, groupRequirements, readStoredConditions, wallIsoToDate } from '../view'
+import {
+  conditionsPanelMode,
+  conditionsPromptText,
+  formatWallIso,
+  groupRequirements,
+  readStoredConditions,
+  wallIsoToDate,
+} from '../view'
+import { conditionsBlock } from '@/lib/market/summary-prompt'
 
 const fixture = (name: string) => readFileSync(join(__dirname, 'fixtures', name), 'utf8')
 const pliego = fixture('pliego-muestra.txt')
@@ -116,4 +124,18 @@ test('readable views: requirements by category (exclusionary first) and the prom
   assert.match(text, /- Moneda: Pesos uruguayos\n- IVA: Precio e IVA por separado\n- Cotización parcial: permitida/)
   assert.match(text, /- Apertura: 21\/12\/2026 11:00/)
   assert.match(text, /- Folleto técnico de los equipos \(excluyente, obligatorio\)/)
+})
+
+test('panel mode: ready / generating (keeps previous) / no documents / failed / none', () => {
+  assert.deepEqual(conditionsPanelMode(null), { kind: 'none' })
+  assert.deepEqual(conditionsPanelMode({ status: 'READY', hasConditions: true }), { kind: 'ready' })
+  assert.deepEqual(conditionsPanelMode({ status: 'PENDING', hasConditions: false }), { kind: 'generating', hasPrevious: false })
+  assert.deepEqual(conditionsPanelMode({ status: 'RUNNING', hasConditions: true }), { kind: 'generating', hasPrevious: true })
+  assert.deepEqual(conditionsPanelMode({ status: 'NO_DOCUMENTS', hasConditions: false }), { kind: 'no-documents' })
+  assert.deepEqual(conditionsPanelMode({ status: 'FAILED', hasConditions: true }), { kind: 'failed', hasPrevious: true })
+})
+
+test('AI consumers: the shared conditions text replaces the old analysis block', () => {
+  assert.equal(conditionsBlock('Resumen:\nx'), 'Resumen:\nx')
+  assert.match(conditionsBlock(null), /No hay análisis del pliego/)
 })

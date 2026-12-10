@@ -14,7 +14,7 @@ import {
   type MarketLine,
 } from '@/lib/market/award-matching'
 import { buildMarketSummaryPrompt, SUMMARY_SYSTEM, type SummaryPromptInput } from '@/lib/market/summary-prompt'
-import { parseConditions } from '@/lib/conditions'
+import { conditionsForPrompt } from '@/lib/tender-conditions/load'
 import {
   availableAwards,
   awardBudget,
@@ -408,7 +408,7 @@ export async function runMarketAnalysisJob(scope: CompanyScope, opportunityId: s
     organismo: opportunity.organismo ?? '',
     items: doc.items,
     competitors,
-    conditions: parseConditions(opportunity.conditionsAnalysis),
+    conditions: await conditionsForPrompt(opportunity),
   })
 
   doc.status = 'done'

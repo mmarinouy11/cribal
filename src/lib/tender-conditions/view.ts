@@ -102,3 +102,28 @@ export function conditionsPromptText(c: StoredConditions): string {
   }
   return lines.join('\n')
 }
+
+/** What the ficha's conditions panel shows. Pure. */
+export type ConditionsPanelMode =
+  | { kind: 'ready' }
+  | { kind: 'generating'; hasPrevious: boolean }
+  | { kind: 'no-documents' }
+  | { kind: 'failed'; hasPrevious: boolean }
+  | { kind: 'none' }
+
+export function conditionsPanelMode(
+  state: { status: ConditionsStatus; hasConditions: boolean } | null
+): ConditionsPanelMode {
+  if (!state) return { kind: 'none' }
+  switch (state.status) {
+    case 'READY':
+      return state.hasConditions ? { kind: 'ready' } : { kind: 'generating', hasPrevious: false }
+    case 'PENDING':
+    case 'RUNNING':
+      return { kind: 'generating', hasPrevious: state.hasConditions }
+    case 'NO_DOCUMENTS':
+      return { kind: 'no-documents' }
+    case 'FAILED':
+      return { kind: 'failed', hasPrevious: state.hasConditions }
+  }
+}

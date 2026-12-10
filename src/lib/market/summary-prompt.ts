@@ -22,8 +22,11 @@ export interface SummaryPromptInput {
   organismo: string
   items: ItemMarket[]
   competitors: SummaryCompetitor[]
-  /** Opportunity.conditionsAnalysis already parsed; null when the pliego was not analysed. */
-  conditions: ConditionsAnalysis | null
+  /**
+   * The pliego conditions: the shared extraction already as text, or the
+   * opportunity's earlier analysis parsed; null when the pliego was not analysed.
+   */
+  conditions: ConditionsAnalysis | string | null
 }
 
 export const SUMMARY_SYSTEM = `Sos un analista de inteligencia de mercado para licitaciones del Estado uruguayo.
@@ -95,8 +98,9 @@ function itemBlock(m: ItemMarket, generic: GenericReference | undefined): string
 }
 
 /** The pliego analysis as prompt text (shared with the proposal prompt). */
-export function conditionsBlock(c: ConditionsAnalysis | null): string {
+export function conditionsBlock(c: ConditionsAnalysis | string | null): string {
   if (!c) return 'No hay análisis del pliego de este llamado. No afirmes qué incluye o exige el pliego.'
+  if (typeof c === 'string') return c
   const parts = [`Resumen: ${c.resumenGeneral}`]
   if (c.plazoEjecucion) parts.push(`Plazo de ejecución: ${c.plazoEjecucion}`)
   if (c.garantias) parts.push(`Garantías: ${c.garantias}`)

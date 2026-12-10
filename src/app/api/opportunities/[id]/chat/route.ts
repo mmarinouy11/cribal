@@ -13,6 +13,8 @@ import { logAiError } from '@/lib/ai/errors'
 import { extractPliego } from '@/lib/pliego/extractor'
 import { formatClosingDateTime, formatWallDate } from '@/lib/dates'
 import type { TenderItem } from '@/lib/scraper/arce-parser'
+import { loadTenderConditions } from '@/lib/tender-conditions/load'
+import { conditionsPromptText } from '@/lib/tender-conditions/view'
 
 // The chat calls Claude and may fetch/parse a PDF — keep it on the Node runtime.
 export const runtime = 'nodejs'
@@ -46,7 +48,8 @@ function buildSystemPrompt(
   opportunity: Opportunity,
   items: TenderItem[],
   market: MarketAnalysis | null,
-  pliegoText: string | null
+  pliegoText: string | null,
+  conditionsText: string | null
 ): string {
   const marketSection = market
     ? `=== ANÁLISIS DE MERCADO ===
@@ -54,6 +57,12 @@ ${market.summary ?? 'No disponible'}
 
 Adjudicaciones similares encontradas: ${market.adjudicationsFound}
 Competidores identificados: ${market.competitorsFound}
+`
+    : ''
+
+  const conditionsSection = conditionsText
+    ? `=== CONDICIONES DEL PLIEGO (extraídas de los documentos del llamado) ===
+${conditionsText}
 `
     : ''
 
@@ -94,6 +103,7 @@ Resumen: ${opportunity.summary ?? 'No disponible'}
 Ángulo comercial sugerido: ${opportunity.recommendedPlay ?? 'No disponible'}
 
 ${marketSection}
+${conditionsSection}
 ${pliegoSection}
 
 URL del llamado en ARCE: ${opportunity.url}
@@ -109,14 +119,15 @@ function budgetedSystemPrompt(
   items: TenderItem[],
   market: MarketAnalysis | null,
   pliegoText: string | null,
+  conditionsText: string | null,
   historyChars: number
 ): string {
-  if (!pliegoText) return buildSystemPrompt(opportunity, items, market, null)
-  const base = buildSystemPrompt(opportunity, items, market, '')
+  if (!pliegoText) return buildSystemPrompt(opportunity, items, market, null, conditionsText)
+  const base = buildSystemPrompt(opportunity, items, market, '', conditionsText)
   const budget = MAX_PROMPT_CHARS - base.length - historyChars
-  if (budget <= 0) return buildSystemPrompt(opportunity, items, market, null)
+  if (budget <= 0) return buildSystemPrompt(opportunity, items, market, null, conditionsText)
   const trimmed = pliegoText.length > budget ? pliegoText.slice(0, budget) : pliegoText
-  return buildSystemPrompt(opportunity, items, market, trimmed)
+  return buildSystemPrompt(opportunity, items, market, trimmed, conditionsText)
 }
 
 function textFromResponse(response: Anthropic.Message): string {
@@ -254,7 +265,11 @@ export async function POST(
     claudeMessages.reduce((acc, m) => acc + (m.content as string).length, 0)
   // Items with their characteristics completed from global_tenders.
   const items = await loadOpportunityItems(opportunity)
-  const systemPrompt = budgetedSystemPrompt(opportunity, items, market, pliegoText, historyChars)
+  // The call's shared conditions (with their citations' context) when ready.
+  const conditions = await loadTenderConditions(opportunity).catch(() => null)
+  const conditionsText =
+    conditions?.status === 'READY' && conditions.conditions ? conditionsPromptText(conditions.conditions) : null
+  const systemPrompt = budgetedSystemPrompt(opportunity, items, market, pliegoText, conditionsText, historyChars)
 
   let answer: string
   try {

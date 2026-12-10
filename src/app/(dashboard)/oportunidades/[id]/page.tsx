@@ -2,7 +2,7 @@ import Link from 'next/link'
 import { ItemConditionsText } from '@/components/opportunity/item-conditions'
 import { loadOpportunityItems } from '@/lib/opportunities/load-items'
 import { isLegacyWordUrl } from '@/lib/pliego/document-text'
-import { UNKNOWN_CLOSING_LABEL } from '@/lib/opportunities/closing-evidence'
+import { UNKNOWN_CLOSING_LABEL, arceTenderId } from '@/lib/opportunities/closing-evidence'
 import { notFound, redirect } from 'next/navigation'
 import type { OpportunityStatus } from '@prisma/client'
 import { prisma } from '@/lib/db/prisma'
@@ -48,6 +48,8 @@ import { opportunityObjeto, opportunitySubtitle } from '@/lib/opportunities/oppo
 import { closingCellLabel, CLOSING_TONE_CLASS } from '@/lib/opportunities/closing-cell'
 import { cn } from '@/lib/cn'
 import { parseConditions } from '@/lib/conditions'
+import { loadTenderConditions } from '@/lib/tender-conditions/load'
+import { prioritizeConditionsOnOpen } from '@/lib/tender-conditions/queue'
 import type { ProposalBranding } from '@/lib/export/proposal-docx'
 import { formatItemQuantity } from '@/lib/scraper/arce-parser'
 import type {
@@ -104,6 +106,15 @@ export default async function OpportunityDetailPage({
     where: scopedWhere(scope, { id: params.id }),
   })
   if (!opportunity) notFound()
+
+  // The call's shared pliego conditions; without them yet, ask for them first
+  // in the queue (fire and forget — the panel polls until they are ready).
+  const tenderConditions = await loadTenderConditions(opportunity).catch(() => null)
+  const conditionsSettled =
+    tenderConditions?.status === 'READY' ||
+    tenderConditions?.status === 'NO_DOCUMENTS' ||
+    tenderConditions?.status === 'RUNNING'
+  if (!conditionsSettled) prioritizeConditionsOnOpen(arceTenderId(opportunity))
 
   // "También en": the same ARCE tender in the caller's other companies.
   const otherIds = access.accessible.map((c) => c.id).filter((id) => id !== scope.companyId)
@@ -596,7 +607,15 @@ export default async function OpportunityDetailPage({
 
               <ConditionsPanel
                 opportunityId={opportunity.id}
-                analysis={parseConditions(opportunity.conditionsAnalysis)}
+                state={
+                  tenderConditions
+                    ? {
+                        status: tenderConditions.status,
+                        conditions: tenderConditions.conditions,
+                      }
+                    : null
+                }
+                legacy={parseConditions(opportunity.conditionsAnalysis)}
               />
 
               {opportunity.description && (
