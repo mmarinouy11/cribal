@@ -7,7 +7,10 @@ import { notFound, redirect } from 'next/navigation'
 import type { OpportunityStatus } from '@prisma/client'
 import { prisma } from '@/lib/db/prisma'
 import { getActiveCompany, getPageContext, loadOrgAccessLevel, recordPageAccess } from '@/lib/authz/request-context'
-import { marketLaunchBlock } from '@/lib/market/launch'
+import { marketLaunchBlock, QUOTE_READ_ONLY_TOOLTIP } from '@/lib/market/launch'
+import { QuoteSection } from '@/components/quote/quote-section'
+import { loadQuoteLines } from '@/lib/quote/load'
+import { quoteReferenceOf, type QuoteReference } from '@/lib/quote/quote'
 import { scopedWhere } from '@/lib/authz/guards'
 import { opportunityOwner } from '@/lib/authz/records'
 import { NoAccess } from '@/components/ui/no-access'
@@ -199,6 +202,13 @@ export default async function OpportunityDetailPage({
           analyzedAt: marketRow.analyzedAt.toISOString(),
         }
       : null
+  // "Mi cotización" (MKT2): the company's lines and, per item, the market
+  // reference they are compared with (null map = no per-item analysis yet).
+  const quoteLines = await loadQuoteLines(scope, opportunity.id)
+  const quoteReferences: Record<number, QuoteReference | null> | null = itemAnalysis
+    ? Object.fromEntries(itemAnalysis.doc.items.map((m) => [m.item.itemNumber, quoteReferenceOf(m)]))
+    : null
+
   const marketAnalysis: MarketAnalysisView | null =
     marketRow && !marketDoc && Array.isArray(marketRow.adjudications)
       ? {
@@ -620,13 +630,22 @@ export default async function OpportunityDetailPage({
         )}
 
         {tab === 'propuesta' && (
-          <ProposalGenerator
-            opportunityId={opportunity.id}
-            opportunity={{ title: opportunity.title, organismo: opportunity.organismo ?? '' }}
-            branding={proposalBranding}
-            savedProposal={savedProposal}
-            initialMessages={proposalChatMessages}
-          />
+          <div className="space-y-6">
+            <QuoteSection
+              opportunityId={opportunity.id}
+              items={items}
+              lines={quoteLines}
+              references={quoteReferences}
+              readOnlyTooltip={marketBlock ? QUOTE_READ_ONLY_TOOLTIP[marketBlock] : null}
+            />
+            <ProposalGenerator
+              opportunityId={opportunity.id}
+              opportunity={{ title: opportunity.title, organismo: opportunity.organismo ?? '' }}
+              branding={proposalBranding}
+              savedProposal={savedProposal}
+              initialMessages={proposalChatMessages}
+            />
+          </div>
         )}
       </div>
     </CanManageProvider>
