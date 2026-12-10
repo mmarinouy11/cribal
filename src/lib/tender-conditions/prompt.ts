@@ -1,5 +1,6 @@
 import { characteristicsLabel } from '@/lib/market/award-matching'
 import type { TenderItem } from '@/lib/scraper/arce-parser'
+import { DOCUMENT_KIND_LABEL, type DocumentKind } from './document-kind'
 
 // The prompt of the structured extraction (pure, tested). It asks only for the
 // OBJECTIVE conditions of the call: nothing about any company's fit or risks
@@ -19,6 +20,8 @@ export interface SourceDocument {
   text: string
   /** Text per page (PDF), for citations with a page number; null otherwise. */
   pages: string[] | null
+  /** What the document is (by name, corrected by content); absent = unknown. */
+  kind?: DocumentKind
 }
 
 export const CONDITIONS_SYSTEM = `Extraés las condiciones OBJETIVAS de un llamado de compras del Estado uruguayo a partir de sus documentos (pliego, anexos, aclaraciones). Se registran en dos pasos: "${CONDITIONS_TOOL_NAME}" (resumen, cómo cotizar, fechas clave, criterios de evaluación) y "${REQUIREMENTS_TOOL_NAME}" (la lista de requisitos para presentarse). Cada mensaje indica cuál usar.
@@ -35,12 +38,18 @@ REGLAS (obligatorias):
 - quoting.currency: "UYU", "USD" o "ANY" (si admite cualquiera); vatBasis: "SIN_IVA", "CON_IVA" o "DESGLOSADO" (precio e IVA por separado).
 - summaryMd: resumen legible en markdown GFM, sin título inicial ("#"/"##"), con lo esencial para preparar la oferta.`
 
+function kindLine(kind: DocumentKind | undefined): string {
+  if (!kind) return ''
+  if (kind === 'ACTA_APERTURA') return '[Tipo: Acta de apertura — registra la apertura ya realizada; no fija condiciones del llamado]\n'
+  return `[Tipo: ${DOCUMENT_KIND_LABEL[kind]}]\n`
+}
+
 function documentBlock(doc: SourceDocument, budget: number): { text: string; used: number; truncated: boolean } {
   const body = doc.pages ? doc.pages.map((p, i) => `[Página ${i + 1}]\n${p}`).join('\n') : doc.text
   const truncated = body.length > budget
   const text = truncated ? body.slice(0, Math.max(0, budget)) : body
   return {
-    text: `=== DOCUMENTO: ${doc.name} ===\n${text}${truncated ? '\n[… documento recortado por longitud …]' : ''}`,
+    text: `=== DOCUMENTO: ${doc.name} ===\n${kindLine(doc.kind)}${text}${truncated ? '\n[… documento recortado por longitud …]' : ''}`,
     used: text.length,
     truncated,
   }

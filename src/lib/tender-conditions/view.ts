@@ -75,6 +75,14 @@ const UNVERIFIED = 'el pliego lo menciona, pero el dato no figura en la cita (no
 
 export function conditionsPromptText(c: StoredConditions): string {
   const lines: string[] = ['Resumen:', c.summaryMd.trim()]
+  if (c.openingHeld) {
+    const o = c.openingHeld
+    lines.push(
+      `Apertura ya realizada (según ${o.citation.document})${o.date ? `: ${formatWallIso(o.date)}` : ''}${
+        o.offersCount !== null ? `, ${o.offersCount} oferta(s)` : ''
+      }.`
+    )
+  }
   const q = c.quoting
   const quoting = [
     q.currency && `Moneda: ${CURRENCY_LABEL[q.currency.value]}`,

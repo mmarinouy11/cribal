@@ -25,6 +25,7 @@ import {
 import type { StoredConditions } from './stored'
 import { verifyCitations, type VerificationCount } from './verify'
 import { verifyValues } from './value-check'
+import { documentKind, openingFromRecord } from './document-kind'
 
 // One structured extraction of a call's objective conditions (global, shared by
 // every company): read the documents listed on the cached ARCE detail page,
@@ -101,7 +102,10 @@ async function readDocument(doc: TenderDocument): Promise<DocumentRead> {
   try {
     const extracted = await extractDocumentText(buffer, doc.url)
     if (extracted.text === null) return { kind: 'unreadable', name: doc.name, reason: extracted.reason }
-    return { kind: 'ok', doc: { ...doc, text: extracted.text, pages: await pdfPages(buffer) } }
+    return {
+      kind: 'ok',
+      doc: { ...doc, text: extracted.text, pages: await pdfPages(buffer), kind: documentKind(doc.name, extracted.text) },
+    }
   } catch (error) {
     return { kind: 'unreadable', name: doc.name, reason: error instanceof Error ? error.message : String(error) }
   }
@@ -349,8 +353,14 @@ export function storedConditions(
     ...verifyCitations(data, new Map(docs.map((d) => [d.name, d.text]))),
     valueMismatches: verifyValues(data),
   }
+  const acta = docs.find((d) => d.kind === 'ACTA_APERTURA')
   return {
-    stored: { ...data, documents: docs.map((d) => ({ name: d.name, url: d.url })), verification },
+    stored: {
+      ...data,
+      documents: docs.map((d) => ({ name: d.name, url: d.url, ...(d.kind ? { kind: d.kind } : {}) })),
+      verification,
+      ...(acta ? { openingHeld: openingFromRecord(acta) } : {}),
+    },
     verification,
   }
 }
@@ -446,6 +456,14 @@ export async function generateTenderConditions(tenderId: string, opts: { force?:
     console.log(
       `[CRIBAL][CONDICIONES] ${tenderId}: listo (${docs.length} documento(s), ${verification.verified}/${verification.total} citas verificadas, ${verification.valueMismatches} valor(es) fuera de su cita, ${inputTokens}+${outputTokens} tokens)`
     )
+    if (stored.openingHeld) {
+      const o = stored.openingHeld
+      console.log(
+        `[CRIBAL][CONDICIONES] ${tenderId}: el llamado ya tuvo apertura (${o.citation.document}; fecha ${o.date ?? '—'}, ${
+          o.offersCount ?? '?'
+        } oferta(s))`
+      )
+    }
     if (warnings.length) console.warn(`[CRIBAL][CONDICIONES] ${tenderId}: ${warnings.length} aviso(s): ${warnings.join(' | ')}`)
     return result('READY')
   } catch (error) {

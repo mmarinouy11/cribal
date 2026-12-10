@@ -11,6 +11,7 @@ import { regenerateConditions, retryConditions } from '@/lib/actions/opportuniti
 import type { ConditionsAnalysis } from '@/lib/conditions'
 import type { Citation } from '@/lib/tender-conditions/schema'
 import type { StoredConditions } from '@/lib/tender-conditions/stored'
+import { DOCUMENT_KIND_LABEL } from '@/lib/tender-conditions/document-kind'
 import {
   CATEGORY_LABEL,
   CURRENCY_LABEL,
@@ -149,6 +150,15 @@ function StructuredConditions({ c }: { c: StoredConditions }) {
 
   return (
     <div className="space-y-5">
+      {c.openingHeld && (
+        <div className="rounded-md border border-blue-200 bg-blue-50 p-2.5 text-sm text-[#0c1e3c]">
+          <span className="font-medium">El llamado ya tuvo su apertura</span>
+          {c.openingHeld.date && ` el ${formatWallIso(c.openingHeld.date)}`}
+          {c.openingHeld.offersCount !== null && ` · ${c.openingHeld.offersCount} oferta(s)`}
+          <CitationDetails citation={c.openingHeld.citation} />
+        </div>
+      )}
+
       <AiMarkdown className="text-[#334155]">{c.summaryMd}</AiMarkdown>
 
       {quoting.length > 0 && <Section title="Cómo cotizar">{quoting}</Section>}
@@ -216,6 +226,7 @@ function StructuredConditions({ c }: { c: StoredConditions }) {
               <a href={doc.url} target="_blank" rel="noreferrer" className="text-[#0891b2] hover:underline">
                 {doc.name}
               </a>
+              {doc.kind && ` (${DOCUMENT_KIND_LABEL[doc.kind]})`}
             </span>
           ))}
           {' · '}
