@@ -7,7 +7,8 @@ import { extractDocumentText, pdfPages } from '@/lib/pliego/document-text'
 import { tenderItemsFromJson } from '@/lib/opportunities/resolve-items'
 import { extractDocumentLinks, sourceHash, type TenderDocument } from './documents'
 import { buildConditionsMessage, CONDITIONS_SYSTEM, CONDITIONS_TOOL_NAME, type SourceDocument } from './prompt'
-import { conditionsSchema, SCHEMA_VERSION, TOOL_INPUT_SCHEMA, type TenderConditionsData } from './schema'
+import { SCHEMA_VERSION, TOOL_INPUT_SCHEMA, type TenderConditionsData } from './schema'
+import { normalizeConditionsInput } from './normalize'
 import type { StoredConditions } from './stored'
 import { verifyCitations, type VerificationCount } from './verify'
 
@@ -75,31 +76,113 @@ export async function readTenderDocuments(docs: readonly TenderDocument[]): Prom
   return out
 }
 
-/** Ask the model (forced tool call) and validate the answer; throws on an invalid answer. */
+/** An extraction that produced nothing usable; carries the tokens it spent. */
+export class ExtractionError extends Error {
+  constructor(
+    message: string,
+    readonly inputTokens: number,
+    readonly outputTokens: number,
+    readonly warnings: string[]
+  ) {
+    super(message)
+    this.name = 'ExtractionError'
+  }
+}
+
+export interface Extraction {
+  data: TenderConditionsData
+  inputTokens: number
+  outputTokens: number
+  /** What normalisation fixed or dropped (kept with the row, prefixed "warnings:"). */
+  warnings: string[]
+}
+
+/** The part of the Anthropic client used here (a fake in tests). */
+export interface ConditionsClient {
+  messages: { create(params: Anthropic.MessageCreateParamsNonStreaming): Promise<Anthropic.Message> }
+}
+
+const TOOLS: Anthropic.Tool[] = [
+  {
+    name: CONDITIONS_TOOL_NAME,
+    description: 'Registra las condiciones objetivas del llamado, con citas literales de sus documentos.',
+    input_schema: TOOL_INPUT_SCHEMA as unknown as Anthropic.Tool.InputSchema,
+  },
+]
+
+/**
+ * Ask the model (forced tool call), normalise its answer and validate it. When
+ * nothing usable comes back, ONE repair turn sends the errors back and asks to
+ * fix only that. Tokens of every call are counted, also of failed ones.
+ */
 export async function extractConditions(
   call: { title: string; organismo: string | null; items: Parameters<typeof buildConditionsMessage>[0]['items'] },
-  docs: readonly SourceDocument[]
-): Promise<{ data: TenderConditionsData; inputTokens: number; outputTokens: number }> {
-  const client = new Anthropic({ apiKey: process.env.ANTHROPIC_API_KEY })
-  const response = await client.messages.create({
-    model: MODEL,
-    max_tokens: 8000,
-    system: CONDITIONS_SYSTEM,
-    tools: [
+  docs: readonly SourceDocument[],
+  client: ConditionsClient = new Anthropic({ apiKey: process.env.ANTHROPIC_API_KEY })
+): Promise<Extraction> {
+  let inputTokens = 0
+  let outputTokens = 0
+  const ask = async (messages: Anthropic.MessageParam[]) => {
+    const response = await client.messages.create({
+      model: MODEL,
+      max_tokens: 8000,
+      system: CONDITIONS_SYSTEM,
+      tools: TOOLS,
+      tool_choice: { type: 'tool', name: CONDITIONS_TOOL_NAME },
+      messages,
+    })
+    inputTokens += response.usage.input_tokens
+    outputTokens += response.usage.output_tokens
+    const block = response.content.find((b): b is Anthropic.ToolUseBlock => b.type === 'tool_use')
+    return { response, block }
+  }
+  const fail = (message: string, warnings: string[]) => new ExtractionError(message, inputTokens, outputTokens, warnings)
+
+  const first: Anthropic.MessageParam = { role: 'user', content: buildConditionsMessage(call, docs) }
+  let attempt: Awaited<ReturnType<typeof ask>>
+  try {
+    attempt = await ask([first])
+  } catch (error) {
+    throw fail(error instanceof Error ? error.message : String(error), [])
+  }
+  if (!attempt.block) throw fail('El modelo no devolvió la herramienta de condiciones', [])
+  const firstTry = normalizeConditionsInput(attempt.block.input)
+  if (firstTry.ok) return { data: firstTry.data, inputTokens, outputTokens, warnings: firstTry.warnings }
+
+  // One repair turn: the same conversation, the errors as the tool result.
+  let repair: Awaited<ReturnType<typeof ask>>
+  try {
+    repair = await ask([
+      first,
+      { role: 'assistant', content: attempt.response.content },
       {
-        name: CONDITIONS_TOOL_NAME,
-        description: 'Registra las condiciones objetivas del llamado, con citas literales de sus documentos.',
-        input_schema: TOOL_INPUT_SCHEMA as unknown as Anthropic.Tool.InputSchema,
+        role: 'user',
+        content: [
+          {
+            type: 'tool_result',
+            tool_use_id: attempt.block.id,
+            is_error: true,
+            content: `La respuesta no es válida: ${firstTry.error}. Corregí SOLO eso y volvé a llamar a ${CONDITIONS_TOOL_NAME} con todos los datos (las listas como arrays JSON, los campos sin dato en null, las citas de hasta 300 caracteres).`,
+          },
+        ],
       },
-    ],
-    tool_choice: { type: 'tool', name: CONDITIONS_TOOL_NAME },
-    messages: [{ role: 'user', content: buildConditionsMessage(call, docs) }],
-  })
-  const block = response.content.find((b): b is Anthropic.ToolUseBlock => b.type === 'tool_use')
-  if (!block) throw new Error('El modelo no devolvió la herramienta de condiciones')
-  const parsed = conditionsSchema.safeParse(block.input)
-  if (!parsed.success) throw new Error(`Respuesta inválida: ${parsed.error.issues.slice(0, 3).map((i) => `${i.path.join('.')}: ${i.message}`).join('; ')}`)
-  return { data: parsed.data, inputTokens: response.usage.input_tokens, outputTokens: response.usage.output_tokens }
+    ])
+  } catch (error) {
+    throw fail(`Respuesta inválida: ${firstTry.error}; la reparación falló: ${error instanceof Error ? error.message : String(error)}`, firstTry.warnings)
+  }
+  const second = repair.block ? normalizeConditionsInput(repair.block.input) : null
+  if (second?.ok) {
+    return { data: second.data, inputTokens, outputTokens, warnings: [`reparada tras: ${firstTry.error}`, ...second.warnings] }
+  }
+  throw fail(`Respuesta inválida (también tras reparar): ${second ? second.error : 'sin herramienta'}`, [
+    ...firstTry.warnings,
+    ...(second?.warnings ?? []),
+  ])
+}
+
+/** The text kept in `error` for a READY row with warnings (null when none). */
+export function warningsText(warnings: readonly string[]): string | null {
+  return warnings.length ? `warnings: ${warnings.join(' | ')}`.slice(0, 2000) : null
 }
 
 /** Provenance + verification, as stored (pure). */
@@ -159,7 +242,7 @@ export async function generateTenderConditions(tenderId: string, opts: { force?:
         ).slice(0, 4000)}`
       )
     }
-    const { data, inputTokens, outputTokens } = await extractConditions(
+    const { data, inputTokens, outputTokens, warnings } = await extractConditions(
       { title: tender.title ?? tenderId, organismo: null, items: tenderItemsFromJson(tender.tenderItems) },
       docs
     )
@@ -175,12 +258,13 @@ export async function generateTenderConditions(tenderId: string, opts: { force?:
         inputTokens,
         outputTokens,
         generatedAt: new Date(),
-        error: null,
+        error: warningsText(warnings),
       },
     })
     console.log(
       `[CRIBAL][CONDICIONES] ${tenderId}: listo (${docs.length} documento(s), ${verification.verified}/${verification.total} citas verificadas, ${inputTokens}+${outputTokens} tokens)`
     )
+    if (warnings.length) console.warn(`[CRIBAL][CONDICIONES] ${tenderId}: ${warnings.length} aviso(s): ${warnings.join(' | ')}`)
     return 'READY'
   } catch (error) {
     const message = error instanceof Error ? error.message : String(error)

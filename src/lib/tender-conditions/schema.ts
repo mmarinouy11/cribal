@@ -91,16 +91,27 @@ const citationJson = {
   properties: {
     document: { type: 'string', description: 'Nombre del archivo del documento citado.' },
     page: { type: ['integer', 'null'], description: 'Número de página, o null si no se sabe.' },
-    quote: { type: 'string', maxLength: 300, description: 'Texto LITERAL copiado del documento (≤ 300 caracteres).' },
+    quote: {
+      type: 'string',
+      minLength: 1,
+      maxLength: 300,
+      description: 'Texto LITERAL copiado del documento, como máximo 300 caracteres: solo la frase que prueba el dato.',
+    },
   },
   required: ['document', 'page', 'quote'],
+  additionalProperties: false,
 }
 
 const citedJson = (value: Record<string, unknown>, description: string) => ({
-  description,
+  description: `${description} Si el documento no lo dice, el campo entero es null (nunca { "value": null }).`,
   anyOf: [
     { type: 'null' },
-    { type: 'object', properties: { value, citation: citationJson }, required: ['value', 'citation'] },
+    {
+      type: 'object',
+      properties: { value, citation: citationJson },
+      required: ['value', 'citation'],
+      additionalProperties: false,
+    },
   ],
 })
 
@@ -109,13 +120,14 @@ const wallJson = { type: 'string', description: 'Hora de pared de Montevideo: "Y
 export const TOOL_INPUT_SCHEMA = {
   type: 'object',
   properties: {
-    summaryMd: { type: 'string', description: 'Resumen legible en markdown GFM, sin título inicial.' },
+    summaryMd: { type: 'string', minLength: 1, description: 'Resumen legible en markdown GFM, sin título inicial.' },
     requirements: {
       type: 'array',
+      description: 'Array JSON de requisitos (nunca un texto con JSON adentro); [] si no hay.',
       items: {
         type: 'object',
         properties: {
-          key: { type: 'string', description: 'Slug estable en minúsculas con guiones.' },
+          key: { type: 'string', pattern: '^[a-z0-9]+(-[a-z0-9]+)*$', description: 'Slug estable en minúsculas con guiones.' },
           category: { type: 'string', enum: [...REQUIREMENT_CATEGORIES] },
           title: { type: 'string' },
           detail: { type: ['string', 'null'] },
@@ -125,6 +137,7 @@ export const TOOL_INPUT_SCHEMA = {
           citation: citationJson,
         },
         required: ['key', 'category', 'title', 'detail', 'mandatory', 'exclusionary', 'dueAt', 'citation'],
+        additionalProperties: false,
       },
     },
     quoting: {
@@ -137,6 +150,7 @@ export const TOOL_INPUT_SCHEMA = {
         priceAdjustment: citedJson({ type: 'string' }, 'Fórmula o régimen de ajuste de precios.'),
       },
       required: ['currency', 'vatBasis', 'partialItemsAllowed', 'maxPrice', 'priceAdjustment'],
+      additionalProperties: false,
     },
     dates: {
       type: 'object',
@@ -148,15 +162,23 @@ export const TOOL_INPUT_SCHEMA = {
         offerValidityDays: citedJson({ type: 'integer' }, 'Mantenimiento de oferta, en días.'),
       },
       required: ['siteVisit', 'questionsDeadline', 'opening', 'deliveryMaxDays', 'offerValidityDays'],
+      additionalProperties: false,
     },
     evaluationCriteria: {
       type: 'array',
+      description: 'Array JSON de criterios (nunca un texto con JSON adentro); [] si no hay.',
       items: {
         type: 'object',
-        properties: { criterion: { type: 'string' }, weight: { type: ['string', 'null'] }, citation: citationJson },
+        properties: {
+          criterion: { type: 'string', minLength: 1 },
+          weight: { type: ['string', 'null'], description: 'Ponderación tal como la dice el pliego, o null.' },
+          citation: citationJson,
+        },
         required: ['criterion', 'weight', 'citation'],
+        additionalProperties: false,
       },
     },
   },
   required: ['summaryMd', 'requirements', 'quoting', 'dates', 'evaluationCriteria'],
+  additionalProperties: false,
 } as const

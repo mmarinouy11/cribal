@@ -79,7 +79,7 @@ async function main(): Promise<void> {
   )
 
   let estimatedIn = 0
-  const totals = { READY: 0, NO_DOCUMENTS: 0, FAILED: 0, UNCHANGED: 0, inputTokens: 0, outputTokens: 0 }
+  const totals = { READY: 0, NO_DOCUMENTS: 0, FAILED: 0, UNCHANGED: 0, inputTokens: 0, outputTokens: 0, warnings: 0 }
   for (const [i, tenderId] of plan.take.entries()) {
     const tender = await prisma.globalTender.findUnique({ where: { tenderId }, select: { title: true, detailHtml: true } })
     const docs = await listTenderDocuments(tenderId, tender?.detailHtml ?? null)
@@ -111,14 +111,19 @@ async function main(): Promise<void> {
         totals.inputTokens += row?.inputTokens ?? 0
         totals.outputTokens += row?.outputTokens ?? 0
       }
-      console.log(`   → ${outcome}${outcome === 'FAILED' && row?.error ? `: ${row.error.slice(0, 200)}` : ''}`)
+      console.log(`   → ${outcome}${outcome === 'FAILED' && row?.error ? `: ${row.error.slice(0, 300)}` : ''}`)
+      if (outcome === 'READY' && row?.error?.startsWith('warnings:')) {
+        const warnings = row.error.slice('warnings:'.length).split(' | ').map((w) => w.trim())
+        totals.warnings += warnings.length
+        for (const w of warnings) console.log(`     aviso: ${w}`)
+      }
     }
     if ((apply || saveDir) && i < plan.take.length - 1) await delay(pace)
   }
 
   if (apply) {
     console.log(
-      `\n[CONDICIONES] Listo: ${totals.READY} generadas, ${totals.UNCHANGED} sin cambios, ${totals.NO_DOCUMENTS} sin pliego legible, ${totals.FAILED} fallidas — ${totals.inputTokens} tokens de entrada, ${totals.outputTokens} de salida.`
+      `\n[CONDICIONES] Listo: ${totals.READY} generadas, ${totals.UNCHANGED} sin cambios, ${totals.NO_DOCUMENTS} sin pliego legible, ${totals.FAILED} fallidas, ${totals.warnings} aviso(s) — ${totals.inputTokens} tokens de entrada, ${totals.outputTokens} de salida.`
     )
   } else {
     console.log(
