@@ -11,7 +11,7 @@ import test from 'node:test'
 import type { TenderItem } from '@/lib/scraper/arce-parser'
 import { groupAwardLines, type MarketLine } from '../award-matching'
 import { refineItemMarket } from '../analysis-doc'
-import { checkCondition, convertUnit, parseConstraint } from '../constraints'
+import { checkCondition, convertUnit, parseConstraint, type LineMatch } from '../constraints'
 
 const fixture = <T,>(name: string): T => JSON.parse(readFileSync(join(__dirname, 'fixtures', name), 'utf8')) as T
 const items = fixture<TenderItem[]>('cm-7-2026-items.json')
@@ -21,6 +21,9 @@ const item = (n: number) => {
   assert.ok(found)
   return found
 }
+
+/** The match summary (met / total / failures), without the per-condition detail. */
+const core = (m: LineMatch | undefined) => m && { met: m.met, total: m.total, failures: m.failures }
 
 let seq = 0
 /** An award line of the item's article with the given characteristics. */
@@ -66,7 +69,7 @@ test('aspiradora: comparable when the reported values meet the conditions; "coin
   const silent = award(it, {}) // reports nothing: not disqualified
   const g = groupAwardLines(it, [meets, weak, silent])
   assert.deepEqual(
-    g.exact.map((l) => [l.awardId, l.match]),
+    g.exact.map((l) => [l.awardId, core(l.match)]),
     [
       [meets.awardId, { met: 3, total: 5, failures: [] }],
       [silent.awardId, { met: 0, total: 5, failures: [] }],
@@ -109,7 +112,7 @@ test('estufa (RANGE + ONE_OF), procesadora (LT), termotanque (GTE años), anafe 
     award(item(1), { 'Numero de hornallas': '2', 'A supergas': 'SI', Marca: 'ENXUTA', Empotrable: 'No' }),
     award(item(1), { 'Numero de hornallas': '4' }),
   ])
-  assert.deepEqual(anafe.exact[0].match, { met: 2, total: 3, failures: [] })
+  assert.deepEqual(core(anafe.exact[0].match), { met: 2, total: 3, failures: [] })
   assert.deepEqual(anafe.sameArticle[0].match?.failures, ['Numero de hornallas 4 no cumple ≤ 2'])
 })
 

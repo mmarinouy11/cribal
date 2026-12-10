@@ -4,6 +4,9 @@
 // "Sin restricciones"). Convenios marco also suffix every label with " (*)"
 // ("Características obligatorias"). Pure: parsing, normalisation, display.
 
+import { extractMeasures, unitInfo, type Measure } from './measures'
+import { parseArceNumber, plainText } from './text'
+
 export type ConstraintKind = 'ANY' | 'EMPTY' | 'EQ' | 'GTE' | 'LTE' | 'GT' | 'LT' | 'RANGE' | 'ONE_OF'
 
 export interface Constraint {
@@ -40,29 +43,7 @@ export function normalizeCharacteristics(characteristics: Record<string, string>
   return out
 }
 
-/** Lower-case, no accents, single spaces. */
-export function plainText(text: string): string {
-  return text
-    .normalize('NFD')
-    .replace(/[̀-ͯ]/g, '')
-    .toLowerCase()
-    .replace(/\s+/g, ' ')
-    .trim()
-}
-
-/**
- * A number as ARCE writes it: "18000", "1.200" (thousands), "1,5" / "0,75"
- * (decimal comma), "1.234,5", "2.5" (decimal point when not a thousands group).
- */
-export function parseArceNumber(raw: string): number | null {
-  const t = raw.trim()
-  if (!/^\d[\d.,]*$/.test(t)) return null
-  let n: number
-  if (t.includes(',')) n = Number(t.replace(/\./g, '').replace(',', '.'))
-  else if (/^\d{1,3}(\.\d{3})+$/.test(t)) n = Number(t.replace(/\./g, ''))
-  else n = Number(t)
-  return Number.isFinite(n) ? n : null
-}
+export { parseArceNumber, plainText } from './text'
 
 const UNIT_ALIASES: Record<string, string> = {
   w: 'W',
@@ -234,31 +215,17 @@ export function itemConditions(characteristics: Record<string, string> | undefin
 
 // --- Matching award values against the item's conditions (MKT: convenios marco) ---
 
-/** Simple unit families: factor to the family's base unit. */
-const UNIT_FAMILIES: Record<string, { family: string; factor: number }> = {
-  W: { family: 'power', factor: 1 },
-  KW: { family: 'power', factor: 1000 },
-  L: { family: 'volume', factor: 1 },
-  ML: { family: 'volume', factor: 0.001 },
-  CM: { family: 'length', factor: 1 },
-  M: { family: 'length', factor: 100 },
-  MM: { family: 'length', factor: 0.1 },
-  MES: { family: 'time', factor: 1 },
-  AÑO: { family: 'time', factor: 12 },
-  KG: { family: 'mass', factor: 1 },
-  G: { family: 'mass', factor: 0.001 },
-}
-
 /**
  * `value` (in `from` units) expressed in `to` units; null when the units cannot
- * be compared (different families). A missing unit on either side compares the
- * bare numbers ("Menor o igual a 2" hornallas vs "2").
+ * be compared (different dimensions: W vs L). A missing unit on either side
+ * compares the bare numbers ("Menor o igual a 2" hornallas vs "2"). Units and
+ * dimensions: lib/market/measures.ts (W/KW, L/ML, CM/M/MM, MES/AÑO, KG/G…).
  */
 export function convertUnit(value: number, from: string | null, to: string | null): number | null {
   if (!from || !to || from === to) return value
-  const a = UNIT_FAMILIES[from]
-  const b = UNIT_FAMILIES[to]
-  if (!a || !b || a.family !== b.family) return null
+  const a = unitInfo(from)
+  const b = unitInfo(to)
+  if (!a || !b || a.dimension !== b.dimension) return null
   return (value * a.factor) / b.factor
 }
 
@@ -330,13 +297,33 @@ export function matchingConditions(characteristics: Record<string, string> | und
     .filter((c) => isInformative(c.constraint) && !LOW_PRIORITY.has(c.key))
 }
 
+export type CheckStatus = 'met' | 'failed' | 'no-data'
+
+/** One condition of the item against one award line (the tooltip of the match text). */
+export interface ConditionCheckDetail {
+  label: string
+  /** The condition alone: "≥ 1.200 W", "3–19 L". */
+  condition: string
+  status: CheckStatus
+  /** The value used ("1.000 W"), null without data. */
+  value: string | null
+  /** Taken from the offered text ("según lo ofrecido"), not from the award's characteristics. */
+  inferred: boolean
+}
+
 export interface LineMatch {
-  /** Conditions the award reports and meets. */
+  /** Conditions met (reported or inferred). */
   met: number
   /** Conditions of the item (informative). */
   total: number
   /** Why it is not comparable ("Potencia 900 W no cumple ≥ 1.200 W"); empty when comparable. */
   failures: string[]
+  /** Conditions with data (met or failed): "Cumple N de M condiciones verificables". */
+  verifiable?: number
+  /** Of those, how many come from the offered text. */
+  inferred?: number
+  /** Per condition: met / failed / no data. */
+  checks?: ConditionCheckDetail[]
 }
 
 /**
@@ -351,29 +338,71 @@ export function isExactPliego(characteristics: Record<string, string> | undefine
     .every(([, value]) => parseConstraint(value).kind === 'EQ')
 }
 
+/** "1000 W" for a measure, written so parseConstraint reads it back (decimal comma). */
+function measureText(m: Measure): string {
+  return `${String(m.value).replace('.', ',')} ${m.unit}`
+}
+
 /**
- * An award line against the item's conditions: a condition the award does not
- * report never disqualifies it (it only lowers `met`); a reported value that
- * does not meet its condition does. EMPTY and ANY are no restriction and are
- * not among `conditions` (matchingConditions).
+ * The measure of the offered text that can stand for a condition the award
+ * does not report, or null. Only when the condition's dimension (power,
+ * volume…) is UNIQUE among the item's numeric conditions — otherwise "12 L"
+ * could be a capacity or another volume — and the text has a single value of
+ * that dimension. A duration counts only for a warranty condition and when the
+ * text says "garantía" next to it.
+ */
+function inferredMeasure(c: ItemCondition, conditions: readonly ItemCondition[], measures: readonly Measure[]): Measure | null {
+  const dim = unitInfo(c.constraint.unit)?.dimension
+  if (!dim) return null
+  const sameDimension = conditions.filter((o) => unitInfo(o.constraint.unit)?.dimension === dim)
+  if (sameDimension.length !== 1) return null
+  const candidates = measures.filter(
+    (m) => m.dimension === dim && (dim !== 'time' || (m.warranty && /garant/.test(c.key)))
+  )
+  const values = new Set(candidates.map((m) => convertUnit(m.value, m.unit, c.constraint.unit)))
+  return values.size === 1 ? candidates[0] : null
+}
+
+/**
+ * An award line against the item's conditions. A condition the award reports
+ * in its characteristics is checked as reported; one it does not report is
+ * checked against a measure of the offered text when it can be read without
+ * ambiguity ("según lo ofrecido", see inferredMeasure); otherwise it has no
+ * data, which never disqualifies. A value that does not meet its condition
+ * does. EMPTY and ANY are no restriction and are not among `conditions`.
  */
 export function matchAwardCharacteristics(
   conditions: readonly ItemCondition[],
-  awardCharacteristics: Record<string, string> | undefined
+  awardCharacteristics: Record<string, string> | undefined,
+  offered?: string | null
 ): LineMatch {
   const award = new Map(
     Object.entries(normalizeCharacteristics(awardCharacteristics)).map(([label, value]) => [plainText(label), value])
   )
+  const measures = extractMeasures(offered)
   const failures: string[] = []
-  let met = 0
+  const checks: ConditionCheckDetail[] = []
   for (const c of conditions) {
-    const value = award.get(c.key)
-    if (value === undefined || !value.trim()) continue
-    const check = checkCondition(c.constraint, value)
-    if (check === 'met') met++
-    else if (check === 'failed') {
-      failures.push(`${c.label} ${conditionOnly(c.label, parseConstraint(value))} no cumple ${conditionOnly(c.label, c.constraint)}`)
+    const condition = conditionOnly(c.label, c.constraint)
+    const reported = award.get(c.key)?.trim()
+    const measure = reported ? null : inferredMeasure(c, conditions, measures)
+    const valueText = reported ?? (measure ? measureText(measure) : null)
+    const check = valueText ? checkCondition(c.constraint, valueText) : 'unknown'
+    const shown = valueText ? conditionOnly(c.label, parseConstraint(valueText)) : null
+    const status: CheckStatus = check === 'met' ? 'met' : check === 'failed' ? 'failed' : 'no-data'
+    const inferred = measure !== null && status !== 'no-data'
+    checks.push({ label: c.label, condition, status, value: status === 'no-data' ? null : shown, inferred })
+    if (status === 'failed') {
+      failures.push(`${c.label} ${shown}${inferred ? ' (según lo ofrecido)' : ''} no cumple ${condition}`)
     }
   }
-  return { met, total: conditions.length, failures }
+  const met = checks.filter((k) => k.status === 'met').length
+  return {
+    met,
+    total: conditions.length,
+    failures,
+    verifiable: checks.filter((k) => k.status !== 'no-data').length,
+    inferred: checks.filter((k) => k.inferred).length,
+    checks,
+  }
 }
