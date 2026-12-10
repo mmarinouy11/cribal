@@ -9,43 +9,59 @@ import { activeOpportunityWhere } from '../opportunities/active'
 import { arceTenderId } from '../opportunities/closing-evidence'
 
 /**
- * Backfill for MKT1: re-parse the tender items (with characteristics and item
- * currency) of OPEN opportunities and of the global_tenders rows still in the
- * old shape.
+ * Backfill for MKT1: re-parse the tender items (with characteristics — linked
+ * through each item's "Características del Ítem" modal — and item currency).
  *
- * For each tender: the ARCE call view (/mostrar-llamado/1), paced 500 ms; when
- * ARCE does not answer, the detail page HTML cached in global_tenders. Prints
- * counts per source and what changed. Dry-run by default; APPLY=1 writes the
- * items to global_tenders and to every open opportunity of that tender (any
- * company). LIMIT=N caps the number of tenders (default: all).
+ * Which tenders (env):
+ *  - ONLY_OPEN=1 (default): tenders of OPEN opportunities; ONLY_OPEN=0: of
+ *    every pipeline opportunity;
+ *  - ALL=1: also global_tenders rows without such opportunities whose items
+ *    have no characteristics (old shape or empty);
+ *  - LIMIT=N: at most N tenders (default 50).
+ * Source: the detail HTML cached in global_tenders first (when it parses
+ * cleanly and yields characteristics), else the ARCE call view
+ * (/mostrar-llamado/1), at least 1 s between ARCE fetches.
  *
- * Usage: npm run fix:tender-items          (dry-run)
- *        APPLY=1 npm run fix:tender-items  (apply)
+ * Prints, per tender, the source, items and ítems_con_características. Dry-run
+ * by default; APPLY=1 writes global_tenders and every opportunity of that
+ * tender (any company).
+ *
+ * Usage: npm run fix:tender-items                    (dry-run, 50 open tenders)
+ *        APPLY=1 LIMIT=200 npm run fix:tender-items  (apply)
  */
 
-const PACE_MS = 500
+const PACE_MS = 1000
+const DEFAULT_LIMIT = 50
 
 function itemsOf(value: Prisma.JsonValue | null): TenderItem[] {
   return Array.isArray(value) ? (value as unknown as TenderItem[]) : []
-}
-
-function oldShape(items: TenderItem[]): boolean {
-  return items.some((item) => !('characteristics' in item))
 }
 
 function withCharacteristics(items: TenderItem[]): number {
   return items.filter((i) => Object.keys(i.characteristics ?? {}).length > 0).length
 }
 
+/** Items parsed from a page look right: no "Ítem Nº" left in names, no name word used as unit. */
+function looksSane(items: TenderItem[]): boolean {
+  return (
+    items.length > 0 &&
+    items.every(
+      (i) => !/^[íi]tem\s*n/i.test(i.name) && !(i.unit && i.name.toUpperCase().split(/\s+/).includes(i.unit.toUpperCase()))
+    )
+  )
+}
+
 async function main(): Promise<void> {
   const apply = process.env.APPLY === '1'
-  const limit = Number(process.env.LIMIT) > 0 ? Number(process.env.LIMIT) : Infinity
+  const onlyOpen = process.env.ONLY_OPEN !== '0'
+  const includeGlobals = process.env.ALL === '1'
+  const limit = Number(process.env.LIMIT) > 0 ? Number(process.env.LIMIT) : DEFAULT_LIMIT
   const now = new Date()
 
-  // Open opportunities of every company (maintenance scan).
+  // Opportunities of every company (maintenance scan).
   const opportunities = await runUnscoped('fix:tender-items maintenance scan', () =>
     prisma.opportunity.findMany({
-      where: { ...activeOpportunityWhere(now), source: { not: 'onboarding' } },
+      where: { ...(onlyOpen ? activeOpportunityWhere(now) : {}), source: { not: 'onboarding' } },
       select: { id: true, opportunityId: true, externalId: true, tenderItems: true },
     })
   )
@@ -55,37 +71,54 @@ async function main(): Promise<void> {
     oppsByTender.set(id, [...(oppsByTender.get(id) ?? []), opp])
   }
 
-  // Shared rows with items in the old shape (no characteristics field).
-  const globals = await prisma.globalTender.findMany({
-    where: { tenderItems: { not: Prisma.AnyNull } },
-    select: { tenderId: true, tenderItems: true },
-  })
-  const oldGlobals = globals.filter((g) => oldShape(itemsOf(g.tenderItems))).map((g) => g.tenderId)
+  // Shared rows without characteristics (only with ALL=1).
+  const globals = includeGlobals
+    ? await prisma.globalTender.findMany({
+        where: { tenderItems: { not: Prisma.AnyNull } },
+        select: { tenderId: true, tenderItems: true },
+      })
+    : []
+  const bareGlobals = globals
+    .filter((g) => !oppsByTender.has(g.tenderId) && withCharacteristics(itemsOf(g.tenderItems)) === 0)
+    .map((g) => g.tenderId)
 
-  const tenderIds = [...new Set([...oppsByTender.keys(), ...oldGlobals])].slice(0, limit)
+  const candidates = [...oppsByTender.keys(), ...bareGlobals]
+  const tenderIds = candidates.slice(0, limit)
   console.log(
-    `[CRIBAL][FIX] ${opportunities.length} oportunidad(es) abiertas, ${oldGlobals.length} fila(s) de global_tenders con ítems viejos → ${tenderIds.length} llamado(s) a revisar${apply ? '' : ' (dry-run)'}`
+    `[CRIBAL][FIX] ${opportunities.length} oportunidad(es) ${onlyOpen ? 'abiertas' : 'del pipeline'}${includeGlobals ? `, ${bareGlobals.length} fila(s) de global_tenders sin características` : ''} → ${candidates.length} llamado(s); se revisan ${tenderIds.length} (LIMIT=${limit})${apply ? '' : ' (dry-run)'}`
   )
 
-  const stats = { fromCallView: 0, fromCache: 0, failed: 0, noItems: 0, changed: 0, opportunitiesUpdated: 0, globalsUpdated: 0, itemsWithCharacteristics: 0 }
+  const stats = { fromCache: 0, fromCallView: 0, failed: 0, noItems: 0, changed: 0, opportunitiesUpdated: 0, globalsUpdated: 0, tendersWithCharacteristics: 0, itemsWithCharacteristics: 0 }
+  let fetched = 0
 
-  for (const [i, tenderId] of tenderIds.entries()) {
-    if (i > 0) await delay(PACE_MS)
+  for (const tenderId of tenderIds) {
+    // 1. Cached detail HTML, when it parses cleanly and carries characteristics.
+    const cached = await prisma.globalTender.findUnique({ where: { tenderId }, select: { detailHtml: true } })
+    const cachedItems = cached?.detailHtml ? parseTenderDetail(cached.detailHtml).items : []
     let items: TenderItem[] = []
-    let source = 'vista del llamado'
-    try {
-      items = (await fetchCallViewDetail(tenderId)).tenderItems
-      stats.fromCallView++
-    } catch {
-      const cached = await prisma.globalTender.findUnique({ where: { tenderId }, select: { detailHtml: true } })
-      if (cached?.detailHtml) {
-        items = parseTenderDetail(cached.detailHtml).items
-        source = 'HTML en caché'
-        stats.fromCache++
-      } else {
-        stats.failed++
-        console.log(`  ${tenderId}: sin respuesta de ARCE y sin HTML en caché — se omite`)
-        continue
+    let source = ''
+    if (looksSane(cachedItems) && withCharacteristics(cachedItems) > 0) {
+      items = cachedItems
+      source = 'caché'
+      stats.fromCache++
+    } else {
+      // 2. The call view, paced.
+      if (fetched > 0) await delay(PACE_MS)
+      fetched++
+      try {
+        items = (await fetchCallViewDetail(tenderId)).tenderItems
+        source = 'vista del llamado'
+        stats.fromCallView++
+      } catch {
+        if (looksSane(cachedItems)) {
+          items = cachedItems
+          source = 'caché (ARCE no respondió)'
+          stats.fromCache++
+        } else {
+          stats.failed++
+          console.log(`  ${tenderId}: sin respuesta de ARCE y sin HTML en caché utilizable — se omite`)
+          continue
+        }
       }
     }
     if (items.length === 0) {
@@ -99,12 +132,13 @@ async function main(): Promise<void> {
     const changed = JSON.stringify(before) !== JSON.stringify(items)
     const chars = withCharacteristics(items)
     stats.itemsWithCharacteristics += chars
-    if (!changed) continue
-    stats.changed++
+    if (chars > 0) stats.tendersWithCharacteristics++
     const renamed = before.filter((b, k) => items[k] && b.name !== items[k].name).length
     console.log(
-      `  ${tenderId}: ${items.length} ítem(s) (${source}), ${chars} con características, ${items.filter((x) => x.currency).length} con moneda${renamed ? `, ${renamed} nombre(s) corregidos` : ''} · ${opps.length} oportunidad(es)`
+      `  ${tenderId}: ${items.length} ítem(s) · ítems_con_características=${chars} · con moneda=${items.filter((x) => x.currency).length}${renamed ? ` · ${renamed} nombre(s) corregidos` : ''} · ${opps.length} oportunidad(es) · ${source}${changed ? '' : ' · sin cambios'}`
     )
+    if (!changed) continue
+    stats.changed++
     if (!apply) continue
 
     const json = items as unknown as Prisma.InputJsonValue
@@ -124,7 +158,7 @@ async function main(): Promise<void> {
   }
 
   console.log(
-    `[CRIBAL][FIX] vista del llamado=${stats.fromCallView} caché=${stats.fromCache} fallidos=${stats.failed} sin_ítems=${stats.noItems} con_cambios=${stats.changed} ítems_con_características=${stats.itemsWithCharacteristics}`
+    `[CRIBAL][FIX] caché=${stats.fromCache} vista del llamado=${stats.fromCallView} fallidos=${stats.failed} sin_ítems=${stats.noItems} con_cambios=${stats.changed} llamados_con_características=${stats.tendersWithCharacteristics} ítems_con_características=${stats.itemsWithCharacteristics}`
   )
   if (apply) {
     console.log(`[CRIBAL][FIX] global_tenders actualizadas=${stats.globalsUpdated} oportunidades actualizadas=${stats.opportunitiesUpdated}`)
