@@ -28,6 +28,7 @@ export const DIRECT_TENANT_MODELS: ReadonlySet<string> = new Set([
   'PliegoChat',
   'ProposalChat',
   'QuoteLine',
+  'RequirementCheck',
 ])
 
 /**
