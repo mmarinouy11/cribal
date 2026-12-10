@@ -30,6 +30,21 @@ export const DIRECT_TENANT_MODELS: ReadonlySet<string> = new Set([
   'QuoteLine',
 ])
 
+/**
+ * Company-independent models: public ARCE data and work derived from it once
+ * for everyone (no companyId, never tenant-filtered). TenderConditions holds the
+ * objective conditions of a call, shared by every company that has it.
+ */
+export const GLOBAL_MODELS: ReadonlySet<string> = new Set([
+  'GlobalTender',
+  'TenderConditions',
+  'AiAnalysisCache',
+  'GlobalIngestionRun',
+  'FeedCache',
+  'CatalogArticle',
+  'CatalogScrapeSpec',
+])
+
 /** Child models scoped through their parent: the parent key or relation filter. */
 export const CHILD_TENANT_MODELS: Readonly<Record<string, { parentKey: string; relation: string }>> = {
   RawPublication: { parentKey: 'runId', relation: 'run' },

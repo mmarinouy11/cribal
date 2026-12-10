@@ -784,7 +784,35 @@ model GlobalTender {
   createdAt         DateTime  @default(now())
   updatedAt         DateTime  @updatedAt
 
+  conditions TenderConditions?
+
   @@map("global_tenders")
+}
+
+// The OBJECTIVE conditions of a call, extracted once per tender from its
+// documents and shared by every company (no companyId: a global model). Any
+// company-specific evaluation stays per company. `data` holds the structured
+// extraction (lib/conditions/schema.ts, versioned by schemaVersion).
+model TenderConditions {
+  id             String       @id @default(uuid())
+  globalTenderId String       @unique
+  globalTender   GlobalTender @relation(fields: [globalTenderId], references: [tenderId], onDelete: Cascade)
+
+  status        String    @default("PENDING") // PENDING | RUNNING | READY | NO_DOCUMENTS | FAILED
+  schemaVersion Int
+  sourceHash    String? // hash of the document list + their extracted text
+  summaryMd     String?   @db.Text
+  data          Json?
+  error         String?   @db.Text
+  inputTokens   Int?
+  outputTokens  Int?
+  attempts      Int       @default(0)
+  generatedAt   DateTime?
+  createdAt     DateTime  @default(now())
+  updatedAt     DateTime  @updatedAt
+
+  @@index([status])
+  @@map("tender_conditions")
 }
 
 // Read-through cache for company-independent AI work (e.g. normalizing or

@@ -13,7 +13,7 @@ import {
   runAction,
   type ActionResult,
 } from '@/lib/authz/action-result'
-import { parseConditions } from '@/lib/conditions'
+import { conditionsForPrompt } from '@/lib/tender-conditions/load'
 import { loadOpportunityItems } from '@/lib/opportunities/load-items'
 import { loadQuoteLines } from '@/lib/quote/load'
 import {
@@ -98,16 +98,17 @@ Licitación:
 - Resumen IA: ${opportunity.summary ?? ''}
 - Ángulo comercial sugerido: ${opportunity.recommendedPlay ?? ''}`
 
-  const [quoteLines, items] = await Promise.all([
+  const [quoteLines, items, conditions] = await Promise.all([
     loadQuoteLines(scope, opportunityId),
     loadOpportunityItems(opportunity),
+    conditionsForPrompt(opportunity),
   ])
   const quoteSummary = quotePromptSummary(quoteLines, items)
   return {
     scope,
     context: proposalUserMessage(
       context,
-      parseConditions(opportunity.conditionsAnalysis),
+      conditions,
       quoteSummary,
       itemsPromptList(items, quoteLines)
     ),

@@ -8,7 +8,7 @@ import assert from 'node:assert/strict'
 import { readFileSync } from 'node:fs'
 import { join } from 'node:path'
 import test from 'node:test'
-import { CHILD_TENANT_MODELS, DIRECT_TENANT_MODELS } from '../tenant-guard'
+import { CHILD_TENANT_MODELS, DIRECT_TENANT_MODELS, GLOBAL_MODELS, checkTenantQuery } from '../tenant-guard'
 
 // Reviewed exceptions: access-control tables, read by the authorization layer
 // itself (by user id / membership), not company data.
@@ -47,4 +47,21 @@ test('QuoteLine multi-row queries need a tenant filter', async () => {
   const q = (args: unknown) => checkTenantQuery({ model: 'QuoteLine', operation: 'findMany', args, unscoped: false })
   assert.equal(q({ where: { opportunityId: 'o1' } }).ok, false)
   assert.equal(q({ where: { companyId: 'c1', opportunityId: 'o1' } }).ok, true)
+})
+
+test('global models carry no companyId and are never tenant models (TenderConditions included)', () => {
+  const schema = readFileSync(join(__dirname, '..', '..', '..', '..', 'prisma', 'schema.prisma'), 'utf8')
+  const withCompany = new Set(modelsWithCompanyId(schema))
+  const models = new Set([...schema.matchAll(/^model (\w+) \{/gm)].map((m) => m[1]))
+  assert.ok(GLOBAL_MODELS.has('TenderConditions'))
+  for (const model of GLOBAL_MODELS) {
+    assert.ok(models.has(model), `${model} is not in the schema`)
+    assert.ok(!withCompany.has(model), `${model} is global but has companyId`)
+    assert.ok(!DIRECT_TENANT_MODELS.has(model) && !(model in CHILD_TENANT_MODELS), `${model} is classified twice`)
+  }
+  // Global: a multi-row read needs no tenant filter.
+  assert.equal(
+    checkTenantQuery({ model: 'TenderConditions', operation: 'findMany', args: { where: { status: 'PENDING' } }, unscoped: false }).ok,
+    true
+  )
 })

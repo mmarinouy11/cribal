@@ -150,7 +150,7 @@ export function itemsPromptList(items: readonly TenderItem[], lines: readonly Qu
 /** The user message: company + call context, the items, the pliego analysis and the quote. */
 export function proposalUserMessage(
   context: string,
-  conditions: ConditionsAnalysis | null,
+  conditions: ConditionsAnalysis | string | null,
   quoteSummary: string | null,
   itemsList?: string
 ): string {

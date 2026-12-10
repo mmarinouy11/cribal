@@ -29,6 +29,7 @@ import { scopedWhere, systemCompanyScope } from './authz/guards'
 import { runUnscoped } from './db/unscoped'
 import { isClosingInPast } from './dates'
 import { AiServiceError, aiErrorReason } from './ai/errors'
+import { enqueueConditionsForNewOpportunities } from './tender-conditions/queue'
 
 // The first full run for a company (no earlier COMPLETED pipeline run) looks back
 // over a wide window and caps how many tenders it classifies, prioritising the
@@ -893,6 +894,10 @@ async function runPipelineForCompany(
         data: { registrationStatus: 'ACTIVE' },
       })
     }
+
+    // Pliego conditions for the new calls, in the background (shared across
+    // companies; a failure here never touches the run or the e-mail).
+    await enqueueConditionsForNewOpportunities(savedOpportunities)
 
     console.log(
       `[CRIBAL] Pipeline ${finalStatus === 'PARTIAL' ? 'parcial' : 'completado'} — ${company.companyName}: ${savedOpportunities.length} oportunidades guardadas`
