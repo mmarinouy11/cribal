@@ -645,6 +645,8 @@ export default async function OpportunityDetailPage({
               branding={proposalBranding}
               savedProposal={savedProposal}
               initialMessages={proposalChatMessages}
+              quoteLines={quoteLines.map(({ note: _note, ...line }) => line)}
+              items={items}
             />
           </div>
         )}
