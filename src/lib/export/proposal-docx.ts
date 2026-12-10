@@ -358,21 +358,9 @@ export function buildProposalDocument(input: ProposalDocInput): Document {
       {
         children: [
           ...header,
+          // No footer: the document goes to the buying organism, without any
+          // Cribal mark; the company and the date are already in the header.
           ...contentBlocks(fullText, primary, quote),
-          new Paragraph({
-            spacing: { before: 360 },
-            border: {
-              top: { color: GRAY_COLOR, space: 1, style: BorderStyle.SINGLE, size: 4 },
-            },
-            children: [
-              new TextRun({
-                text: `${branding.legalName ?? 'Generado por Cribal'} · ${dateStr}`,
-                font: FONT,
-                color: GRAY_COLOR,
-                size: 18,
-              }),
-            ],
-          }),
         ],
       },
     ],

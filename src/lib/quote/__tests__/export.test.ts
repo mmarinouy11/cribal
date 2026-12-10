@@ -165,3 +165,19 @@ test('"[COMPLETAR: …]" markers are highlighted in yellow in the Word document'
   const plain = xml.match(/<w:r>(?:(?!<\/w:r>).)*Entrega en (?:(?!<\/w:r>).)*<\/w:r>/s)?.[0] ?? ''
   assert.ok(plain && !plain.includes('w:highlight'))
 })
+
+test('no Cribal mark anywhere in the document (it goes to the buying organism)', async () => {
+  for (const legalName of ['Clima SA', null]) {
+    const doc = buildProposalDocument({
+      fullText: PROPOSAL,
+      opportunity: { title: 'CD 7044/2026', organismo: 'MTOP' },
+      branding: { legalName, logoUrl: null, brandColorPrimary: null, brandColorSecondary: null },
+      quote: quoteDocument(lines, items),
+    })
+    const zip = await JSZip.loadAsync(await Packer.toBuffer(doc))
+    for (const name of Object.keys(zip.files)) {
+      const content = await zip.files[name].async('string')
+      assert.ok(!/cribal/i.test(content), `${name} mentions Cribal`)
+    }
+  }
+})
