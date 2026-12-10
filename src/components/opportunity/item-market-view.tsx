@@ -6,6 +6,7 @@ import type { CompetitorProfile } from '@/lib/scraper/market-intelligence'
 import { cn } from '@/lib/cn'
 import { priceBarModel } from '@/lib/market/price-bar'
 import { PriceBar } from './price-bar'
+import { ItemConditionsText } from './item-conditions'
 import Link from 'next/link'
 import type { QuoteLineView } from '@/lib/quote/load'
 import { formatPct, POSITION_LABEL, quoteReferenceOf, quoteVsReference, type QuoteComparison } from '@/lib/quote/quote'
@@ -16,6 +17,27 @@ import { AiMarkdown } from '@/components/ui/ai-markdown'
 // shown and never mixed.
 
 const OUTLIER_TOOLTIP = 'Muy lejos de la mediana del resto; no se usa en la referencia.'
+
+/**
+ * How an award line matched the item's conditions: "coincide en 3 de 4
+ * condiciones informadas" for a comparable line that does not report all of
+ * them, or why it is not comparable ("Potencia 900 W no cumple ≥ 1.200 W").
+ */
+function MatchNote({ line }: { line: MarketLine }) {
+  const m = line.match
+  if (!m) return null
+  if (m.failures.length > 0) {
+    return <div className="mt-0.5 text-[#b45309]">{m.failures.join(' · ')}</div>
+  }
+  if (m.total > 0 && m.met < m.total) {
+    return (
+      <div className="mt-0.5 text-[#94a3b8]">
+        coincide en {m.met} de {m.total} {m.total === 1 ? 'condición informada' : 'condiciones informadas'}
+      </div>
+    )
+  }
+  return null
+}
 
 function LinesTable({
   lines,
@@ -69,6 +91,7 @@ function LinesTable({
                 </td>
                 <td className="max-w-[200px] py-2 pr-3 text-xs text-[#475569]">
                   {characteristicsLabel(line.characteristics) || '—'}
+                  <MatchNote line={line} />
                 </td>
                 <td className="max-w-[220px] py-2 pr-3 text-xs text-[#475569]">
                   {line.variation ? (
@@ -181,13 +204,11 @@ function ItemBlock({
     market.reference,
     comparison?.comparable ? price : null
   )
-  const chars = characteristicsLabel(item.characteristics)
   const qty = formatItemQuantity(item.quantity)
   const outlierCount = market.outliers?.length ?? 0
   const header = [
     `Ítem ${item.itemNumber}`,
     item.name,
-    chars,
     qty,
     outlierCount > 0 ? `${outlierCount} ${outlierCount === 1 ? 'atípico excluido' : 'atípicos excluidos'}` : '',
   ]
@@ -200,6 +221,7 @@ function ItemBlock({
       aria-label={`Ítem ${item.itemNumber}`}
     >
       <h3 className="font-semibold text-[#0c1e3c]">{header}</h3>
+      <ItemConditionsText characteristics={item.characteristics} className="mt-0.5 text-sm text-[#475569]" />
       {item.currency && item.currency !== 'UYU' && (
         <p className="mt-0.5 text-xs text-[#6b7280]">Moneda del ítem: {item.currency}</p>
       )}

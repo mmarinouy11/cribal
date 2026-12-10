@@ -110,11 +110,19 @@ test('quoteTotals: per currency subtotal / IVA / total, vs total at median, item
 
 test('quoteTotals without prices or comparable references', () => {
   const totals = quoteTotals([{ itemNumber: 1, unitPrice: null, currency: 'UYU', ivaRate: 22 }], [item18])
-  assert.deepEqual(totals, { quoted: 0, items: 1, byCurrency: [], vsMedian: null })
+  assert.deepEqual(totals, {
+    quoted: 0,
+    items: 1,
+    itemsWithQuantity: 1,
+    quotedWithoutQuantity: 0,
+    byCurrency: [],
+    vsMedian: null,
+    avgVsMedian: null,
+  })
 })
 
 test('the quantity comes from the tender item', () => {
   assert.equal(itemQuantity({ quantity: '7,00 UNIDAD' }), 7)
   assert.equal(itemQuantity({ quantity: '1.200,50 KG' }), 1200.5)
-  assert.equal(itemQuantity({ quantity: null }), 1)
+  assert.equal(itemQuantity({ quantity: null }), null)
 })

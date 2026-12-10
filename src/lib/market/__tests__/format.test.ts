@@ -48,7 +48,7 @@ test('Detalle item line: quantity × name · key characteristics (· currency wh
   )
   assert.equal(
     itemSummaryLine({ itemNumber: 2, name: 'CEMENTO PORTLAND', articleCode: '1', quantity: '500,00 KG', unit: 'KG', characteristics: { Presentación: 'BOLSA' }, currency: 'USD' }),
-    '500 KG × Cemento portland · Presentación BOLSA · USD'
+    '500 KG × Cemento portland · Presentación: bolsa · USD'
   )
   // Old shape, no quantity.
   assert.equal(itemSummaryLine({ itemNumber: 3, name: 'SERVICIO', articleCode: null, quantity: null, unit: null }), 'Servicio')

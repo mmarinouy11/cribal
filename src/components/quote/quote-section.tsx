@@ -5,7 +5,7 @@ import { useMemo, useRef, useState, type ReactNode } from 'react'
 import { Card, CardBody, CardHeader } from '@/components/ui/card'
 import { cn } from '@/lib/cn'
 import { upsertQuoteLine } from '@/lib/actions/quotes'
-import { characteristicsLabel } from '@/lib/market/award-matching'
+import { ItemConditionsText } from '@/components/opportunity/item-conditions'
 import { formatPrice } from '@/lib/market/format'
 import { formatItemQuantity, type TenderItem } from '@/lib/scraper/arce-parser'
 import { toDisplayCase } from '@/lib/text/display-case'
@@ -20,6 +20,7 @@ import {
   parseUyAmount,
   quoteTotals,
   quoteVsReference,
+  defaultQuoteCurrency,
   type IvaRate,
   type QuoteReference,
 } from '@/lib/quote/quote'
@@ -46,10 +47,11 @@ function formatInput(value: number | null): string {
   return value === null ? '' : value.toLocaleString('es-UY', { minimumFractionDigits: 2, maximumFractionDigits: 4 })
 }
 
-function draftOf(line: QuoteLineView | undefined): Draft {
+function draftOf(line: QuoteLineView | undefined, item: TenderItem): Draft {
   return {
     price: formatInput(line?.unitPrice ?? null),
-    currency: line?.currency ?? 'UYU',
+    // The currency the call publishes for the item ("Moneda: Dólares…") by default.
+    currency: line?.currency ?? defaultQuoteCurrency(item),
     ivaRate: line?.ivaRate ?? 22,
     brand: line?.brand ?? '',
     model: line?.model ?? '',
@@ -78,7 +80,7 @@ export interface QuoteSectionProps {
 export function QuoteSection({ opportunityId, items, lines, references, readOnlyTooltip }: QuoteSectionProps) {
   const initial = useMemo(() => new Map(lines.map((l) => [l.itemNumber, l])), [lines])
   const [drafts, setDrafts] = useState<Record<number, Draft>>(() =>
-    Object.fromEntries(items.map((i) => [i.itemNumber, draftOf(initial.get(i.itemNumber))]))
+    Object.fromEntries(items.map((i) => [i.itemNumber, draftOf(initial.get(i.itemNumber), i)]))
   )
   const saved = useRef<Record<number, Draft>>({ ...drafts })
   const [states, setStates] = useState<Record<number, SaveState>>({})
@@ -226,7 +228,6 @@ export function QuoteSection({ opportunityId, items, lines, references, readOnly
                 const price = parseUyAmount(d.price)
                 const ref = references ? (references[n] ?? null) : null
                 const cmp = quoteVsReference(price, d.currency, ref)
-                const chars = characteristicsLabel(item.characteristics)
                 const state = states[n]
                 const disabledProps = { disabled: readOnly, title: readOnlyTooltip ?? undefined }
                 const commit = (patch: Partial<Draft>) => {
@@ -243,7 +244,7 @@ export function QuoteSection({ opportunityId, items, lines, references, readOnly
                         <td className="whitespace-nowrap px-2 py-2 align-top text-[#6b7280]">{n}</td>
                         <td className="min-w-[170px] px-2 py-2 align-top">
                           <div className="text-[#0c1e3c]">{toDisplayCase(item.name)}</div>
-                          {chars && <div className="text-xs text-[#94a3b8]">{chars}</div>}
+                          <ItemConditionsText characteristics={item.characteristics} />
                           <button
                             type="button"
                             onClick={() => setOpen((o) => ({ ...o, [n]: !o[n] }))}
@@ -308,7 +309,10 @@ export function QuoteSection({ opportunityId, items, lines, references, readOnly
                           </select>
                         </td>
                         <td className="whitespace-nowrap px-2 py-2 text-right align-top tabular-nums">
-                          {price !== null ? formatPrice(price * itemQuantity(item), d.currency) : '—'}
+                          {(() => {
+                            const qty = itemQuantity(item)
+                            return price !== null && qty !== null ? <Money value={price * qty} currency={d.currency} /> : '—'
+                          })()}
                         </td>
                         <td className="min-w-[150px] px-2 py-2 align-top text-xs text-[#475569]">
                           {references === null ? (
@@ -437,28 +441,54 @@ function Difference({ cmp, hasAnalysis }: { cmp: ReturnType<typeof quoteVsRefere
 }
 
 function QuoteSummary({ totals }: { totals: ReturnType<typeof quoteTotals> }) {
+  const noQuantities = totals.itemsWithQuantity === 0
   return (
     <div className="flex flex-wrap items-baseline gap-x-6 gap-y-2 rounded-lg bg-[#f8fafc] px-4 py-3 text-sm text-[#0c1e3c]">
       <span className="font-medium">
         Cotizaste {totals.quoted} de {totals.items} {totals.items === 1 ? 'ítem' : 'ítems'}
       </span>
-      {totals.byCurrency.map((t) => (
-        <span key={t.currency} className="tabular-nums">
-          Total sin IVA <Money value={t.subtotal} currency={t.currency} /> · IVA{' '}
-          <Money value={t.iva} currency={t.currency} /> ·{' '}
-          <span className="font-semibold">
-            Total con IVA <Money value={t.total} currency={t.currency} />
-          </span>
-        </span>
-      ))}
-      {totals.vsMedian && (
-        <span className="text-[#475569]">
-          vs. total a mediana: <span className="font-medium tabular-nums">{formatPct(totals.vsMedian.pct)}</span>{' '}
-          <span className="text-xs text-[#94a3b8]">
-            ({totals.vsMedian.itemsCompared}{' '}
-            {totals.vsMedian.itemsCompared === 1 ? 'ítem comparable' : 'ítems comparables'})
-          </span>
-        </span>
+      {noQuantities ? (
+        // Convenio marco: no fixed quantities, so no totals — unit prices only.
+        <>
+          <span className="text-[#475569]">Convenio marco / sin cantidades: se cotiza precio unitario</span>
+          {totals.avgVsMedian && (
+            <span className="text-[#475569]">
+              Promedio vs mediana:{' '}
+              <span className="whitespace-nowrap font-medium tabular-nums">{formatPct(totals.avgVsMedian.pct)}</span>{' '}
+              <span className="text-xs text-[#94a3b8]">
+                ({totals.avgVsMedian.itemsCompared}{' '}
+                {totals.avgVsMedian.itemsCompared === 1 ? 'ítem comparable' : 'ítems comparables'})
+              </span>
+            </span>
+          )}
+        </>
+      ) : (
+        <>
+          {totals.byCurrency.map((t) => (
+            <span key={t.currency} className="tabular-nums">
+              Total sin IVA <Money value={t.subtotal} currency={t.currency} /> · IVA{' '}
+              <Money value={t.iva} currency={t.currency} /> ·{' '}
+              <span className="font-semibold">
+                Total con IVA <Money value={t.total} currency={t.currency} />
+              </span>
+            </span>
+          ))}
+          {totals.quotedWithoutQuantity > 0 && (
+            <span className="text-xs text-[#6b7280]">
+              Los totales incluyen solo los ítems con cantidad ({totals.quotedWithoutQuantity}{' '}
+              {totals.quotedWithoutQuantity === 1 ? 'ítem cotizado no tiene' : 'ítems cotizados no tienen'} cantidad).
+            </span>
+          )}
+          {totals.vsMedian && (
+            <span className="text-[#475569]">
+              vs. total a mediana: <span className="font-medium tabular-nums">{formatPct(totals.vsMedian.pct)}</span>{' '}
+              <span className="text-xs text-[#94a3b8]">
+                ({totals.vsMedian.itemsCompared}{' '}
+                {totals.vsMedian.itemsCompared === 1 ? 'ítem comparable' : 'ítems comparables'})
+              </span>
+            </span>
+          )}
+        </>
       )}
     </div>
   )

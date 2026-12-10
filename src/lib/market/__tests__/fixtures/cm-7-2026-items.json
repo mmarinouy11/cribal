@@ -1,0 +1,86 @@
+[
+ {
+  "itemNumber": 1,
+  "name": "ANAFE A GAS",
+  "articleCode": "26601",
+  "quantity": null,
+  "unit": null,
+  "currency": "UYU",
+  "characteristicsMandatory": true,
+  "characteristics": {
+   "Ancho (*)": "Sin restricciones CM",
+   "A supergas (*)": "Si",
+   "Empotrable (*)": "",
+   "Encendido electronico (*)": "",
+   "Garantia (*)": "Mayor o igual a 12 MES",
+   "Kit para gas natural (*)": "",
+   "Marca (*)": "Sin restricciones",
+   "Numero de hornallas (*)": "Menor o igual a 2"
+  }
+ },
+ {
+  "itemNumber": 4,
+  "name": "ASPIRADORA",
+  "articleCode": "4477",
+  "quantity": null,
+  "unit": null,
+  "currency": "UYU",
+  "characteristicsMandatory": true,
+  "characteristics": {
+   "Capacidad del deposito (*)": "Rango de 20 a 32 L",
+   "Poder de succion (*)": "Mayor o igual a 18000 PASCAL",
+   "Potencia (*)": "Mayor o igual a 1200 W",
+   "Inalambrica (*)": "No",
+   "Tipo (*)": "POLVO Y LIQUIDOS"
+  }
+ },
+ {
+  "itemNumber": 23,
+  "name": "ESTUFA ELECTRICA",
+  "articleCode": "442",
+  "quantity": null,
+  "unit": null,
+  "currency": "UYU",
+  "characteristicsMandatory": true,
+  "characteristics": {
+   "Potencia (*)": "Rango de 400 a 900 W",
+   "Tipo (*)": "Valores posibles: CUARZO, HALOGENA"
+  }
+ },
+ {
+  "itemNumber": 59,
+  "name": "JARRA ELECTRICA",
+  "articleCode": "37488",
+  "quantity": null,
+  "unit": null,
+  "currency": "UYU",
+  "characteristicsMandatory": true,
+  "characteristics": {
+   "Garantia (*)": "Mayor o igual a 3 MES"
+  }
+ },
+ {
+  "itemNumber": 63,
+  "name": "PROCESADORA",
+  "articleCode": "336",
+  "quantity": null,
+  "unit": null,
+  "currency": "UYU",
+  "characteristicsMandatory": true,
+  "characteristics": {
+   "Capacidad bowl (*)": "Menor a 1200 ML"
+  }
+ },
+ {
+  "itemNumber": 78,
+  "name": "TERMOTANQUE",
+  "articleCode": "4614",
+  "quantity": null,
+  "unit": null,
+  "currency": "UYU",
+  "characteristicsMandatory": true,
+  "characteristics": {
+   "Garantia del tanque (*)": "Mayor o igual a 8 AÑO"
+  }
+ }
+]

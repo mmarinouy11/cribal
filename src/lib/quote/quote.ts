@@ -120,10 +120,14 @@ export function quoteVsReference(
   return { comparable: true, reason: null, pctVsMedian: ((price - reference.median) / reference.median) * 100, position }
 }
 
-/** The numeric quantity of a tender item ("7,00 UNIDAD" → 7); 1 when unknown. */
-export function itemQuantity(item: Pick<TenderItem, 'quantity'>): number {
+/**
+ * The numeric quantity of a tender item ("7,00 UNIDAD" → 7); null when the call
+ * publishes none — a "convenio marco" has no fixed quantities: only the unit
+ * price is quoted and there is no subtotal.
+ */
+export function itemQuantity(item: Pick<TenderItem, 'quantity'>): number | null {
   const value = item.quantity ? splitQuantityUnit(item.quantity).quantity : null
-  return value !== null && value > 0 ? value : 1
+  return value !== null && value > 0 ? value : null
 }
 
 export interface QuoteLineValues {
@@ -144,10 +148,16 @@ export interface QuoteTotals {
   /** Items with a unit price / items of the call. */
   quoted: number
   items: number
-  /** One entry per currency used, UYU first. */
+  /** Items of the call with a quantity (0 = convenio marco: no totals at all). */
+  itemsWithQuantity: number
+  /** Priced items left out of the totals because they have no quantity. */
+  quotedWithoutQuantity: number
+  /** Per currency, over the priced items WITH quantity only; UYU first. */
   byCurrency: CurrencyTotals[]
-  /** Quote vs. median over the items with a comparable reference (null when none). */
+  /** Quote vs. "total a mediana" over the comparable items with quantity (null when none). */
   vsMedian: { quoted: number; atMedian: number; pct: number; itemsCompared: number; currency: string } | null
+  /** Simple average of the % vs median of every comparable priced item (with or without quantity). */
+  avgVsMedian: { pct: number; itemsCompared: number } | null
 }
 
 const cents = (n: number) => Math.round(n * 100) / 100
@@ -156,7 +166,8 @@ const cents = (n: number) => Math.round(n * 100) / 100
  * Totals of a quote: per currency, subtotal without IVA, IVA and total; and the
  * quote against the "total a mediana" of the items whose reference is in the
  * same currency (one currency only: the one with most comparable items). The
- * quantity always comes from the tender item.
+ * quantity always comes from the tender item; items without one (convenio
+ * marco) never enter a total — for them `avgVsMedian` is the aggregate.
  */
 export function quoteTotals(
   lines: readonly QuoteLineValues[],
@@ -166,21 +177,30 @@ export function quoteTotals(
   const itemByNumber = new Map(items.map((i) => [i.itemNumber, i]))
   const sums = new Map<string, { subtotal: number; iva: number }>()
   const compared = new Map<string, { quoted: number; atMedian: number; n: number }>()
+  const pcts: number[] = []
   let quoted = 0
+  let quotedWithoutQuantity = 0
 
   for (const line of lines) {
     const item = itemByNumber.get(line.itemNumber)
     if (!item || line.unitPrice === null || !(line.unitPrice > 0)) continue
     quoted++
+    const ref = references.get(line.itemNumber) ?? null
+    const cmp = quoteVsReference(line.unitPrice, line.currency, ref)
+    if (cmp.comparable && cmp.pctVsMedian !== null) pcts.push(cmp.pctVsMedian)
+
     const qty = itemQuantity(item)
+    if (qty === null) {
+      quotedWithoutQuantity++
+      continue
+    }
     const subtotal = line.unitPrice * qty
     const sum = sums.get(line.currency) ?? { subtotal: 0, iva: 0 }
     sum.subtotal += subtotal
     sum.iva += (subtotal * line.ivaRate) / 100
     sums.set(line.currency, sum)
 
-    const ref = references.get(line.itemNumber) ?? null
-    if (quoteVsReference(line.unitPrice, line.currency, ref).comparable && ref) {
+    if (cmp.comparable && ref) {
       const c = compared.get(line.currency) ?? { quoted: 0, atMedian: 0, n: 0 }
       c.quoted += subtotal
       c.atMedian += ref.median * qty
@@ -208,8 +228,22 @@ export function quoteTotals(
         itemsCompared: best[1].n,
       }
     : null
+  const avgVsMedian = pcts.length ? { pct: pcts.reduce((a, b) => a + b, 0) / pcts.length, itemsCompared: pcts.length } : null
 
-  return { quoted, items: items.length, byCurrency, vsMedian }
+  return {
+    quoted,
+    items: items.length,
+    itemsWithQuantity: items.filter((i) => itemQuantity(i) !== null).length,
+    quotedWithoutQuantity,
+    byCurrency,
+    vsMedian,
+    avgVsMedian,
+  }
+}
+
+/** The default currency of a quote line: the item's own ("Moneda: Dólares…"), UYU otherwise. */
+export function defaultQuoteCurrency(item: Pick<TenderItem, 'currency'>): QuoteCurrency {
+  return isQuoteCurrency(item.currency) ? item.currency : 'UYU'
 }
 
 /** "−3,1 %" / "+12,0 %" (typographic minus). */

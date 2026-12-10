@@ -23,18 +23,29 @@ export interface QuoteDocRow {
   description: string
   /** "Marca · Modelo" or null. */
   brandModel: string | null
-  quantity: string
+  /** Null when the call publishes no quantity (convenio marco). */
+  quantity: string | null
   unitPrice: number
   currency: string
-  subtotal: number
+  ivaRate: number
+  /** Null without quantity. */
+  subtotal: number | null
 }
 
 export interface QuoteDocument {
   rows: QuoteDocRow[]
-  /** Per currency: subtotal without IVA, IVA, total with IVA. */
+  /** Per currency, over the rows WITH quantity: subtotal without IVA, IVA, total with IVA. */
   totals: CurrencyTotals[]
   /** Whether the "Marca / Modelo" column is shown (some row has one). */
   showBrandModel: boolean
+  /**
+   * Some row has a quantity: Cantidad / Subtotal columns and totals. Without any
+   * (convenio marco) the table is Ítem · Descripción · Marca/Modelo · Precio
+   * unitario sin IVA · Moneda · IVA, with no totals.
+   */
+  hasQuantities: boolean
+  /** Priced rows without quantity, left out of the totals (mixed calls). */
+  rowsWithoutQuantity: number
 }
 
 /** Items of the call that have no unit price (they are left out of the document). */
@@ -52,14 +63,16 @@ export function quoteDocument(lines: readonly QuoteExportLine[], items: readonly
     if (!line || line.unitPrice === null || !(line.unitPrice > 0)) continue
     const chars = characteristicsLabel(item.characteristics)
     const brandModel = [line.brand?.trim(), line.model?.trim()].filter(Boolean).join(' · ') || null
+    const qty = itemQuantity(item)
     rows.push({
       itemNumber: item.itemNumber,
       description: [toDisplayCase(item.name), chars].filter(Boolean).join(' — '),
       brandModel,
-      quantity: formatItemQuantity(item.quantity) ?? String(itemQuantity(item)),
+      quantity: qty === null ? null : (formatItemQuantity(item.quantity) ?? String(qty)),
       unitPrice: line.unitPrice,
       currency: line.currency,
-      subtotal: Math.round(line.unitPrice * itemQuantity(item) * 100) / 100,
+      ivaRate: line.ivaRate,
+      subtotal: qty === null ? null : Math.round(line.unitPrice * qty * 100) / 100,
     })
   }
   if (rows.length === 0) return null
@@ -67,5 +80,12 @@ export function quoteDocument(lines: readonly QuoteExportLine[], items: readonly
     lines.map((l) => ({ itemNumber: l.itemNumber, unitPrice: l.unitPrice, currency: l.currency, ivaRate: l.ivaRate })),
     items
   ).byCurrency
-  return { rows, totals, showBrandModel: rows.some((r) => r.brandModel !== null) }
+  const withQuantity = rows.filter((r) => r.quantity !== null).length
+  return {
+    rows,
+    totals,
+    showBrandModel: rows.some((r) => r.brandModel !== null),
+    hasQuantities: withQuantity > 0,
+    rowsWithoutQuantity: rows.length - withQuantity,
+  }
 }

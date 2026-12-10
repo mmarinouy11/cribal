@@ -1,6 +1,7 @@
 import { formatWallDate } from '@/lib/dates'
 import { splitQuantityUnit, type TenderItem } from '@/lib/scraper/arce-parser'
 import { toDisplayCase } from '@/lib/text/display-case'
+import { normalizeCharacteristics } from './constraints'
 import { characteristicsLabel, normalizeUnit, type ReferenceStats } from './award-matching'
 
 // Text helpers of the Mercado tab (pure, unit-tested).
@@ -50,7 +51,8 @@ export function itemSummaryLine(item: TenderItem): string {
  * shows them (label: value), separated by " · "; "" when there are none.
  */
 export function characteristicsText(characteristics: Record<string, string> | undefined): string {
-  return Object.entries(characteristics ?? {})
+  // Labels without the " (*)" of mandatory characteristics; empty values left out.
+  return Object.entries(normalizeCharacteristics(characteristics))
     .filter(([label, value]) => label.trim() && value.trim())
     .map(([label, value]) => `${label}: ${value}`)
     .join(' · ')

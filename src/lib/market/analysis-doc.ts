@@ -1,5 +1,5 @@
 import type { TenderItem } from '@/lib/scraper/arce-parser'
-import { referenceStats, withoutOutliers, type ExclusionReason, type MarketLine, type ReferenceStats } from './award-matching'
+import { groupAwardLines, referenceStats, withoutOutliers, type ExclusionReason, type MarketLine, type ReferenceStats } from './award-matching'
 
 // The per-item market analysis (MKT1), stored as a versioned JSON document in
 // MarketAnalysis.adjudications — no schema change. Version 1 (before MKT1) was
@@ -78,12 +78,27 @@ export function jobState(doc: MarketDocV2, now: Date): MarketJobState {
 }
 
 /**
- * An item block as shown and summarised: outliers of the exact matches flagged
- * and the reference recomputed without them. Applied when READING, so stored
- * analyses (with or without `outliers`) get the same treatment without
- * re-analysing; the document version does not change.
+ * An item block as shown and summarised: the award lines regrouped against the
+ * item's CONDITIONS (groupAwardLines: "Mayor o igual a 1200 W" is met by 1.500
+ * W; exact values keep matching as before), outliers of the exact matches
+ * flagged and the references recomputed without them. Applied when READING, so
+ * stored analyses get the same treatment without re-analysing; the document
+ * version does not change.
  */
 export function refineItemMarket(market: ItemMarket): ItemMarket {
-  const { kept, outliers } = withoutOutliers(market.exact)
-  return { ...market, outliers, reference: referenceStats(kept)[0] ?? null }
+  if (!market.item.articleCode) {
+    const { kept, outliers } = withoutOutliers(market.exact)
+    return { ...market, outliers, reference: referenceStats(kept)[0] ?? null }
+  }
+  const regrouped = groupAwardLines(market.item, [...market.exact, ...market.sameArticle])
+  const { kept, outliers } = withoutOutliers(regrouped.exact)
+  return {
+    ...market,
+    exact: regrouped.exact,
+    sameArticle: regrouped.sameArticle,
+    excluded: [...market.excluded, ...regrouped.excluded],
+    outliers,
+    reference: referenceStats(kept)[0] ?? null,
+    sameArticleReference: referenceStats(regrouped.sameArticle)[0] ?? null,
+  }
 }

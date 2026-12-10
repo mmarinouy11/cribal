@@ -1,5 +1,5 @@
 import Link from 'next/link'
-import { characteristicsText } from '@/lib/market/format'
+import { ItemConditionsText } from '@/components/opportunity/item-conditions'
 import { loadOpportunityItems } from '@/lib/opportunities/load-items'
 import { isLegacyWordUrl } from '@/lib/pliego/document-text'
 import { UNKNOWN_CLOSING_LABEL } from '@/lib/opportunities/closing-evidence'
@@ -11,6 +11,7 @@ import { marketLaunchBlock, QUOTE_READ_ONLY_TOOLTIP } from '@/lib/market/launch'
 import { QuoteSection } from '@/components/quote/quote-section'
 import { loadQuoteLines } from '@/lib/quote/load'
 import { quoteChangedAfterText } from '@/lib/proposal/stale'
+import { FRAMEWORK_NOTICE, isFrameworkAgreement } from '@/lib/opportunities/framework'
 import { quoteReferenceOf, type QuoteReference } from '@/lib/quote/quote'
 import { scopedWhere } from '@/lib/authz/guards'
 import { opportunityOwner } from '@/lib/authz/records'
@@ -288,6 +289,15 @@ export default async function OpportunityDetailPage({
           hrefFor={(id) => `/oportunidades/${id}`}
         />
 
+        {isFrameworkAgreement(opportunity) && (
+          <p
+            className="flex items-start gap-1.5 rounded-lg border border-[#bae6fd] bg-[#f0f9ff] px-3 py-2 text-sm text-[#0c4a6e]"
+            role="note"
+          >
+            <i className="ti ti-info-circle mt-0.5 shrink-0" aria-hidden />
+            {FRAMEWORK_NOTICE}
+          </p>
+        )}
         <DetailTabs opportunityId={opportunity.id} active={tab} chatCount={chatMessages.length} />
 
         {tab === 'detalle' && (
@@ -489,15 +499,14 @@ export default async function OpportunityDetailPage({
                       </thead>
                       <tbody className="divide-y divide-[#e0f2fe]">
                         {items.map((item, i) => {
-                          const chars = characteristicsText(item.characteristics)
                           const currency = item.currency && item.currency !== 'UYU' ? `Moneda: ${item.currency}` : ''
-                          const detail = [chars, currency].filter(Boolean).join(' · ')
                           return (
                             <tr key={`${item.itemNumber}-${i}`}>
                               <td className="px-4 py-2 align-top text-[#6b7280]">{item.itemNumber}</td>
                               <td className="px-4 py-2 text-[#0c1e3c]">
                                 {item.name}
-                                {detail && <div className="mt-0.5 text-xs text-[#94a3b8]">{detail}</div>}
+                                <ItemConditionsText characteristics={item.characteristics} className="mt-0.5" />
+                                {currency && <div className="mt-0.5 text-xs text-[#94a3b8]">{currency}</div>}
                               </td>
                               <td className="px-4 py-2 align-top text-[#6b7280]">{item.articleCode ?? '—'}</td>
                               <td className="px-4 py-2 align-top text-[#6b7280]">

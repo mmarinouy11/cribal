@@ -1,4 +1,14 @@
 import type { AwardLine, TenderItem } from '@/lib/scraper/arce-parser'
+import {
+  cleanLabel,
+  conditionOnly,
+  itemConditions,
+  matchAwardCharacteristics,
+  matchingConditions,
+  normalizeCharacteristics,
+  parseConstraint,
+  type LineMatch,
+} from './constraints'
 
 // Matching past award lines to a tender item, and the price references shown
 // per item in the Mercado tab. Pure: no Prisma, no network.
@@ -19,6 +29,11 @@ export interface MarketLine extends AwardLine {
   /** ISO purchase/resolution date of the award, when known. */
   date: string | null
   organismo: string | null
+  /**
+   * How it matched the item's conditions (set by groupAwardLines): conditions
+   * met / total, and why it is not comparable (sameArticle) when it is not.
+   */
+  match?: LineMatch
 }
 
 export type ExclusionReason = 'kind' | 'no_price' | 'unit' | 'currency'
@@ -101,7 +116,7 @@ export function normalizeCharacteristicValue(value: string): string {
 export function keyCharacteristics(characteristics: Record<string, string> | undefined): Map<string, string> {
   const out = new Map<string, string>()
   for (const [label, value] of Object.entries(characteristics ?? {})) {
-    const key = plain(label)
+    const key = plain(cleanLabel(label))
     if (!key || IGNORED_LABELS.has(key) || !value.trim()) continue
     out.set(key, normalizeCharacteristicValue(value))
   }
@@ -155,6 +170,13 @@ export function groupAwardLines(tenderItem: TenderItem, lines: readonly MarketLi
   const groups: AwardGroups = { exact: [], sameArticle: [], excluded: [] }
   if (!tenderItem.articleCode) return groups
   const wanted = keyCharacteristics(tenderItem.characteristics)
+  // Conditions of the item ("Mayor o igual a 1200 W", "Rango de 20 a 32 L"…).
+  // When all of them are exact values (e.g. "18000 BTU / H") the exact
+  // matching below is kept as it always was.
+  const conditions = matchingConditions(tenderItem.characteristics)
+  const exactOnly = conditions.every((c) => c.constraint.kind === 'EQ')
+  const itemChars = normalizeCharacteristics(tenderItem.characteristics)
+  const wantedLabels = new Map(Object.keys(itemChars).map((label) => [plain(label), label]))
   const tenderUnit = normalizeUnit(tenderItem.unit)
   const tenderCurrency = tenderItem.currency ?? null
 
@@ -177,9 +199,28 @@ export function groupAwardLines(tenderItem: TenderItem, lines: readonly MarketLi
       groups.excluded.push({ line, reason: 'currency' })
       continue
     }
-    const got = keyCharacteristics(line.characteristics)
-    const same = [...wanted].every(([label, value]) => got.get(label) === value)
-    ;(same ? groups.exact : groups.sameArticle).push(line)
+    let match: LineMatch
+    if (exactOnly) {
+      const got = keyCharacteristics(line.characteristics)
+      const awardValues = new Map(
+        Object.entries(normalizeCharacteristics(line.characteristics)).map(([label, value]) => [plain(label), value])
+      )
+      const failures: string[] = []
+      for (const [key, value] of wanted) {
+        if (got.get(key) === value) continue
+        const label = wantedLabels.get(key) ?? key
+        const awarded = awardValues.get(key)
+        const required = conditionOnly(label, parseConstraint(itemChars[label] ?? ''))
+        failures.push(
+          awarded ? `${label} ${conditionOnly(label, parseConstraint(awarded))} no cumple ${required}` : `${label}: no informada`
+        )
+      }
+      match = { met: wanted.size - failures.length, total: wanted.size, failures }
+    } else {
+      match = matchAwardCharacteristics(conditions, line.characteristics)
+    }
+    const withMatch: MarketLine = { ...line, match }
+    ;(match.failures.length === 0 ? groups.exact : groups.sameArticle).push(withMatch)
   }
 
   groups.exact.sort(newestFirst)
@@ -243,20 +284,13 @@ export function displayCharacteristicValue(value: string): string {
 }
 
 /**
- * "Potencia 18.000 BTU/h · Tipo SPLIT": the key characteristics of an item
- * (colour and other ignored labels last), for headers and the Detalle list.
+ * "Potencia 18.000 BTU/h · Tipo: split", "Potencia ≥ 1.200 W · Capacidad del
+ * deposito 20–32 L": the informative conditions of an item, readable (" (*)"
+ * stripped; "Sin restricciones" and empty values left out; brand/colour last).
+ * For headers, descriptions and award lines; see lib/market/constraints.ts.
  */
 export function characteristicsLabel(characteristics: Record<string, string> | undefined, max = 3): string {
-  const entries = Object.entries(characteristics ?? {}).filter(([, v]) => v.trim())
-  // Stored as jsonb, the table order is lost (keys come back sorted), so rank:
-  // measured values first ("Potencia 18.000 BTU/h"), then text, colour/brand last.
-  const rank = ([label, value]: [string, string]) =>
-    IGNORED_LABELS.has(plain(label)) ? 2 : /\d/.test(value) ? 0 : 1
-  entries.sort((a, b) => rank(a) - rank(b))
-  return entries
-    .slice(0, max)
-    .map(([label, value]) => `${label} ${displayCharacteristicValue(value)}`)
-    .join(' · ')
+  return itemConditions(characteristics).shown.slice(0, max).join(' · ')
 }
 
 // --- Outliers -------------------------------------------------------------------
