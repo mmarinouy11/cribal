@@ -41,6 +41,8 @@ interface ProposalGeneratorProps {
   /** "Mi cotización" (MKT2): priced items go into the Word document as a table. */
   quoteLines?: QuoteExportLine[]
   items?: TenderItem[]
+  /** The quote was saved after the text was generated (lib/proposal/stale.ts). */
+  quoteChangedAfterText?: boolean
 }
 
 const EDIT_SUGGESTIONS = [
@@ -58,6 +60,7 @@ export function ProposalGenerator({
   initialMessages,
   quoteLines = [],
   items = [],
+  quoteChangedAfterText = false,
 }: ProposalGeneratorProps) {
   const [proposal, setProposal] = useState<string>(savedProposal ?? '')
   const [messages, setMessages] = useState<ChatMessage[]>(initialMessages)
@@ -197,6 +200,23 @@ export function ProposalGenerator({
               detalles de esta licitación. Después podés editarlo directamente o pedirle cambios
               al asistente.
             </p>
+          )}
+
+          {quoteChangedAfterText && hasProposal && (
+            <div
+              role="status"
+              className="flex flex-wrap items-center justify-between gap-2 rounded-lg border border-amber-200 bg-amber-50 px-3 py-2 text-sm text-[#92400e]"
+            >
+              <span>
+                La cotización cambió después de generar el texto: regeneralo para que la sección económica quede
+                coherente.
+              </span>
+              {canManage && (
+                <Button variant="secondary" onClick={() => void runGeneration()} disabled={isGenerating}>
+                  {isGenerating ? 'Generando…' : 'Regenerar'}
+                </Button>
+              )}
+            </div>
           )}
 
           <textarea

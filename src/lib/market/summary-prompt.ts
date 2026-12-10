@@ -90,7 +90,8 @@ function itemBlock(raw: ItemMarket): string {
   return lines.join('\n')
 }
 
-function conditionsBlock(c: ConditionsAnalysis | null): string {
+/** The pliego analysis as prompt text (shared with the proposal prompt). */
+export function conditionsBlock(c: ConditionsAnalysis | null): string {
   if (!c) return 'No hay análisis del pliego de este llamado. No afirmes qué incluye o exige el pliego.'
   const parts = [`Resumen: ${c.resumenGeneral}`]
   if (c.plazoEjecucion) parts.push(`Plazo de ejecución: ${c.plazoEjecucion}`)

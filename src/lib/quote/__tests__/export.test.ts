@@ -59,12 +59,24 @@ const lines: QuoteLineView[] = [
   },
 ]
 
-async function documentXml(): Promise<string> {
+const PROPOSAL = [
+  'RESUMEN EJECUTIVO:',
+  'Ofrecemos equipos split.',
+  'PROPUESTA ECONOMICA REFERENCIAL:',
+  'Los precios unitarios se expresan sin IVA; el IVA se detalla por separado.',
+  'La tabla resume la cotización.',
+  'CONCLUSIÓN:',
+  'Quedamos a disposición.',
+  'DATOS DE CONTACTO:',
+  'ventas@clima.uy',
+].join('\n')
+
+async function documentXml(fullText = PROPOSAL, withQuote = true): Promise<string> {
   const doc = buildProposalDocument({
-    fullText: 'PROPUESTA\nOfrecemos equipos split.',
+    fullText,
     opportunity: { title: 'CD 7044/2026', organismo: 'MTOP' },
     branding: { legalName: 'Clima SA', logoUrl: null, brandColorPrimary: null, brandColorSecondary: null },
-    quote: quoteDocument(lines, items),
+    quote: withQuote ? quoteDocument(lines, items) : null,
     now: new Date('2026-12-10T12:00:00Z'),
   })
   const zip = await JSZip.loadAsync(await Packer.toBuffer(doc))
@@ -95,10 +107,46 @@ test('the quote table: priced items only, brand/model, quantity from the item, t
 
 test('the Word document has the quote and never market data nor the internal note', async () => {
   const text = await documentXml()
-  for (const expected of ['Cotización', 'Precio unitario sin IVA', 'MIDEA · MSAF-18', '19.000,00', '133.000,00', 'Total con IVA (UYU): $ 162.260,00', 'Total con IVA (USD): U$S 250,00']) {
+  for (const expected of ['PROPUESTA ECONÓMICA', 'Precio unitario sin IVA', 'MIDEA · MSAF-18', '19.000,00', '133.000,00', 'Total con IVA (UYU): $ 162.260,00', 'Total con IVA (USD): U$S 250,00']) {
     assert.ok(text.includes(expected), expected)
   }
   for (const forbidden of ['NOTA INTERNA', 'sin precio todavía', 'GENÉRICO', 'margen', 'ediana', 'Rango habitual', 'Referencia', 'típico', 'vs mediana', 'Diferencia', 'Soporte']) {
     assert.ok(!text.includes(forbidden), forbidden)
   }
+})
+
+test('the quote table sits inside the economic section, between its intro and the conclusion', async () => {
+  const text = await documentXml()
+  const at = (needle: string) => {
+    const i = text.indexOf(needle)
+    assert.ok(i >= 0, needle)
+    return i
+  }
+  // "PROPUESTA ECONOMICA REFERENCIAL" becomes "PROPUESTA ECONÓMICA".
+  assert.ok(!text.includes('REFERENCIAL'))
+  const order = [
+    at('PROPUESTA ECONÓMICA'),
+    at('Los precios unitarios se expresan sin IVA'), // the introductory paragraph
+    at('Precio unitario sin IVA'), // table header
+    at('Total con IVA (USD)'), // last total
+    at('La tabla resume la cotización.'), // rest of the section, after the table
+    at('CONCLUSIÓN'),
+    at('DATOS DE CONTACTO'),
+  ]
+  assert.deepEqual(order, [...order].sort((a, b) => a - b))
+  // No loose "Cotización" section at the end any more.
+  assert.ok(!text.includes('|Cotización|'))
+  assert.ok(text.indexOf('Total con IVA') < text.indexOf('ventas@clima.uy'))
+})
+
+test('without quoted items the referential section stays as written, without a table', async () => {
+  const text = await documentXml(PROPOSAL, false)
+  assert.ok(text.includes('PROPUESTA ECONOMICA REFERENCIAL'))
+  assert.ok(!text.includes('Precio unitario sin IVA'))
+})
+
+test('a text without an economic section gets one, before the closing sections', async () => {
+  const text = await documentXml('RESUMEN EJECUTIVO:\nTexto.\nCONCLUSIÓN:\nGracias.')
+  assert.ok(text.indexOf('PROPUESTA ECONÓMICA') < text.indexOf('Precio unitario sin IVA'))
+  assert.ok(text.indexOf('Total con IVA (USD)') < text.indexOf('CONCLUSIÓN'))
 })

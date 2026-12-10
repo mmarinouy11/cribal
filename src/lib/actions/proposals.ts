@@ -13,42 +13,19 @@ import {
   runAction,
   type ActionResult,
 } from '@/lib/authz/action-result'
+import { parseConditions } from '@/lib/conditions'
+import { loadOpportunityItems } from '@/lib/opportunities/load-items'
+import { loadQuoteLines } from '@/lib/quote/load'
+import {
+  proposalEditSystemPrompt,
+  proposalSystemPrompt,
+  proposalUserMessage,
+  quotePromptSummary,
+} from '@/lib/proposal/prompt'
 
 const OPPORTUNITY_NOT_FOUND = 'No encontramos esa oportunidad.'
 
 const MODEL = 'claude-sonnet-4-6'
-
-const GENERATE_SYSTEM_PROMPT = `Sos un experto en propuestas comerciales para licitaciones del Estado uruguayo.
-
-Generá una propuesta comercial completa y profesional para esta licitación.
-La propuesta debe incluir: presentación de la empresa, propuesta de valor específica
-para este llamado, descripción de la solución ofrecida, equipo y metodología,
-experiencia relevante, y propuesta económica referencial.
-
-Escribí la propuesta en texto plano, sin usar markdown.
-No uses asteriscos, numerales, guiones como bullets, ni ningún símbolo de formato.
-Para separar secciones usá el nombre de la sección en mayúsculas seguido de dos puntos y salto de línea.
-Ejemplo:
-RESUMEN EJECUTIVO:
-Texto del resumen aquí...
-
-PROPUESTA DE VALOR:
-Texto aquí...
-
-Retorná el texto completo como string, listo para incluir en un documento Word.`
-
-const EDIT_SYSTEM_PROMPT = `Sos un asistente especializado en propuestas comerciales para licitaciones.
-Tenés acceso al texto actual de la propuesta y al contexto de la licitación.
-Cuando el usuario pida un cambio, modificá la propuesta según la instrucción
-y retorná:
-1. El texto completo de la propuesta actualizada
-2. Un mensaje breve explicando qué cambiaste
-
-La propuesta ("updatedProposal") va en texto plano, sin markdown: sin asteriscos,
-numerales, guiones como bullets ni símbolos de formato. Para las secciones usá el
-título en mayúsculas seguido de dos puntos.
-
-Respondé SOLO con JSON: { "updatedProposal": string, "message": string }`
 
 const EDIT_CONTEXT_MESSAGES = 10 // recent turns sent back to Claude for context
 
@@ -76,10 +53,15 @@ function textFromResponse(response: Anthropic.Message): string {
     .trim()
 }
 
-/** Build the shared opportunity + company context block used by both actions. */
+/**
+ * Build the shared context used by both actions: opportunity + company, the
+ * pliego analysis (the only source about this call's terms) and a summary of
+ * "Mi cotización" so the economic section matches the table the Word inserts.
+ */
 async function buildProposalContext(opportunityId: string): Promise<{
   scope: CompanyScope
   context: string
+  hasQuote: boolean
 }> {
   const scope = await opportunityScope(await getRequestContext(), opportunityId, 'MANAGE_COMPANY')
   if (!scope) throw new NotFoundError(OPPORTUNITY_NOT_FOUND)
@@ -115,20 +97,37 @@ Licitación:
 - Resumen IA: ${opportunity.summary ?? ''}
 - Ángulo comercial sugerido: ${opportunity.recommendedPlay ?? ''}`
 
-  return { scope, context }
+  const [quoteLines, items] = await Promise.all([
+    loadQuoteLines(scope, opportunityId),
+    loadOpportunityItems(opportunity),
+  ])
+  const quoteSummary = quotePromptSummary(quoteLines, items)
+  return {
+    scope,
+    context: proposalUserMessage(context, parseConditions(opportunity.conditionsAnalysis), quoteSummary),
+    hasQuote: quoteSummary !== null,
+  }
 }
 
-/** Persist the proposal draft (one per opportunity, company-scoped). */
+/**
+ * Persist the proposal draft (one per opportunity, company-scoped). An AI
+ * generation also stamps generatedAt, so the Propuesta tab can tell when the
+ * quote changed after the text was generated.
+ */
 async function saveFullText(
   opportunityId: string,
   scope: CompanyScope,
-  fullText: string
+  fullText: string,
+  generated = false
 ): Promise<void> {
   const existing = await prisma.proposal.findFirst({
     where: scopedWhere(scope, { opportunityId }),
   })
   if (existing) {
-    await prisma.proposal.update({ where: scopedWhere(scope, { id: existing.id }), data: { fullText } })
+    await prisma.proposal.update({
+      where: scopedWhere(scope, { id: existing.id }),
+      data: generated ? { fullText, generatedAt: new Date() } : { fullText },
+    })
   } else {
     await prisma.proposal.create({ data: { opportunityId, companyId: scope.companyId, fullText } })
   }
@@ -140,14 +139,14 @@ async function saveFullText(
  */
 export async function generateProposal(opportunityId: string): Promise<ActionResult<string>> {
   return runAction(async () => {
-    const { scope, context } = await buildProposalContext(opportunityId)
+    const { scope, context, hasQuote } = await buildProposalContext(opportunityId)
 
     const callModel = async (): Promise<string> => {
       try {
         const response = await getClient().messages.create({
           model: MODEL,
           max_tokens: 4096,
-          system: GENERATE_SYSTEM_PROMPT,
+          system: proposalSystemPrompt(hasQuote),
           messages: [{ role: 'user', content: context }],
         })
         return textFromResponse(response)
@@ -161,7 +160,7 @@ export async function generateProposal(opportunityId: string): Promise<ActionRes
     if (!fullText) fullText = await callModel()
     if (!fullText) throw new ActionError('FAILED', 'La IA no devolvió una propuesta')
 
-    await saveFullText(opportunityId, scope, fullText)
+    await saveFullText(opportunityId, scope, fullText, true)
     revalidatePath(`/oportunidades/${opportunityId}`)
 
     return fullText
@@ -207,7 +206,7 @@ export async function editProposalWithChat(
     const instruction = userInstruction.trim()
     if (!instruction) throw new ActionError('INVALID', 'La instrucción no puede estar vacía')
 
-    const { scope, context } = await buildProposalContext(opportunityId)
+    const { scope, context, hasQuote } = await buildProposalContext(opportunityId)
     const companyId = scope.companyId
 
     const userMessage = `=== CONTEXTO DE LA LICITACIÓN ===
@@ -236,7 +235,7 @@ export async function editProposalWithChat(
         const response = await getClient().messages.create({
           model: MODEL,
           max_tokens: 4096,
-          system: EDIT_SYSTEM_PROMPT,
+          system: proposalEditSystemPrompt(hasQuote),
           messages: claudeMessages,
         })
         return textFromResponse(response)

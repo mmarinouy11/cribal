@@ -1,0 +1,110 @@
+import type { ConditionsAnalysis } from '@/lib/conditions'
+import { conditionsBlock } from '@/lib/market/summary-prompt'
+import { IVA_LABEL, isIvaRate } from '@/lib/quote/quote'
+import { quoteDocument, type QuoteExportLine } from '@/lib/quote/export'
+import type { TenderItem } from '@/lib/scraper/arce-parser'
+
+// Prompts of the AI proposal (generation and chat edits). Pure, unit-tested.
+// The economic section is written to match "Mi cotización": the Word document
+// inserts the quote table right after its introductory paragraph.
+
+/** Title of the economic section with a quote table (the Word puts the table in it). */
+export const ECONOMIC_SECTION = 'PROPUESTA ECONÓMICA'
+/** Title of the economic section without quoted items (no table). */
+export const ECONOMIC_SECTION_REFERENCE = 'PROPUESTA ECONÓMICA REFERENCIAL'
+
+const FORMAT = `Escribí la propuesta en texto plano, sin usar markdown.
+No uses asteriscos, numerales, guiones como bullets, ni ningún símbolo de formato.
+Para separar secciones usá el nombre de la sección en mayúsculas seguido de dos puntos y salto de línea.
+Ejemplo:
+RESUMEN EJECUTIVO:
+Texto del resumen aquí...
+
+PROPUESTA DE VALOR:
+Texto aquí...`
+
+/** The economic-section instructions, coherent with the quote (or its absence). */
+function economicInstructions(hasQuote: boolean): string {
+  if (hasQuote) {
+    return `SECCIÓN ECONÓMICA: titulala exactamente "${ECONOMIC_SECTION}:". Escribí solo un párrafo introductorio corto (2 o 3 oraciones): el documento inserta la tabla de cotización y sus totales justo después de ese párrafo.
+- Debe ser coherente con la cotización: los precios unitarios se expresan sin IVA y el IVA se detalla por separado (usá las tasas de IVA indicadas). Mencioná las monedas de la cotización.
+- NO repitas montos, precios ni totales: ya están en la tabla.
+- No digas que la propuesta económica se presentará más adelante ni que los precios incluyen IVA.`
+  }
+  return `SECCIÓN ECONÓMICA: titulala "${ECONOMIC_SECTION_REFERENCE}:". Todavía no hay precios cotizados: no inventes montos.`
+}
+
+/** The system prompt of the proposal generation. */
+export function proposalSystemPrompt(hasQuote: boolean): string {
+  return `Sos un experto en propuestas comerciales para licitaciones del Estado uruguayo.
+
+Generá una propuesta comercial completa y profesional para esta licitación.
+La propuesta debe incluir: presentación de la empresa, propuesta de valor específica
+para este llamado, descripción de la solución ofrecida, equipo y metodología,
+experiencia relevante, la sección económica y una conclusión.
+
+${economicInstructions(hasQuote)}
+
+${FORMAT}
+
+Retorná el texto completo como string, listo para incluir en un documento Word.`
+}
+
+/** The system prompt of the chat edits (same rules on commitments and the economic section). */
+export function proposalEditSystemPrompt(hasQuote: boolean): string {
+  return `Sos un asistente especializado en propuestas comerciales para licitaciones.
+Tenés acceso al texto actual de la propuesta y al contexto de la licitación.
+Cuando el usuario pida un cambio, modificá la propuesta según la instrucción
+y retorná:
+1. El texto completo de la propuesta actualizada
+2. Un mensaje breve explicando qué cambiaste
+
+${economicInstructions(hasQuote)}
+
+La propuesta ("updatedProposal") va en texto plano, sin markdown: sin asteriscos,
+numerales, guiones como bullets ni símbolos de formato. Para las secciones usá el
+título en mayúsculas seguido de dos puntos.
+
+Respondé SOLO con JSON: { "updatedProposal": string, "message": string }`
+}
+
+/**
+ * "Mi cotización" summarised for the prompt: currencies, prices without IVA
+ * plus IVA apart, the IVA rates used, items quoted / total and the totals. It
+ * lets the text be coherent with the table (which the Word inserts) without
+ * repeating it line by line.
+ */
+export function quotePromptSummary(lines: readonly QuoteExportLine[], items: readonly TenderItem[]): string | null {
+  const doc = quoteDocument(lines, items)
+  if (!doc) return null
+  const priced = new Set(doc.rows.map((r) => r.itemNumber))
+  const rates = [...new Set(lines.filter((l) => priced.has(l.itemNumber)).map((l) => l.ivaRate))]
+    .sort((a, b) => b - a)
+    .map((r) => (isIvaRate(r) ? IVA_LABEL[r] : `${r} %`))
+  const money = (n: number) => n.toLocaleString('es-UY', { minimumFractionDigits: 2, maximumFractionDigits: 2 })
+  const totals = doc.totals.map(
+    (t) => `${t.currency}: subtotal sin IVA ${money(t.subtotal)}, IVA ${money(t.iva)}, total con IVA ${money(t.total)}`
+  )
+  return [
+    `Ítems cotizados: ${doc.rows.length} de ${items.length}.`,
+    `Monedas: ${doc.totals.map((t) => t.currency).join(', ')}.`,
+    'Precios unitarios SIN IVA; el IVA se detalla por separado.',
+    `Tasas de IVA usadas: ${rates.join(', ')}.`,
+    `Totales (solo para que el texto sea coherente; NO los repitas, ya están en la tabla): ${totals.join('; ')}.`,
+  ].join('\n')
+}
+
+/** The user message: company + call context, the pliego analysis and the quote. */
+export function proposalUserMessage(
+  context: string,
+  conditions: ConditionsAnalysis | null,
+  quoteSummary: string | null
+): string {
+  return `${context}
+
+Análisis del pliego de este llamado:
+${conditionsBlock(conditions)}
+
+Cotización cargada por el usuario:
+${quoteSummary ?? 'Todavía no hay ítems cotizados.'}`
+}

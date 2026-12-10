@@ -62,34 +62,80 @@ function isSectionTitle(line: string): boolean {
   return hasLetters && line === line.toLocaleUpperCase('es') && line.length <= 60
 }
 
+function sectionHeading(text: string, primary: string): Paragraph {
+  return new Paragraph({
+    heading: HeadingLevel.HEADING_2,
+    spacing: { before: 200, after: 100 },
+    children: [new TextRun({ text, font: FONT, color: primary, bold: true })],
+  })
+}
+
+function bodyParagraph(line: string): Paragraph {
+  return new Paragraph({
+    spacing: { after: 100, line: BODY_LINE_SPACING },
+    children: [new TextRun({ text: line, font: FONT, color: BODY_COLOR, size: BODY_SIZE })],
+  })
+}
+
+const ECONOMIC_TITLE = /^PROPUESTA ECON[OÓ]MICA\b/i
+// Sections that close the proposal: a quote without an economic section goes before them.
+const CLOSING_TITLE = /^(CONCLUSI[OÓ]N|CIERRE|DATOS DE CONTACTO|CONTACTO|FECHA DE PRESENTACI[OÓ]N)/i
+
 /**
  * Turn the (markdown-stripped) proposal text into styled paragraphs: section
  * titles as HEADING_2 in the brand primary color, body lines as normal text.
+ * With a quote, its table and totals go INSIDE the economic section ("PROPUESTA
+ * ECONÓMICA", renamed from "… REFERENCIAL"), right after its first paragraph;
+ * without an economic section in the text, one is added before the closing
+ * sections (or at the end).
  */
-function contentParagraphs(text: string, primary: string): Paragraph[] {
+export function contentBlocks(text: string, primary: string, quote: QuoteDocument | null): (Paragraph | Table)[] {
   const lines = stripMarkdown(text)
     .split(/\n+/)
     .map((line) => line.trim())
     .filter((line) => line.length > 0)
 
-  if (lines.length === 0) {
-    return [new Paragraph({ children: [new TextRun({ text: '—', font: FONT })] })]
-  }
+  const out: (Paragraph | Table)[] = []
+  const table = quote ? quoteSection(quote, primary) : []
+  let placed = quote === null
+  // Inside the economic section, waiting for its introductory paragraph.
+  let awaitingIntro = false
 
-  return lines.map((line) => {
+  for (const line of lines) {
     if (isSectionTitle(line)) {
       const heading = line.replace(/:\s*$/, '')
-      return new Paragraph({
-        heading: HeadingLevel.HEADING_2,
-        spacing: { before: 200, after: 100 },
-        children: [new TextRun({ text: heading, font: FONT, color: primary, bold: true })],
-      })
+      if (awaitingIntro) {
+        out.push(...table) // economic section without a paragraph: table right under its title
+        awaitingIntro = false
+        placed = true
+      }
+      if (!placed && ECONOMIC_TITLE.test(heading)) {
+        out.push(sectionHeading('PROPUESTA ECONÓMICA', primary))
+        awaitingIntro = true
+        continue
+      }
+      if (!placed && CLOSING_TITLE.test(heading)) {
+        out.push(sectionHeading('PROPUESTA ECONÓMICA', primary), ...table)
+        placed = true
+      }
+      out.push(sectionHeading(heading, primary))
+      continue
     }
-    return new Paragraph({
-      spacing: { after: 100, line: BODY_LINE_SPACING },
-      children: [new TextRun({ text: line, font: FONT, color: BODY_COLOR, size: BODY_SIZE })],
-    })
-  })
+    out.push(bodyParagraph(line))
+    if (awaitingIntro) {
+      out.push(...table)
+      awaitingIntro = false
+      placed = true
+    }
+  }
+  if (!placed) {
+    if (!awaitingIntro) out.push(sectionHeading('PROPUESTA ECONÓMICA', primary))
+    out.push(...table)
+  }
+  if (out.length === 0) {
+    return [new Paragraph({ children: [new TextRun({ text: '—', font: FONT })] })]
+  }
+  return out
 }
 
 function slugify(text: string): string {
@@ -161,7 +207,7 @@ function cell(text: string, opts: { bold?: boolean; right?: boolean; color?: str
 }
 
 /**
- * "Cotización": one row per priced item and, below, per currency the subtotal
+ * The quote table: one row per priced item and, below, per currency the subtotal
  * without IVA, IVA and total with IVA. Built only from QuoteDocument (no market
  * data, no internal note: see lib/quote/export.ts).
  */
@@ -226,15 +272,7 @@ function quoteSection(quote: QuoteDocument, primary: string): (Paragraph | Table
       ],
     }),
   ])
-  return [
-    new Paragraph({
-      heading: HeadingLevel.HEADING_2,
-      spacing: { before: 240, after: 120 },
-      children: [new TextRun({ text: 'Cotización', font: FONT, color: primary, bold: true })],
-    }),
-    table,
-    ...totals,
-  ]
+  return [table, ...totals]
 }
 
 export interface ProposalDocInput {
@@ -309,8 +347,7 @@ export function buildProposalDocument(input: ProposalDocInput): Document {
       {
         children: [
           ...header,
-          ...(fullText.trim() ? contentParagraphs(fullText, primary) : []),
-          ...(quote ? quoteSection(quote, primary) : []),
+          ...contentBlocks(fullText, primary, quote),
           new Paragraph({
             spacing: { before: 360 },
             border: {
