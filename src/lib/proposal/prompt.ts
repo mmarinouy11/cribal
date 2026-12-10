@@ -2,7 +2,8 @@ import type { ConditionsAnalysis } from '@/lib/conditions'
 import { conditionsBlock } from '@/lib/market/summary-prompt'
 import { IVA_LABEL, isIvaRate } from '@/lib/quote/quote'
 import { quoteDocument, type QuoteExportLine } from '@/lib/quote/export'
-import type { TenderItem } from '@/lib/scraper/arce-parser'
+import { formatItemQuantity, type TenderItem } from '@/lib/scraper/arce-parser'
+import { itemConditions } from '@/lib/market/constraints'
 
 // Prompts of the AI proposal (generation and chat edits). Pure, unit-tested.
 // The economic section is written to match "Mi cotización": the Word document
@@ -32,7 +33,10 @@ export const NO_INVENTION_RULES = `REGLAS SOBRE COMPROMISOS Y CIFRAS (obligatori
 - Plazos de entrega o ejecución, garantías, formas y plazos de pago, mantenimiento de oferta, marcas representadas, años de trayectoria, certificaciones y cualquier otra cifra o compromiso comercial SOLO pueden salir de: (a) el perfil de la empresa, (b) el análisis del pliego de este llamado, o (c) los datos cargados por el usuario (su cotización, con marcas y modelos, o lo que indique en sus instrucciones).
 - Si el pliego fija el dato (por ejemplo el plazo o la garantía), usalo y decilo: "según lo establecido en el pliego".
 - Si un dato hace falta y no está en ninguna de esas fuentes, escribí un marcador visible con este formato exacto: [COMPLETAR: plazo de entrega], [COMPLETAR: garantía ofrecida], [COMPLETAR: forma de pago], etc. Nunca inventes un valor ni un rango.
-- No inventes clientes, casos, cantidades de años ni cifras de la empresa.`
+- No inventes clientes, casos, cantidades de años ni cifras de la empresa.
+- Afirmaciones sobre el estado de la empresa — inscripción en el RUPE, certificados al día (DGI, BPS u otros), stock, disponibilidad o entrega inmediata, técnicos o servicio técnico propios, antecedentes o contratos con el Estado — SOLO si figuran en el perfil de la empresa o los cargó el usuario. Si no, usá un marcador: [COMPLETAR: inscripción en el RUPE], [COMPLETAR: disponibilidad y plazo de entrega], etc.
+- No justifiques por qué se cotizan solo algunos ítems (nada como "correspondientes a los productos disponibles en stock"): indicá cuáles se cotizan, sin dar motivos.
+- Nunca pidas en un marcador características de un ítem (capacidad, potencia, medidas, BTU…): ya están en "Ítems del llamado". Para un ítem cotizado sin marca y modelo, el único marcador posible es exactamente [COMPLETAR: marca y modelo del ítem N — cargalos en Mi cotización] (con su número). Si el ítem ya tiene marca y modelo cargados, usalos tal cual.`
 
 /** The economic-section instructions, coherent with the quote (or its absence). */
 function economicInstructions(hasQuote: boolean): string {
@@ -105,7 +109,7 @@ export function quotePromptSummary(lines: readonly QuoteExportLine[], items: rea
   return [
     `Ítems cotizados: ${doc.rows.length} de ${items.length}.`,
     ...(brands.length ? [`Marcas y modelos cotizados: ${brands.join('; ')}.`] : []),
-    `Monedas: ${doc.totals.map((t) => t.currency).join(', ')}.`,
+    `Monedas: ${[...new Set(doc.rows.map((r) => r.currency))].join(', ')}.`,
     'Precios unitarios SIN IVA; el IVA se detalla por separado.',
     `Tasas de IVA usadas: ${rates.join(', ')}.`,
     doc.hasQuantities
@@ -114,14 +118,43 @@ export function quotePromptSummary(lines: readonly QuoteExportLine[], items: rea
   ].join('\n')
 }
 
-/** The user message: company + call context, the pliego analysis and the quote. */
+/**
+ * "Ítems del llamado" for the prompt: every item with its conditions (from the
+ * call — the AI must never ask for them), its quantity, whether it is quoted
+ * and the brand / model the user entered (or that there is none yet).
+ */
+export function itemsPromptList(items: readonly TenderItem[], lines: readonly QuoteExportLine[]): string {
+  if (items.length === 0) return 'El llamado no publica ítems.'
+  const byNumber = new Map(lines.map((l) => [l.itemNumber, l]))
+  return items
+    .map((item) => {
+      const line = byNumber.get(item.itemNumber)
+      const quoted = line?.unitPrice != null && line.unitPrice > 0
+      const brandModel = [line?.brand?.trim(), line?.model?.trim()].filter(Boolean).join(' · ')
+      const conditions = itemConditions(item.characteristics).shown
+      const quantity = formatItemQuantity(item.quantity)
+      return [
+        `- Ítem ${item.itemNumber}: ${item.name}`,
+        conditions.length ? conditions.join(', ') : null,
+        quantity ? `cantidad ${quantity}` : 'sin cantidad',
+        quoted ? 'cotizado' : 'no cotizado',
+        quoted ? (brandModel ? `marca y modelo: ${brandModel}` : 'sin marca y modelo cargados') : null,
+      ]
+        .filter(Boolean)
+        .join(' — ')
+    })
+    .join('\n')
+}
+
+/** The user message: company + call context, the items, the pliego analysis and the quote. */
 export function proposalUserMessage(
   context: string,
   conditions: ConditionsAnalysis | null,
-  quoteSummary: string | null
+  quoteSummary: string | null,
+  itemsList?: string
 ): string {
   return `${context}
-
+${itemsList ? `\nÍtems del llamado (características tomadas del pliego; no las pidas):\n${itemsList}\n` : ''}
 Análisis del pliego de este llamado:
 ${conditionsBlock(conditions)}
 
