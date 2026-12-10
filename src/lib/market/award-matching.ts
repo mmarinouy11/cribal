@@ -2,6 +2,7 @@ import type { AwardLine, TenderItem } from '@/lib/scraper/arce-parser'
 import {
   cleanLabel,
   conditionOnly,
+  isExactPliego,
   itemConditions,
   matchAwardCharacteristics,
   matchingConditions,
@@ -174,7 +175,7 @@ export function groupAwardLines(tenderItem: TenderItem, lines: readonly MarketLi
   // When all of them are exact values (e.g. "18000 BTU / H") the exact
   // matching below is kept as it always was.
   const conditions = matchingConditions(tenderItem.characteristics)
-  const exactOnly = conditions.every((c) => c.constraint.kind === 'EQ')
+  const exactOnly = isExactPliego(tenderItem.characteristics)
   const itemChars = normalizeCharacteristics(tenderItem.characteristics)
   const wantedLabels = new Map(Object.keys(itemChars).map((label) => [plain(label), label]))
   const tenderUnit = normalizeUnit(tenderItem.unit)

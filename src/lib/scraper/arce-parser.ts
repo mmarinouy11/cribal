@@ -409,28 +409,6 @@ function normLabel(label: string): string {
     .toLowerCase()
 }
 
-/**
- * Text of an icon-only value cell (e.g. a yes/no icon instead of "Si"/"No").
- * Reads only explicit text attributes (alt / title / aria-label) and the icon
- * classes listed in ICON_CLASS_VALUES. The real markup of those rows is not
- * known yet, so the map is empty and such values stay empty (EMPTY condition)
- * until it is filled from a real page — never guessed.
- */
-export const ICON_CLASS_VALUES: Readonly<Record<string, string>> = {}
-
-export function iconCellValue(cellHtml: string): string | null {
-  for (const tag of cellHtml.matchAll(/<(?:i|img|span|svg)\b([^>]*)>/gi)) {
-    const attrs = tag[1]
-    for (const name of ['alt', 'title', 'aria-label']) {
-      const v = new RegExp(`\\b${name}\\s*=\\s*"([^"]*)"`, 'i').exec(attrs)?.[1]?.trim()
-      if (v) return v
-    }
-    const classes = /\bclass\s*=\s*"([^"]*)"/i.exec(attrs)?.[1]?.split(/\s+/) ?? []
-    for (const c of classes) if (ICON_CLASS_VALUES[c]) return ICON_CLASS_VALUES[c]
-  }
-  return null
-}
-
 /** " (*)" marks a mandatory characteristic; the label is stored without it. */
 function cleanCharacteristicLabel(label: string): string {
   return label.replace(/\s*\(\*\)\s*$/, '').trim()
@@ -447,8 +425,9 @@ export function hasMandatoryCharacteristics(region: string): boolean {
  * that class). Each row: label = td.col-md-3, value = td.col-md-9 (else the
  * first two cells); header rows are skipped. The caption ("Características del
  * Ítem Nº X") is a screen-reader label and is never used to match items.
- * Labels lose their " (*)" suffix. `keepEmpty` keeps characteristics without a
- * readable value as "" (tender items: they are conditions too, shown as such).
+ * Labels lose their " (*)" suffix and values are trimmed. `keepEmpty` keeps
+ * characteristics without a value as "" (tender items; ARCE prints an empty
+ * `<strong> </strong>`): an EMPTY condition, treated as no restriction.
  */
 export function extractCharacteristics(region: string, opts: { keepEmpty?: boolean } = {}): Record<string, string> {
   const out: Record<string, string> = {}
@@ -462,7 +441,8 @@ export function extractCharacteristics(region: string, opts: { keepEmpty?: boole
       const labelCell = cells.find((c) => /\bcol-md-3\b/.test(c[2])) ?? cells[0]
       const valueCell = cells.find((c) => /\bcol-md-9\b/.test(c[2])) ?? cells[1]
       const label = cleanCharacteristicLabel(stripTags(labelCell[3]))
-      const value = stripTags(valueCell[3]) || iconCellValue(valueCell[3]) || ''
+      // Trimmed ("Si " → "Si"); an empty <strong> </strong> is an EMPTY value = no restriction.
+      const value = stripTags(valueCell[3])
       if (!label) continue
       // Header rows ("Características", "Características(*) Características obligatorias" / "Valor").
       if (/^caracter[ií]sticas?\b/i.test(label) || /^valor(es)?$/i.test(value)) continue

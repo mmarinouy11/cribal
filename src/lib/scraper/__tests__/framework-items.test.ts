@@ -4,7 +4,8 @@ import assert from 'node:assert/strict'
 import { readFileSync } from 'node:fs'
 import { join } from 'node:path'
 import test from 'node:test'
-import { extractCharacteristics, iconCellValue, parseTenderDetail } from '../arce-parser'
+import { extractCharacteristics, parseTenderDetail } from '../arce-parser'
+import { itemConditions, matchAwardCharacteristics, matchingConditions, parseConstraint } from '@/lib/market/constraints'
 
 const html = readFileSync(join(__dirname, 'fixtures', 'tender-cm-7-2026-items.html'), 'utf8')
 
@@ -52,10 +53,38 @@ test('award lines (default) still skip characteristics without a value', () => {
   })
 })
 
-test('icon-only cells: explicit text attributes are read; unknown icons stay empty', () => {
-  assert.equal(iconCellValue('<i class="fa fa-check" title="Si"></i>'), 'Si')
-  assert.equal(iconCellValue('<img src="no.png" alt="No">'), 'No')
-  assert.equal(iconCellValue('<span aria-label="Sí" class="x"></span>'), 'Sí')
-  // No text attribute and no known class: not guessed.
-  assert.equal(iconCellValue('<i class="fa fa-check"></i>'), null)
+// Real rows of Convenio Marco 7/2026, ítem 1 (HTML as published, untouched).
+const REAL_ROWS = `<table class="table features-table"><tbody>
+<tr><td class="col-md-3">Empotrable (*)</td><td class="col-md-9"><strong> </strong></td></tr>
+<tr><td class="col-md-3">Encendido electronico (*)</td><td class="col-md-9"><strong> </strong></td></tr>
+<tr><td class="col-md-3">A supergas (*)</td><td class="col-md-9"><strong>Si </strong></td></tr>
+<tr><td class="col-md-3">Ancho (*)</td><td class="col-md-9"><strong>Sin restricciones CM</strong></td></tr>
+</tbody></table>`
+
+test('real rows: an empty <strong> </strong> is EMPTY (no restriction); values are trimmed', () => {
+  const chars = extractCharacteristics(REAL_ROWS, { keepEmpty: true })
+  assert.deepEqual(chars, {
+    Empotrable: '',
+    'Encendido electronico': '',
+    'A supergas': 'Si',
+    Ancho: 'Sin restricciones CM',
+  })
+  assert.equal(parseConstraint(chars.Empotrable).kind, 'EMPTY')
+  assert.equal(parseConstraint(chars['A supergas']).kind, 'EQ')
+  // EMPTY and ANY are hidden by default…
+  assert.deepEqual(itemConditions(chars).shown, ['A supergas: sí'])
+  assert.deepEqual(itemConditions(chars).hidden.sort(), ['Ancho: sin restricciones', 'Empotrable', 'Encendido electronico'])
+  // …and never filter in the market matching: any value of Empotrable / Ancho is fine.
+  const conditions = matchingConditions(chars)
+  assert.deepEqual(conditions.map((c) => c.label), ['A supergas'])
+  assert.deepEqual(matchAwardCharacteristics(conditions, { Empotrable: 'Si', Ancho: '60 CM', 'A supergas': 'SI' }), {
+    met: 1,
+    total: 1,
+    failures: [],
+  })
+  assert.deepEqual(matchAwardCharacteristics(conditions, { Empotrable: 'No', 'Encendido electronico': 'No' }), {
+    met: 0,
+    total: 1,
+    failures: [],
+  })
 })
