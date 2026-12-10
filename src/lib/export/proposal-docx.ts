@@ -15,6 +15,7 @@ import {
 import { formatSpanishDate } from '@/lib/format'
 import { formatPrice } from '@/lib/market/format'
 import type { QuoteDocument } from '@/lib/quote/export'
+import { splitMarkers } from '@/lib/proposal/markers'
 
 const FONT = 'Calibri'
 const DEFAULT_PRIMARY = '0c1e3c'
@@ -70,10 +71,20 @@ function sectionHeading(text: string, primary: string): Paragraph {
   })
 }
 
+/** A body line; "[COMPLETAR: …]" markers highlighted in yellow so nobody sends them. */
 function bodyParagraph(line: string): Paragraph {
   return new Paragraph({
     spacing: { after: 100, line: BODY_LINE_SPACING },
-    children: [new TextRun({ text: line, font: FONT, color: BODY_COLOR, size: BODY_SIZE })],
+    children: splitMarkers(line).map(
+      (part) =>
+        new TextRun({
+          text: part.text,
+          font: FONT,
+          color: BODY_COLOR,
+          size: BODY_SIZE,
+          ...(part.marker ? { highlight: 'yellow', bold: true } : {}),
+        })
+    ),
   })
 }
 

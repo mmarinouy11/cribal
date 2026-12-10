@@ -150,3 +150,18 @@ test('a text without an economic section gets one, before the closing sections',
   assert.ok(text.indexOf('PROPUESTA ECONÓMICA') < text.indexOf('Precio unitario sin IVA'))
   assert.ok(text.indexOf('Total con IVA (USD)') < text.indexOf('CONCLUSIÓN'))
 })
+
+test('"[COMPLETAR: …]" markers are highlighted in yellow in the Word document', async () => {
+  const doc = buildProposalDocument({
+    fullText: 'PLAZO DE ENTREGA:\nEntrega en [COMPLETAR: plazo de entrega] desde la orden.',
+    opportunity: { title: 'CD 7044/2026', organismo: 'MTOP' },
+    branding: { legalName: 'Clima SA', logoUrl: null, brandColorPrimary: null, brandColorSecondary: null },
+    quote: null,
+  })
+  const zip = await JSZip.loadAsync(await Packer.toBuffer(doc))
+  const xml = (await zip.file('word/document.xml')?.async('string')) ?? ''
+  const run = xml.match(/<w:r>(?:(?!<\/w:r>).)*\[COMPLETAR: plazo de entrega\](?:(?!<\/w:r>).)*<\/w:r>/s)?.[0] ?? ''
+  assert.match(run, /<w:highlight w:val="yellow"\/>/)
+  const plain = xml.match(/<w:r>(?:(?!<\/w:r>).)*Entrega en (?:(?!<\/w:r>).)*<\/w:r>/s)?.[0] ?? ''
+  assert.ok(plain && !plain.includes('w:highlight'))
+})

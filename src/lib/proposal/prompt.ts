@@ -7,6 +7,11 @@ import type { TenderItem } from '@/lib/scraper/arce-parser'
 // Prompts of the AI proposal (generation and chat edits). Pure, unit-tested.
 // The economic section is written to match "Mi cotización": the Word document
 // inserts the quote table right after its introductory paragraph.
+// The proposal goes to the buying organism, so the model may never invent a
+// commercial commitment: terms, warranties, payment, offer validity, brands,
+// years in business, certifications or any figure come only from the company
+// profile, the pliego analysis or data the user entered; otherwise a visible
+// "[COMPLETAR: …]" marker (lib/proposal/markers.ts) is written instead.
 
 /** Title of the economic section with a quote table (the Word puts the table in it). */
 export const ECONOMIC_SECTION = 'PROPUESTA ECONÓMICA'
@@ -23,6 +28,12 @@ Texto del resumen aquí...
 PROPUESTA DE VALOR:
 Texto aquí...`
 
+export const NO_INVENTION_RULES = `REGLAS SOBRE COMPROMISOS Y CIFRAS (obligatorias):
+- Plazos de entrega o ejecución, garantías, formas y plazos de pago, mantenimiento de oferta, marcas representadas, años de trayectoria, certificaciones y cualquier otra cifra o compromiso comercial SOLO pueden salir de: (a) el perfil de la empresa, (b) el análisis del pliego de este llamado, o (c) los datos cargados por el usuario (su cotización, con marcas y modelos, o lo que indique en sus instrucciones).
+- Si el pliego fija el dato (por ejemplo el plazo o la garantía), usalo y decilo: "según lo establecido en el pliego".
+- Si un dato hace falta y no está en ninguna de esas fuentes, escribí un marcador visible con este formato exacto: [COMPLETAR: plazo de entrega], [COMPLETAR: garantía ofrecida], [COMPLETAR: forma de pago], etc. Nunca inventes un valor ni un rango.
+- No inventes clientes, casos, cantidades de años ni cifras de la empresa.`
+
 /** The economic-section instructions, coherent with the quote (or its absence). */
 function economicInstructions(hasQuote: boolean): string {
   if (hasQuote) {
@@ -31,7 +42,7 @@ function economicInstructions(hasQuote: boolean): string {
 - NO repitas montos, precios ni totales: ya están en la tabla.
 - No digas que la propuesta económica se presentará más adelante ni que los precios incluyen IVA.`
   }
-  return `SECCIÓN ECONÓMICA: titulala "${ECONOMIC_SECTION_REFERENCE}:". Todavía no hay precios cotizados: no inventes montos.`
+  return `SECCIÓN ECONÓMICA: titulala "${ECONOMIC_SECTION_REFERENCE}:". Todavía no hay precios cotizados: no inventes montos ni condiciones; si hacen falta, usá marcadores [COMPLETAR: …].`
 }
 
 /** The system prompt of the proposal generation. */
@@ -44,6 +55,8 @@ para este llamado, descripción de la solución ofrecida, equipo y metodología,
 experiencia relevante, la sección económica y una conclusión.
 
 ${economicInstructions(hasQuote)}
+
+${NO_INVENTION_RULES}
 
 ${FORMAT}
 
@@ -60,6 +73,9 @@ y retorná:
 2. Un mensaje breve explicando qué cambiaste
 
 ${economicInstructions(hasQuote)}
+
+${NO_INVENTION_RULES}
+Si el usuario te da en la instrucción un dato que reemplaza un marcador [COMPLETAR: …], usalo.
 
 La propuesta ("updatedProposal") va en texto plano, sin markdown: sin asteriscos,
 numerales, guiones como bullets ni símbolos de formato. Para las secciones usá el
@@ -85,8 +101,10 @@ export function quotePromptSummary(lines: readonly QuoteExportLine[], items: rea
   const totals = doc.totals.map(
     (t) => `${t.currency}: subtotal sin IVA ${money(t.subtotal)}, IVA ${money(t.iva)}, total con IVA ${money(t.total)}`
   )
+  const brands = [...new Set(doc.rows.map((r) => r.brandModel).filter((b): b is string => b !== null))]
   return [
     `Ítems cotizados: ${doc.rows.length} de ${items.length}.`,
+    ...(brands.length ? [`Marcas y modelos cotizados: ${brands.join('; ')}.`] : []),
     `Monedas: ${doc.totals.map((t) => t.currency).join(', ')}.`,
     'Precios unitarios SIN IVA; el IVA se detalla por separado.',
     `Tasas de IVA usadas: ${rates.join(', ')}.`,

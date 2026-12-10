@@ -4,7 +4,13 @@ import assert from 'node:assert/strict'
 import test from 'node:test'
 import type { TenderItem } from '@/lib/scraper/arce-parser'
 import type { QuoteExportLine } from '@/lib/quote/export'
-import { proposalEditSystemPrompt, proposalSystemPrompt, proposalUserMessage, quotePromptSummary } from '../prompt'
+import {
+  NO_INVENTION_RULES,
+  proposalEditSystemPrompt,
+  proposalSystemPrompt,
+  proposalUserMessage,
+  quotePromptSummary,
+} from '../prompt'
 
 const items: TenderItem[] = [
   { itemNumber: 1, name: 'EQUIPO SPLIT 18.000 BTU', articleCode: '4472', quantity: '7,00 UNIDAD', unit: 'UNIDAD' },
@@ -54,4 +60,21 @@ test('the user message carries the pliego analysis and the quote', () => {
   assert.match(message, /Análisis del pliego de este llamado:\nNo hay análisis del pliego/)
   assert.match(message, /Cotización cargada por el usuario:\nÍtems cotizados: 2 de 3\./)
   assert.match(proposalUserMessage('x', null, null), /Todavía no hay ítems cotizados\./)
+})
+
+test('commitments and figures only from the profile, the pliego or the user; otherwise [COMPLETAR: …]', () => {
+  for (const prompt of [proposalSystemPrompt(true), proposalSystemPrompt(false), proposalEditSystemPrompt(true)]) {
+    assert.ok(prompt.includes(NO_INVENTION_RULES))
+  }
+  assert.match(NO_INVENTION_RULES, /Plazos de entrega o ejecución, garantías, formas y plazos de pago, mantenimiento de oferta, marcas representadas, años de trayectoria, certificaciones/)
+  assert.match(NO_INVENTION_RULES, /\(a\) el perfil de la empresa, \(b\) el análisis del pliego de este llamado, o \(c\) los datos cargados por el usuario/)
+  assert.match(NO_INVENTION_RULES, /"según lo establecido en el pliego"/)
+  assert.match(NO_INVENTION_RULES, /\[COMPLETAR: plazo de entrega\], \[COMPLETAR: garantía ofrecida\]/)
+  assert.match(NO_INVENTION_RULES, /Nunca inventes un valor/)
+  assert.match(proposalEditSystemPrompt(true), /reemplaza un marcador \[COMPLETAR: …\], usalo/)
+})
+
+test('quoted brands reach the prompt (the only source for "marcas representadas")', () => {
+  const withBrand = lines.map((l) => (l.itemNumber === 1 ? { ...l, brand: 'MIDEA', model: 'MSAF-18' } : l))
+  assert.match(quotePromptSummary(withBrand, items) ?? '', /Marcas y modelos cotizados: MIDEA · MSAF-18\./)
 })
