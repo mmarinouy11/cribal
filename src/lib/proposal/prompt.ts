@@ -108,7 +108,9 @@ export function quotePromptSummary(lines: readonly QuoteExportLine[], items: rea
     `Monedas: ${doc.totals.map((t) => t.currency).join(', ')}.`,
     'Precios unitarios SIN IVA; el IVA se detalla por separado.',
     `Tasas de IVA usadas: ${rates.join(', ')}.`,
-    `Totales (solo para que el texto sea coherente; NO los repitas, ya están en la tabla): ${totals.join('; ')}.`,
+    doc.hasQuantities
+      ? `Totales (solo para que el texto sea coherente; NO los repitas, ya están en la tabla): ${totals.join('; ')}.`
+      : 'Convenio marco / sin cantidades: se cotizan precios unitarios; no hay totales (no los menciones ni los calcules).',
   ].join('\n')
 }
 

@@ -15,6 +15,7 @@ import {
 import { formatSpanishDate } from '@/lib/format'
 import { formatPrice } from '@/lib/market/format'
 import type { QuoteDocument } from '@/lib/quote/export'
+import { IVA_LABEL, isIvaRate } from '@/lib/quote/quote'
 import { splitMarkers } from '@/lib/proposal/markers'
 
 const FONT = 'Calibri'
@@ -223,14 +224,17 @@ function cell(text: string, opts: { bold?: boolean; right?: boolean; color?: str
  * data, no internal note: see lib/quote/export.ts).
  */
 function quoteSection(quote: QuoteDocument, primary: string): (Paragraph | Table)[] {
+  // Convenio marco (no quantities): unit prices only, with each item's IVA rate
+  // and no totals. Otherwise quantity, subtotal and totals per currency.
+  const q = quote.hasQuantities
   const headers = [
     'Ítem',
     'Descripción',
     ...(quote.showBrandModel ? ['Marca / Modelo'] : []),
-    'Cantidad',
+    ...(q ? ['Cantidad'] : []),
     'Precio unitario sin IVA',
     'Moneda',
-    'Subtotal',
+    ...(q ? ['Subtotal'] : ['IVA']),
   ]
   const numeric = new Set(['Cantidad', 'Precio unitario sin IVA', 'Subtotal'])
   const amount = (n: number) => n.toLocaleString('es-UY', { minimumFractionDigits: 2, maximumFractionDigits: 2 })
@@ -248,16 +252,37 @@ function quoteSection(quote: QuoteDocument, primary: string): (Paragraph | Table
               cell(String(r.itemNumber)),
               cell(r.description),
               ...(quote.showBrandModel ? [cell(r.brandModel ?? '—')] : []),
-              cell(r.quantity, { right: true }),
+              ...(q ? [cell(r.quantity ?? '—', { right: true })] : []),
               cell(amount(r.unitPrice), { right: true }),
               cell(r.currency),
-              cell(amount(r.subtotal), { right: true }),
+              q
+                ? cell(r.subtotal === null ? '—' : amount(r.subtotal), { right: true })
+                : cell(isIvaRate(r.ivaRate) ? IVA_LABEL[r.ivaRate] : `${r.ivaRate} %`),
             ],
           })
       ),
     ],
   })
-  const totals = quote.totals.flatMap((t) => [
+  const note =
+    q && quote.rowsWithoutQuantity > 0
+      ? [
+          new Paragraph({
+            alignment: AlignmentType.RIGHT,
+            spacing: { before: 120 },
+            children: [
+              new TextRun({
+                text: `Los totales incluyen solo los ítems con cantidad; ${quote.rowsWithoutQuantity} ${
+                  quote.rowsWithoutQuantity === 1 ? 'ítem se cotiza' : 'ítems se cotizan'
+                } por precio unitario.`,
+                font: FONT,
+                color: GRAY_COLOR,
+                size: 18,
+              }),
+            ],
+          }),
+        ]
+      : []
+  const totals = (q ? quote.totals : []).flatMap((t) => [
     new Paragraph({
       alignment: AlignmentType.RIGHT,
       spacing: { before: 120 },
@@ -283,7 +308,7 @@ function quoteSection(quote: QuoteDocument, primary: string): (Paragraph | Table
       ],
     }),
   ])
-  return [table, ...totals]
+  return [table, ...note, ...totals]
 }
 
 export interface ProposalDocInput {

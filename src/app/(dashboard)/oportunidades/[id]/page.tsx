@@ -11,6 +11,7 @@ import { marketLaunchBlock, QUOTE_READ_ONLY_TOOLTIP } from '@/lib/market/launch'
 import { QuoteSection } from '@/components/quote/quote-section'
 import { loadQuoteLines } from '@/lib/quote/load'
 import { quoteChangedAfterText } from '@/lib/proposal/stale'
+import { FRAMEWORK_NOTICE, isFrameworkAgreement } from '@/lib/opportunities/framework'
 import { quoteReferenceOf, type QuoteReference } from '@/lib/quote/quote'
 import { scopedWhere } from '@/lib/authz/guards'
 import { opportunityOwner } from '@/lib/authz/records'
@@ -288,6 +289,15 @@ export default async function OpportunityDetailPage({
           hrefFor={(id) => `/oportunidades/${id}`}
         />
 
+        {isFrameworkAgreement(opportunity) && (
+          <p
+            className="flex items-start gap-1.5 rounded-lg border border-[#bae6fd] bg-[#f0f9ff] px-3 py-2 text-sm text-[#0c4a6e]"
+            role="note"
+          >
+            <i className="ti ti-info-circle mt-0.5 shrink-0" aria-hidden />
+            {FRAMEWORK_NOTICE}
+          </p>
+        )}
         <DetailTabs opportunityId={opportunity.id} active={tab} chatCount={chatMessages.length} />
 
         {tab === 'detalle' && (
