@@ -62,6 +62,7 @@ model CompanyConfig {
   proposals       Proposal[]
   pliegoChats     PliegoChat[]
   proposalChats   ProposalChat[]
+  quoteLines      QuoteLine[]
 
   // Target of MemberCompany's composite FK (companyId, organizationId): it lets
   // the database guarantee an assigned company belongs to the member's own
@@ -263,6 +264,7 @@ model User {
   passwordResetTokens PasswordResetToken[]
   memberships         Membership[]
   companyAccesses     CompanyAccess[]
+  quoteLinesUpdated   QuoteLine[]
 
   @@map("users")
 }
@@ -396,7 +398,7 @@ model Opportunity {
   stageGateReason String?
   aiRawOutput     Json?
 
-  status           OpportunityStatus  @default(NUEVA)
+  status           OpportunityStatus   @default(NUEVA)
   outcome          OpportunityOutcome? // set when a bid's result is registered (status CERRADA)
   owner            String?
   nextAction       String?
@@ -412,18 +414,18 @@ model Opportunity {
   updatedAt DateTime @updatedAt
 
   // Enrichment fields (auto-populated after saving)
-  enrichedAt         DateTime?
-  closingDate        DateTime? // "Recepción de ofertas hasta"
-  openingDate        DateTime? // "Acto de Apertura"
-  prorrogasDate      DateTime? // "Prórrogas hasta el"
-  clarificationsDate DateTime? // "Aclaraciones hasta el"
-  contactEmail       String?
-  contactPhone       String?
-  contactName        String?
-  pliegoUrl          String? // PDF pliego download URL
-  tenderItems        Json? // Array of { itemNumber, name, articleCode, quantity, unit }
-  isElectronic       Boolean? // "Apertura electrónica"
-  urgencyAlertSentAt DateTime? // Last time an urgency alert email was sent
+  enrichedAt            DateTime?
+  closingDate           DateTime? // "Recepción de ofertas hasta"
+  openingDate           DateTime? // "Acto de Apertura"
+  prorrogasDate         DateTime? // "Prórrogas hasta el"
+  clarificationsDate    DateTime? // "Aclaraciones hasta el"
+  contactEmail          String?
+  contactPhone          String?
+  contactName           String?
+  pliegoUrl             String? // PDF pliego download URL
+  tenderItems           Json? // Array of { itemNumber, name, articleCode, quantity, unit }
+  isElectronic          Boolean? // "Apertura electrónica"
+  urgencyAlertSentAt    DateTime? // Last time an urgency alert email was sent
   closeReminder3dSentAt DateTime? // Daily-digest closing reminder sent at the 3-business-day mark
   closeReminder1dSentAt DateTime? // Daily-digest closing reminder sent at the 1-business-day mark
 
@@ -444,6 +446,7 @@ model Opportunity {
   marketAnalyses MarketAnalysis[]
   pliegoChat     PliegoChat?
   proposalChat   ProposalChat?
+  quoteLines     QuoteLine[]
 
   @@unique([companyId, opportunityId])
   // Target of the (opportunityId, companyId) composite FKs on market analyses,
@@ -481,6 +484,37 @@ model MarketAnalysis {
 
   @@index([companyId])
   @@map("market_analyses")
+}
+
+// "Mi cotización" (MKT2): the company's own price per tender item. Kept after
+// the call closes (MKT3 compares it with the winner); it never changes the
+// opportunity's status.
+model QuoteLine {
+  id            String        @id @default(uuid())
+  companyId     String
+  opportunityId String
+  // Composite FK: same company as the opportunity (enforced by the database).
+  opportunity   Opportunity   @relation(fields: [opportunityId, companyId], references: [id, companyId], onDelete: Cascade)
+  company       CompanyConfig @relation(fields: [companyId], references: [id], onDelete: Cascade)
+
+  itemNumber  Int
+  articleCode String?
+  // Unit price WITHOUT IVA; empty when only brand/model/note were entered.
+  unitPrice   Decimal? @db.Decimal(14, 4)
+  currency    String   @default("UYU") // "UYU" | "USD"
+  ivaRate     Decimal  @default(22) @db.Decimal(5, 2) // 22 | 10 | 0
+  brand       String?
+  model       String?
+  note        String? // internal, never exported
+
+  updatedById String?
+  updatedBy   User?    @relation(fields: [updatedById], references: [id], onDelete: SetNull)
+  createdAt   DateTime @default(now())
+  updatedAt   DateTime @updatedAt
+
+  @@unique([opportunityId, itemNumber])
+  @@index([companyId])
+  @@map("quote_lines")
 }
 
 model Proposal {
@@ -718,14 +752,14 @@ enum NicheStatus {
 // re-run can send If-None-Match / If-Modified-Since and reuse the body on 304,
 // and so several companies sharing a feed in the same run read it from here.
 model FeedCache {
-  url          String   @id
-  etag         String? // ETag of the last 200 response
-  lastModified String? // Last-Modified header of the last 200 response
+  url           String    @id
+  etag          String? // ETag of the last 200 response
+  lastModified  String? // Last-Modified header of the last 200 response
   lastFetchedAt DateTime? // when the feed was last fetched (200 or 304)
-  lastStatus   Int? // HTTP status of the last attempt (200, 304, 0 on network error)
-  itemsJson    Json? // parsed RssItem[] of the last successful download
-  itemCount    Int      @default(0)
-  updatedAt    DateTime @updatedAt
+  lastStatus    Int? // HTTP status of the last attempt (200, 304, 0 on network error)
+  itemsJson     Json? // parsed RssItem[] of the last successful download
+  itemCount     Int       @default(0)
+  updatedAt     DateTime  @updatedAt
 
   @@map("feed_cache")
 }
@@ -789,23 +823,23 @@ enum LeadKind {
 }
 
 model LandingLead {
-  id           String   @id @default(uuid())
-  kind         LeadKind
-  email        String
-  name         String?
-  organization String?
-  rubro        String?
-  message      String?
-  interestPlan String?
-  consent      Boolean  @default(false)
-  utmSource    String?
-  utmMedium    String?
-  utmCampaign  String?
-  referrer     String?
+  id             String    @id @default(uuid())
+  kind           LeadKind
+  email          String
+  name           String?
+  organization   String?
+  rubro          String?
+  message        String?
+  interestPlan   String?
+  consent        Boolean   @default(false)
+  utmSource      String?
+  utmMedium      String?
+  utmCampaign    String?
+  referrer       String?
   // Set when a NICHOS_NEWSLETTER lead unsubscribes via the one-click /baja link.
   unsubscribedAt DateTime?
-  createdAt    DateTime @default(now())
-  updatedAt    DateTime @updatedAt
+  createdAt      DateTime  @default(now())
+  updatedAt      DateTime  @updatedAt
 
   @@unique([kind, email])
   @@map("landing_leads")
