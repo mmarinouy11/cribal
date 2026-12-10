@@ -210,7 +210,7 @@ test('end to end on the BICLIMA fixture: 9000 vs 12000 BTU are told apart', () =
     date: '2026-11-18T00:00:00.000Z',
     organismo: 'ASSE',
   }))
-  const twelve: TenderItem = { ...item, characteristics: { Potencia: '12000 BTU / H' } }
+  const twelve: TenderItem = { ...item, articleCode: '4472', characteristics: { Potencia: '12000 BTU / H' } }
   const g = groupAwardLines(twelve, lines)
   assert.deepEqual(g.exact.map((l) => l.unitPriceNoTax), [10300])
   assert.deepEqual(g.sameArticle.map((l) => l.unitPriceNoTax), [9500])

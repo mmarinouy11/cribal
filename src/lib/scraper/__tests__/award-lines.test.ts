@@ -14,9 +14,9 @@ test('BICLIMA 1383180: every list is read — items 5–6 keep quantity and unit
   assert.equal(lines.length, 2)
   const [l5, l6] = lines
   assert.equal(l5.itemNumber, 5)
-  assert.equal(l5.articleCode, '17384')
-  assert.equal(l5.name, 'ACONDICIONADOR DE AIRE')
-  assert.deepEqual(l5.characteristics, { Potencia: '9000 BTU / H', Tipo: 'SPLIT' })
+  assert.equal(l5.articleCode, '4472')
+  assert.equal(l5.name, 'EQUIPO DE AIRE ACONDICIONADO SPLIT')
+  assert.deepEqual(l5.characteristics, { Potencia: '9000 BTU / H' })
   assert.equal(l5.variation, 'MIDEA MSAF-09 tecnología ON-OFF')
   assert.deepEqual(l5.supplier, { name: 'BICLIMA S.A.', rut: '216543210018' })
   assert.equal(l5.quantity, 2)
@@ -29,15 +29,9 @@ test('BICLIMA 1383180: every list is read — items 5–6 keep quantity and unit
   assert.equal(l6.characteristics.Potencia, '12000 BTU / H')
 })
 
-test('BICLIMA 1383180: block 5 opens "Ítem Nº 2", block 6 opens "Ítem Nº 3" — decoys titled 5 / 6 are ignored', () => {
-  const [l5, l6] = parseAwardLines(fixture('award-1383180.html'))
-  assert.equal(l5.characteristics.Potencia, '9000 BTU / H')
-  assert.equal(l6.characteristics.Potencia, '12000 BTU / H')
-})
-
 test('characteristics come from THAT block only (the participants table after the last item is not read)', () => {
   const [, l6] = parseAwardLines(fixture('award-1383180.html'))
-  assert.equal(Object.keys(l6.characteristics).length, 2)
+  assert.equal(Object.keys(l6.characteristics).length, 1)
   assert.ok(!Object.values(l6.characteristics).some((v) => v.includes('BICLIMA') || v.includes('FRIO SUR')))
 })
 
@@ -103,58 +97,69 @@ test('Fiscalía: MIPYME preference and dollar prices', () => {
   assert.equal(line.kind, 'article')
 })
 
-test('tender 1389707 (7044/2026): characteristics come from the modal each item opens', () => {
+test('tender 1389707 (real HTML): features-table next to desc-item → items 1/2/3 = 18000/24000/12000 BTU/H', () => {
   const { items } = parseTenderDetail(fixture('tender-1389707-llamado.html'))
   assert.deepEqual(
-    items.map((i) => [i.itemNumber, i.characteristics?.Potencia, i.currency, i.quantity]),
+    items.map((i) => [i.itemNumber, i.name, i.articleCode, i.quantity, i.unit, i.characteristics]),
     [
-      [1, '18000 BTU / H', 'UYU', '7,00 UNIDAD'],
-      [2, '24000 BTU / H', 'UYU', '7,00 UNIDAD'],
-      [3, '12000 BTU / H', 'UYU', '7,00 UNIDAD'],
+      [1, 'EQUIPO DE AIRE ACONDICIONADO SPLIT', '4472', '7,00 UNIDAD', 'UNIDAD', { Potencia: '18000 BTU / H' }],
+      [2, 'EQUIPO DE AIRE ACONDICIONADO SPLIT', '4472', '6,00 UNIDAD', 'UNIDAD', { Potencia: '24000 BTU / H' }],
+      [3, 'EQUIPO DE AIRE ACONDICIONADO SPLIT', '4472', '2,00 UNIDAD', 'UNIDAD', { Potencia: '12000 BTU / H' }],
     ]
   )
-  assert.deepEqual(items[0].characteristics, { Potencia: '18000 BTU / H', Tipo: 'SPLIT' })
 })
 
-test('tender 1389472 (90044/2026): no openers — consistent modal numbers link items 1–8', () => {
+test('tender 1389472 (90044/2026): items 1–4 and 5–8 (8441) each read their own table', () => {
   const { items } = parseTenderDetail(fixture('tender-1389472-llamado.html'))
   const sizes = ['12000 BTU / H', '9000 BTU / H', '18000 BTU / H', '24000 BTU / H']
   assert.deepEqual(
     items.map((i) => [i.itemNumber, i.articleCode, i.characteristics?.Potencia]),
-    [...sizes.map((s, k) => [k + 1, '17384', s]), ...sizes.map((s, k) => [k + 5, '8441', s])]
+    [...sizes.map((s, k) => [k + 1, '4472', s]), ...sizes.map((s, k) => [k + 5, '8441', s])]
   )
 })
 
-test('tender pages: inconsistent modal numbers are never used (no wrong attachment)', () => {
-  const block = (n: number) =>
-    `<div class="desc-item"><h3><span class="buy-item-title-small">Ítem Nº ${n}</span> AIRE <span class="cod-art">(Cód. Artículo 17384)</span></h3><ul class="list-inline"><li>Cantidad:</li><li>1,00 UNIDAD</li></ul></div>`
-  const modal = (id: string, n: number, v: string) =>
-    `<div class="modal" id="${id}"><h4>Características del Ítem Nº ${n}</h4><table><tr><td>Potencia</td><td>${v}</td></tr></table></div>`
-  // Two modals titled "Nº 1": ambiguous → nothing attached.
-  const dup = parseTenderDetail(`${block(1)}${block(2)}${modal('a', 1, '9000 BTU / H')}${modal('b', 1, '12000 BTU / H')}`)
-  assert.deepEqual(dup.items.map((i) => i.characteristics), [{}, {}])
-  // A modal numbered for an item that is not on the page → nothing attached.
-  const stray = parseTenderDetail(`${block(1)}${modal('a', 1, '9000 BTU / H')}${modal('b', 7, '12000 BTU / H')}`)
-  assert.deepEqual(stray.items.map((i) => i.characteristics), [{}])
-})
-
-test('award 1393634: items 1–4 with 18000/9000 and their prices (openers via href)', () => {
-  const lines = parseAwardLines(fixture('award-1393634.html'))
+test('award 1383180 BICLIMA: items 5/6 → 9000/12000 BTU, $ 9.500,00 / $ 10.300,00; captions "Nº 2/3" are ignored', () => {
+  const lines = parseAwardLines(fixture('award-1383180.html'))
   assert.deepEqual(
-    lines.map((l) => [l.itemNumber, l.characteristics.Potencia, l.unitPriceNoTax, l.supplier.name]),
+    lines.map((l) => [l.itemNumber, l.characteristics.Potencia, l.unitPriceNoTax, l.variation]),
     [
-      [1, '18000 BTU / H', 21900, 'FRIO SUR SRL'],
-      [2, '9000 BTU / H', 11200, 'FRIO SUR SRL'],
-      [3, '18000 BTU / H', 20500, 'CLIMA NORTE SA'],
-      [4, '9000 BTU / H', 10000, 'CLIMA NORTE SA'],
+      [5, '9000 BTU / H', 9500, 'MIDEA MSAF-09 tecnología ON-OFF'],
+      [6, '12000 BTU / H', 10300, 'MIDEA MSAF-12 tecnología ON-OFF'],
     ]
   )
 })
 
-test('award pages never link by number: a block without opener gets no characteristics', () => {
-  const html = `<div class="desc-item"><h3><span class="buy-item-title-small">Ítem Nº 1</span> AIRE <span class="cod-art">(Cód. Artículo 17384)</span></h3><h4 class="provider-name">Proveedor: <strong>X</strong></h4><ul class="list-inline"><li>Cantidad:</li><li>1,00 UNIDAD</li><li>Precio unitario sin impuestos:</li><li>$ 10,00</li></ul></div>
-    <div class="modal" id="m1"><h4>Características del Ítem Nº 1</h4><table><tr><td>Potencia</td><td>9000 BTU / H</td></tr></table></div>`
-  assert.deepEqual(parseAwardLines(html)[0].characteristics, {})
+test('award 1393634: items 1–4 → 18000/18000/9000/9000; installation lines (8441) keep their prices', () => {
+  const lines = parseAwardLines(fixture('award-1393634.html'))
+  assert.deepEqual(
+    lines.map((l) => [l.itemNumber, l.articleCode, l.characteristics.Potencia, l.unitPriceNoTax]),
+    [
+      [1, '4472', '18000 BTU / H', 21900],
+      [2, '8441', '18000 BTU / H', 3688.52],
+      [3, '4472', '9000 BTU / H', 11200],
+      [4, '8441', '9000 BTU / H', 3598.36],
+    ]
+  )
+})
+
+test('without item containers, the document between one heading and the next is the item', () => {
+  const h = (n: number) =>
+    `<h3><span class="buy-item-title-small">Ítem Nº&nbsp;${n}</span>&nbsp; AIRE&nbsp;<span class="cod-art">(Cód. Artículo 4472)</span></h3><ul class="list-inline"><li>Cantidad:</li><li><strong> 1,00 UNIDAD</strong></li></ul>`
+  const t = (v: string) =>
+    `<table class="table features-table"><caption class="sr-only">Características del Ítem Nº 9</caption><tbody><tr><td class="col-md-3"> Potencia </td><td class="col-md-9"><strong>${v}</strong></td></tr></tbody></table>`
+  const { items } = parseTenderDetail(`<body>${h(1)}${t('9000 BTU / H')}${h(2)}${t('12000 BTU / H')}</body>`)
+  assert.deepEqual(items.map((i) => [i.itemNumber, i.name, i.characteristics]), [
+    [1, 'AIRE', { Potencia: '9000 BTU / H' }],
+    [2, 'AIRE', { Potencia: '12000 BTU / H' }],
+  ])
+})
+
+test('an item without its own table never takes the next item\'s', () => {
+  const item = (n: number, table: string) =>
+    `<div class="row item paginator-items"><div class="row"><div class="col-md-12"><div class="desc-item"><h3><span class="buy-item-title-small">Ítem Nº&nbsp;${n}</span>&nbsp; AIRE&nbsp;<span class="cod-art">(Cód. Artículo 4472)</span></h3><ul class="list-inline"><li>Cantidad:</li><li><strong> 1,00 UNIDAD</strong></li></ul></div>${table}</div></div></div>`
+  const table = `<table class="table features-table"><tbody><tr><td class="col-md-3">Potencia</td><td class="col-md-9"><strong>24000 BTU / H</strong></td></tr></tbody></table>`
+  const { items } = parseTenderDetail(item(1, '') + item(2, table))
+  assert.deepEqual(items.map((i) => i.characteristics), [{}, { Potencia: '24000 BTU / H' }])
 })
 
 test('LA 9/2026 call view parses name, quantity and unit correctly', () => {

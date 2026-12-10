@@ -1,16 +1,19 @@
 # ARCE fixtures (trimmed)
 
-Modelled on the `npm run market:sample` outputs of 7044/2026 (1389707),
-90044/2026 (1389472), awards 1383180 (BICLIMA), 1393634 and 1385411, and on
-LA 9/2026 / Fiscalía / MTOP 37/2026. The structure follows what those outputs
-show — each item's characteristics are in a modal titled "Características del
-Ítem Nº X" that sits OUTSIDE the item block, opened from the block
-(data-target / data-bs-target / href); on award pages the modal number does not
-follow the item number (block "Ítem Nº 5" → "Características del Ítem Nº 2").
+`tender-1389707-llamado.html` follows the REAL /mostrar-llamado/1 HTML of
+1389707 (7044/2026) pasted from production (tags, classes, order and the
+`&nbsp;` in "Ítem Nº&nbsp;N"; item 3's quantity is not in the paste and is
+illustrative). Every other fixture uses that same item pattern:
 
-These are NOT raw captures: the raw outputs were not available to the
-developer. Replace them with real pages saved by
+    div.row.item.paginator-items
+      div.row > div.col-md-12
+        div.desc-item  (h3 heading, supplier, "Variación" / price lists)
+        table.features-table  (caption "Características del Ítem Nº X",
+                               rows td.col-md-3 | td.col-md-9)
+
+On award pages the caption number does not follow the item number, so it is
+never used. Prices/suppliers of 1393634 items 1/3, and the LA 9/2026, Fiscalía
+and MTOP pages, are modelled from market:sample outputs, not raw captures.
+Replace them with real pages saved by
 
     npm run market:sample -- <opportunity id> --save-html <dir>
-
-(keep only the item blocks, the characteristics modals and the summary list).
