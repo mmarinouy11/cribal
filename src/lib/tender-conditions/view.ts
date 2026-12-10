@@ -1,6 +1,7 @@
 import { formatClosingDateTime, formatWallDate } from '@/lib/dates'
 import { storedConditionsSchema, type StoredConditions } from './stored'
-import type { Requirement } from './schema'
+import type { Citation, Requirement } from './schema'
+import { BADGE_ORDER, reconcileOpening, requirementBadge } from './requirements'
 import { trustedValue } from './value-check'
 
 // Reading the stored conditions for the ficha and the AI consumers. Pure.
@@ -74,7 +75,8 @@ export const VAT_LABEL: Record<'SIN_IVA' | 'CON_IVA' | 'DESGLOSADO', string> = {
 const UNVERIFIED = 'el pliego lo menciona, pero el dato no figura en la cita (no lo afirmes)'
 
 export function conditionsPromptText(c: StoredConditions): string {
-  const lines: string[] = ['Resumen:', c.summaryMd.trim()]
+  const lines: string[] = ['Resumen:', overviewOf(c).text.trim()]
+  for (const p of c.particulars ?? []) lines.push(`- ${p.title}: ${p.detail}`)
   if (c.openingHeld) {
     const o = c.openingHeld
     lines.push(
@@ -144,4 +146,71 @@ export function conditionsPanelMode(
     case 'FAILED':
       return { kind: 'failed', hasPrevious: state.hasConditions }
   }
+}
+
+export interface KeyFact {
+  key: string
+  label: string
+  value: string
+  /** The citation (absent when the value is ARCE's own). */
+  citation: Citation | null
+  /** The value is not written in its citation: shown struck, never used. */
+  unverified: boolean
+  /** "el pliego indica …" when ARCE's opening differs from the pliego's. */
+  note: string | null
+}
+
+/**
+ * The "Datos clave" strip: opening (ARCE), questions, visit, currency / VAT,
+ * partial quoting, offer validity, then delivery, max price and price
+ * adjustment when present. Each datum lives only here. Pure.
+ */
+export function keyFacts(c: StoredConditions, arceOpening: string | null): KeyFact[] {
+  const out: KeyFact[] = []
+  const add = (key: string, label: string, value: string, citation: Citation | null, note: string | null = null) =>
+    out.push({ key, label, value, citation, unverified: citation?.valueVerified === false, note })
+  const d = c.dates
+  const q = c.quoting
+  const opening = reconcileOpening(arceOpening, d.opening)
+  if (opening) {
+    add(
+      'opening',
+      'Apertura',
+      formatWallIso(opening.value),
+      opening.source === 'PLIEGO' && d.opening ? d.opening.citation : null,
+      opening.pliegoValue ? `el pliego indica ${formatWallIso(opening.pliegoValue)}` : null
+    )
+  }
+  if (d.questionsDeadline) add('questions', 'Consultas hasta', formatWallIso(d.questionsDeadline.value), d.questionsDeadline.citation)
+  if (d.siteVisit) add('visit', 'Visita', formatWallIso(d.siteVisit.value), d.siteVisit.citation)
+  if (q.currency || q.vatBasis) {
+    const value = [q.currency && CURRENCY_LABEL[q.currency.value], q.vatBasis && VAT_LABEL[q.vatBasis.value]]
+      .filter(Boolean)
+      .join(' · ')
+    add('currency', 'Moneda / IVA', value, (q.vatBasis ?? q.currency)?.citation ?? null)
+  }
+  if (q.partialItemsAllowed) {
+    add('partial', 'Cotización parcial', q.partialItemsAllowed.value ? 'Permitida' : 'No: todos los ítems', q.partialItemsAllowed.citation)
+  }
+  if (d.offerValidityDays) add('validity', 'Mantenimiento de oferta', `${d.offerValidityDays.value} días`, d.offerValidityDays.citation)
+  if (d.deliveryMaxDays) add('delivery', 'Plazo de entrega', `${d.deliveryMaxDays.value} días`, d.deliveryMaxDays.citation)
+  if (q.maxPrice) add('max', 'Precio máximo', q.maxPrice.value, q.maxPrice.citation)
+  if (q.priceAdjustment) add('adjustment', 'Ajuste de precios', q.priceAdjustment.value, q.priceAdjustment.citation)
+  return out
+}
+
+/** Requirements in view order: excluyentes and obligatorios visible, condicionales and opcionales folded. Pure. */
+export function splitRequirements(reqs: readonly Requirement[]): { visible: Requirement[]; folded: Requirement[] } {
+  const sorted = [...reqs].sort((a, b) => BADGE_ORDER[requirementBadge(a)] - BADGE_ORDER[requirementBadge(b)])
+  const isVisible = (r: Requirement) => {
+    const badge = requirementBadge(r)
+    return badge === 'EXCLUYENTE' || badge === 'OBLIGATORIO'
+  }
+  return { visible: sorted.filter(isVisible), folded: sorted.filter((r) => !isVisible(r)) }
+}
+
+/** The short summary of a row: v3 overview, or the v2 summary until it is regenerated. */
+export function overviewOf(c: Pick<StoredConditions, 'overview' | 'summaryMd'>): { text: string; legacyMarkdown: boolean } {
+  if (c.overview) return { text: c.overview, legacyMarkdown: false }
+  return { text: c.summaryMd ?? '', legacyMarkdown: true }
 }

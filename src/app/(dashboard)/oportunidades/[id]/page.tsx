@@ -609,19 +609,14 @@ export default async function OpportunityDetailPage({
                 </CardBody>
               </Card>
 
-              <ConditionsPanel
-                opportunityId={opportunity.id}
-                state={
-                  tenderConditions
-                    ? {
-                        status: tenderConditions.status,
-                        conditions: tenderConditions.conditions,
-                      }
-                    : null
-                }
-                legacy={parseConditions(opportunity.conditionsAnalysis)}
-                arceOpening={arceOpening ? wallIsoOf(arceOpening) : null}
-              />
+              <Card>
+                <CardBody className="flex flex-wrap items-center justify-between gap-2">
+                  <span className="text-sm font-semibold text-[#0c1e3c]">Condiciones para presentarse</span>
+                  <a href={`/oportunidades/${opportunity.id}?tab=chat`} className="text-sm text-[#0891b2] hover:underline">
+                    Ver en Consultar pliego
+                  </a>
+                </CardBody>
+              </Card>
 
               {opportunity.description && (
                 <Card>
@@ -666,18 +661,33 @@ export default async function OpportunityDetailPage({
         )}
 
         {tab === 'chat' && (
-          <PliegoChat
-            opportunityId={opportunity.id}
-            initialMessages={chatMessages}
-            hasPliego={Boolean(opportunity.pliegoUrl)}
-            pliegoUrl={opportunity.pliegoUrl}
-            // Only once an extraction was tried (the chat extracts on each message
-            // while there is no text): a legacy .doc may still be readable.
-            pliegoUnreadable={
-              !opportunity.pliegoText && chatMessages.length > 0 && isLegacyWordUrl(opportunity.pliegoUrl)
-            }
-            hasArticleCodes={items.some((item) => Boolean(item.articleCode))}
-          />
+          <div className="space-y-6">
+            <ConditionsPanel
+              opportunityId={opportunity.id}
+              state={
+                tenderConditions
+                  ? {
+                      status: tenderConditions.status,
+                      conditions: tenderConditions.conditions,
+                    }
+                  : null
+              }
+              legacy={parseConditions(opportunity.conditionsAnalysis)}
+              arceOpening={arceOpening ? wallIsoOf(arceOpening) : null}
+            />
+            <PliegoChat
+              opportunityId={opportunity.id}
+              initialMessages={chatMessages}
+              hasPliego={Boolean(opportunity.pliegoUrl)}
+              pliegoUrl={opportunity.pliegoUrl}
+              // Only once an extraction was tried (the chat extracts on each message
+              // while there is no text): a legacy .doc may still be readable.
+              pliegoUnreadable={
+                !opportunity.pliegoText && chatMessages.length > 0 && isLegacyWordUrl(opportunity.pliegoUrl)
+              }
+              hasArticleCodes={items.some((item) => Boolean(item.articleCode))}
+            />
+          </div>
         )}
 
         {tab === 'propuesta' && (

@@ -48,15 +48,12 @@ export function requirementBadge(r: Pick<Requirement, 'exclusionary' | 'mandator
   return r.mandatory ? 'OBLIGATORIO' : 'OPCIONAL'
 }
 
-export const BADGE_META: Record<RequirementBadge, { label: string; className: string; title?: string }> = {
-  EXCLUYENTE: { label: 'Excluyente', className: 'bg-red-100 text-red-700 font-semibold' },
-  OBLIGATORIO: { label: 'Obligatorio', className: 'bg-[#e0f2fe] text-[#075985]' },
-  CONDICIONAL: {
-    label: 'Condicional',
-    className: 'bg-orange-100 text-orange-800',
-    title: 'Excluyente solo si aplica',
-  },
-  OPCIONAL: { label: 'Opcional', className: 'bg-gray-100 text-gray-600' },
+/** Label and tooltip of each badge (styles live in the component: Tailwind does not scan src/lib). */
+export const BADGE_META: Record<RequirementBadge, { label: string; title?: string }> = {
+  EXCLUYENTE: { label: 'Excluyente' },
+  OBLIGATORIO: { label: 'Obligatorio' },
+  CONDICIONAL: { label: 'Condicional', title: 'Excluyente solo si aplica' },
+  OPCIONAL: { label: 'Opcional' },
 }
 
 /** Order in lists: excluyentes, obligatorios, condicionales, opcionales. */

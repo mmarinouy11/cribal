@@ -43,6 +43,7 @@ export function allCitations(data: TenderConditionsData): Citation[] {
   for (const field of Object.values(data.quoting)) if (field) out.push(field.citation)
   for (const field of Object.values(data.dates)) if (field) out.push(field.citation)
   for (const c of data.evaluationCriteria) out.push(c.citation)
+  for (const p of data.particulars ?? []) out.push(p.citation)
   return out
 }
 

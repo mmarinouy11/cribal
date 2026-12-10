@@ -221,7 +221,7 @@ test('extraction: the conditions call is repaired once; still invalid → Extrac
   const ok = fakeClient({ main: [{ quoting: null }, mainPart()], reqs: [{ requirements: reqList() }] })
   const r = await extractConditions(CALL, DOCS, ok)
   assert.equal(ok.calls.length, 3)
-  assert.match(r.warnings[0], /^reparada tras: summaryMd/)
+  assert.match(r.warnings[0], /^reparada tras: overview: falta el resumen/)
   const bad = fakeClient({ main: ['nada', { summaryMd: '' }], reqs: [] })
   await assert.rejects(extractConditions(CALL, DOCS, bad), (error: unknown) => {
     assert.ok(error instanceof ExtractionError)

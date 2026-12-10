@@ -1,6 +1,6 @@
 'use client'
 
-import { useEffect, useState, useTransition, type ReactNode } from 'react'
+import { useEffect, useRef, useState, useTransition, type ReactNode } from 'react'
 import { useRouter } from 'next/navigation'
 import { Card, CardBody } from '@/components/ui/card'
 import { Button } from '@/components/ui/button'
@@ -10,17 +10,19 @@ import { useCanManage } from '@/components/company/read-only-context'
 import { regenerateConditions, retryConditions } from '@/lib/actions/opportunities'
 import type { ConditionsAnalysis } from '@/lib/conditions'
 import type { Citation, Requirement } from '@/lib/tender-conditions/schema'
-import { BADGE_META, effectiveDueAt, reconcileOpening, requirementBadge } from '@/lib/tender-conditions/requirements'
+import { effectiveDueAt, reconcileOpening } from '@/lib/tender-conditions/requirements'
+import { RequirementBadgeChip } from './requirement-badge'
 import type { StoredConditions } from '@/lib/tender-conditions/stored'
 import { DOCUMENT_KIND_LABEL } from '@/lib/tender-conditions/document-kind'
 import {
   CATEGORY_LABEL,
-  CURRENCY_LABEL,
-  VAT_LABEL,
   conditionsPanelMode,
   formatWallIso,
-  groupRequirements,
+  keyFacts,
+  overviewOf,
+  splitRequirements,
   type ConditionsStatus,
+  type KeyFact,
 } from '@/lib/tender-conditions/view'
 
 const POLL_MS = 5000
@@ -102,79 +104,75 @@ function Section({ title, children }: { title: string; children: ReactNode }) {
   )
 }
 
-function RequirementBadgeChip({ r }: { r: Pick<Requirement, 'exclusionary' | 'mandatory'> }) {
-  const meta = BADGE_META[requirementBadge(r)]
+function KeyFactsStrip({ facts }: { facts: KeyFact[] }) {
+  if (facts.length === 0) return null
   return (
-    <span className={`rounded px-1.5 py-0.5 text-[11px] font-medium ${meta.className}`} title={meta.title}>
-      {meta.label}
-    </span>
+    <Section title="Datos clave">
+      <dl className="grid grid-cols-1 gap-x-4 gap-y-2 rounded-md border border-[#e2e8f0] bg-[#f8fafc] p-3 sm:grid-cols-2 lg:grid-cols-3">
+        {facts.map((f) => (
+          <div key={f.key} className="min-w-0">
+            <dt className="text-[11px] font-semibold uppercase tracking-wide text-[#64748b]">{f.label}</dt>
+            <dd className="flex flex-wrap items-center gap-1.5 text-sm">
+              <span className={f.unverified ? 'text-[#94a3b8] line-through' : 'text-[#0c1e3c]'}>{f.value}</span>
+              {f.unverified && <ValueNotInQuote />}
+            </dd>
+            {f.note && <p className="text-xs text-[#64748b]">Según ARCE; {f.note}.</p>}
+            {f.citation && <CitationDetails citation={f.citation} />}
+          </div>
+        ))}
+      </dl>
+    </Section>
   )
 }
 
-function StructuredConditions({ c, arceOpening }: { c: StoredConditions; arceOpening: string | null }) {
+function RequirementItem({ r, due }: { r: Requirement; due: string | null }) {
+  return (
+    <li
+      id={`req-${r.key}`}
+      className="scroll-mt-24 rounded-md border border-[#e2e8f0] p-2.5 target:border-[#06b6d4] target:ring-2 target:ring-[#06b6d4]/40"
+    >
+      <div className="flex flex-wrap items-center gap-2">
+        <span className="text-sm font-medium text-[#0c1e3c]">{r.title}</span>
+        <RequirementBadgeChip r={r} />
+        <span className="text-[11px] text-[#94a3b8]">{CATEGORY_LABEL[r.category]}</span>
+        {due && (
+          <span className={`text-xs ${r.citation.valueVerified === false ? 'text-[#94a3b8] line-through' : 'text-[#64748b]'}`}>
+            hasta {formatWallIso(due)}
+          </span>
+        )}
+        {due && r.citation.valueVerified === false && <ValueNotInQuote />}
+      </div>
+      {r.detail && <p className="mt-1 text-sm text-[#475569]">{r.detail}</p>}
+      <CitationDetails citation={r.citation} />
+    </li>
+  )
+}
+
+function StructuredConditions({
+  c,
+  arceOpening,
+  opportunityId,
+}: {
+  c: StoredConditions
+  arceOpening: string | null
+  opportunityId: string
+}) {
   const opening = reconcileOpening(arceOpening, c.dates.opening)
   const dueOf = (r: Requirement) => effectiveDueAt(r.dueAt, c.dates.opening?.value ?? null, opening)
-  const q = c.quoting
-  const d = c.dates
-  const quoting = [
-    q.currency && <Fact key="cur" label="Moneda" value={CURRENCY_LABEL[q.currency.value]} citation={q.currency.citation} />,
-    q.vatBasis && <Fact key="vat" label="IVA" value={VAT_LABEL[q.vatBasis.value]} citation={q.vatBasis.citation} />,
-    q.partialItemsAllowed && (
-      <Fact
-        key="partial"
-        label="Cotización parcial"
-        value={q.partialItemsAllowed.value ? 'Se puede cotizar parte de los ítems' : 'Hay que cotizar todos los ítems'}
-        citation={q.partialItemsAllowed.citation}
-      />
-    ),
-    q.maxPrice && <Fact key="max" label="Precio máximo" value={q.maxPrice.value} citation={q.maxPrice.citation} />,
-    q.priceAdjustment && (
-      <Fact key="adj" label="Ajuste de precios" value={q.priceAdjustment.value} citation={q.priceAdjustment.citation} />
-    ),
-  ].filter(Boolean)
-  const dates = [
-    d.siteVisit && <Fact key="visit" label="Visita" value={formatWallIso(d.siteVisit.value)} citation={d.siteVisit.citation} />,
-    d.questionsDeadline && (
-      <Fact
-        key="questions"
-        label="Consultas hasta"
-        value={formatWallIso(d.questionsDeadline.value)}
-        citation={d.questionsDeadline.citation}
-      />
-    ),
-    opening && (
-      <Fact
-        key="opening"
-        label="Apertura"
-        value={
-          <>
-            {formatWallIso(opening.value)}
-            {opening.pliegoValue && (
-              <span className="ml-1 text-xs text-[#64748b]">(según ARCE; el pliego indica {formatWallIso(opening.pliegoValue)})</span>
-            )}
-          </>
-        }
-        citation={opening.source === 'PLIEGO' && d.opening ? d.opening.citation : null}
-      />
-    ),
-    d.deliveryMaxDays && (
-      <Fact
-        key="delivery"
-        label="Plazo máximo de entrega"
-        value={`${d.deliveryMaxDays.value} días`}
-        citation={d.deliveryMaxDays.citation}
-      />
-    ),
-    d.offerValidityDays && (
-      <Fact
-        key="validity"
-        label="Mantenimiento de oferta"
-        value={`${d.offerValidityDays.value} días`}
-        citation={d.offerValidityDays.citation}
-      />
-    ),
-  ].filter(Boolean)
-  const groups = groupRequirements(c.requirements)
+  const { visible, folded } = splitRequirements(c.requirements)
+  const overview = overviewOf(c)
+  const particulars = c.particulars ?? []
+  // "Ver en el pliego" from the checklist links to #req-<key>: unfold when the target is folded.
+  const [showFolded, setShowFolded] = useState(false)
+  const foldedKeys = folded.map((r) => r.key).join(',')
+  const scrolled = useRef(false)
+  useEffect(() => {
+    const target = window.location.hash.startsWith('#req-') ? window.location.hash.slice('#req-'.length) : ''
+    if (!target || scrolled.current) return
+    scrolled.current = true
+    if (foldedKeys.split(',').includes(target)) setShowFolded(true)
+    requestAnimationFrame(() => document.getElementById(`req-${target}`)?.scrollIntoView({ block: 'center' }))
+  }, [foldedKeys])
 
   return (
     <div className="space-y-5">
@@ -187,10 +185,18 @@ function StructuredConditions({ c, arceOpening }: { c: StoredConditions; arceOpe
         </div>
       )}
 
-      <AiMarkdown className="text-[#334155]">{c.summaryMd}</AiMarkdown>
+      <Section title="En pocas palabras">
+        {overview.legacyMarkdown ? (
+          <AiMarkdown className="text-[#334155]">{overview.text}</AiMarkdown>
+        ) : (
+          <p className="text-sm text-[#334155]">{overview.text}</p>
+        )}
+        <a href={`/oportunidades/${opportunityId}?tab=detalle`} className="mt-1 inline-block text-xs text-[#0891b2] hover:underline">
+          Ver ítems del llamado
+        </a>
+      </Section>
 
-      {quoting.length > 0 && <Section title="Cómo cotizar">{quoting}</Section>}
-      {dates.length > 0 && <Section title="Fechas clave">{dates}</Section>}
+      <KeyFactsStrip facts={keyFacts(c, arceOpening)} />
 
       {c.requirementsMissing && (
         <Section title="Requisitos">
@@ -200,37 +206,59 @@ function StructuredConditions({ c, arceOpening }: { c: StoredConditions; arceOpe
         </Section>
       )}
 
-      {groups.length > 0 && (
+      {c.requirements.length > 0 && (
         <Section title="Requisitos">
-          <div className="space-y-3">
-            {groups.map((group) => (
-              <div key={group.category}>
-                <div className="text-sm font-medium text-[#0c1e3c]">{CATEGORY_LABEL[group.category]}</div>
-                <ul className="mt-1 space-y-2">
-                  {group.items.map((r) => (
-                    <li key={r.key} className="rounded-md border border-[#e2e8f0] p-2.5">
-                      <div className="flex flex-wrap items-center gap-2">
-                        <span className="text-sm font-medium text-[#0c1e3c]">{r.title}</span>
-                        <RequirementBadgeChip r={r} />
-                        {dueOf(r) && <span className="text-xs text-[#64748b]">hasta {formatWallIso(dueOf(r) ?? '')}</span>}
-                        {r.dueAt && r.citation.valueVerified === false && <ValueNotInQuote />}
-                      </div>
-                      {r.detail && <p className="mt-1 text-sm text-[#475569]">{r.detail}</p>}
-                      <CitationDetails citation={r.citation} />
-                    </li>
+          <ul className="space-y-2">
+            {visible.map((r) => (
+              <RequirementItem key={r.key} r={r} due={dueOf(r)} />
+            ))}
+          </ul>
+          {folded.length > 0 && (
+            <div className="mt-2">
+              <button
+                type="button"
+                className="text-sm text-[#0891b2] hover:underline"
+                onClick={() => setShowFolded((v) => !v)}
+                aria-expanded={showFolded}
+              >
+                {showFolded ? 'Ocultar opcionales y condicionales' : `Ver ${folded.length} más (opcionales y condicionales)`}
+              </button>
+              {showFolded && (
+                <ul className="mt-2 space-y-2">
+                  {folded.map((r) => (
+                    <RequirementItem key={r.key} r={r} due={dueOf(r)} />
                   ))}
                 </ul>
-              </div>
+              )}
+            </div>
+          )}
+        </Section>
+      )}
+
+      {particulars.length > 0 && (
+        <Section title="Particularidades">
+          <ul className="space-y-1.5">
+            {particulars.map((p, i) => (
+              <li key={i} className="text-sm text-[#334155]">
+                <span className="font-medium text-[#0c1e3c]">{p.title}:</span> {p.detail}
+                <CitationDetails citation={p.citation} />
+              </li>
             ))}
-          </div>
+          </ul>
         </Section>
       )}
 
       {c.evaluationCriteria.length > 0 && (
         <Section title="Criterios de evaluación">
-          {c.evaluationCriteria.map((e, i) => (
-            <Fact key={i} label={e.criterion} value={e.weight ?? '—'} citation={e.citation} />
-          ))}
+          <ul className="space-y-1">
+            {c.evaluationCriteria.map((e, i) => (
+              <li key={i} className="text-sm text-[#334155]">
+                {e.criterion}
+                {e.weight && <span className="ml-1 text-[#64748b]">({e.weight})</span>}
+                <CitationDetails citation={e.citation} />
+              </li>
+            ))}
+          </ul>
         </Section>
       )}
 
@@ -325,14 +353,14 @@ export function ConditionsPanel({ opportunityId, state, legacy, arceOpening }: C
   let body: ReactNode
   switch (mode.kind) {
     case 'ready':
-      body = state?.conditions ? <StructuredConditions c={state.conditions} arceOpening={arceOpening} /> : null
+      body = state?.conditions ? <StructuredConditions c={state.conditions} arceOpening={arceOpening} opportunityId={opportunityId} /> : null
       break
     case 'generating':
       body = (
         <div className="space-y-4">
           <Generating label={mode.hasPrevious ? 'Actualizando las condiciones del pliego…' : 'Generando condiciones del pliego…'} />
           {state?.conditions ? (
-            <StructuredConditions c={state.conditions} arceOpening={arceOpening} />
+            <StructuredConditions c={state.conditions} arceOpening={arceOpening} opportunityId={opportunityId} />
           ) : (
             legacy && <LegacyConditions analysis={legacy} />
           )}
@@ -361,7 +389,7 @@ export function ConditionsPanel({ opportunityId, state, legacy, arceOpening }: C
             )}
           </div>
           {state?.conditions ? (
-            <StructuredConditions c={state.conditions} arceOpening={arceOpening} />
+            <StructuredConditions c={state.conditions} arceOpening={arceOpening} opportunityId={opportunityId} />
           ) : (
             legacy && <LegacyConditions analysis={legacy} />
           )}

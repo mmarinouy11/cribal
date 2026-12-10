@@ -315,7 +315,10 @@ export async function extractConditions(
 
   // 2. Requirements, on their own.
   const reqTurn: Anthropic.MessageParam = { role: 'user', content: REQUIREMENTS_INSTRUCTION }
-  const expected = requirementsExpected(main.data.summaryMd, words(docs))
+  const expected = requirementsExpected(
+    [main.data.overview, ...main.data.particulars.map((p) => `${p.title} ${p.detail}`)].join(' '),
+    words(docs)
+  )
   let requirements: RequirementsResult['requirements'] = []
   let requirementsMissing = false
   try {
@@ -470,7 +473,7 @@ export async function generateTenderConditions(tenderId: string, opts: { force?:
         status: 'READY',
         schemaVersion: SCHEMA_VERSION,
         sourceHash: hash,
-        summaryMd: data.summaryMd,
+        summaryMd: data.overview ?? data.summaryMd ?? null,
         data: stored as unknown as Prisma.InputJsonValue,
         inputTokens,
         outputTokens,

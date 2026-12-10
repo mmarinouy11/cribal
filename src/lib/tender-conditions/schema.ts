@@ -88,9 +88,24 @@ export const criterionSchema = z.object({
   citation: citationSchema,
 })
 
+export const particularSchema = z.object({
+  title: z.string().min(1),
+  detail: z.string().min(1),
+  citation: citationSchema,
+})
+export type Particular = z.infer<typeof particularSchema>
+
 export const conditionsSchema = z.object({
-  /** Readable GFM summary, no leading title. */
-  summaryMd: z.string().min(1),
+  /**
+   * v3: the object and scope in 2–3 sentences — no dates, amounts, items,
+   * currency / VAT, documents or criteria (each of those lives in its own
+   * section).
+   */
+  overview: z.string().min(1).optional(),
+  /** v3: what has no place in dates / quoting / requirements / criteria (delivery zones, payment…). */
+  particulars: z.array(particularSchema).optional(),
+  /** v2 rows only: the old free summary (shown until the row is regenerated). */
+  summaryMd: z.string().min(1).optional(),
   requirements: z.array(requirementSchema),
   quoting: quotingSchema,
   dates: datesSchema,
@@ -136,7 +151,23 @@ const wallJson = { type: 'string', description: 'Hora de pared de Montevideo: "Y
 export const TOOL_INPUT_SCHEMA = {
   type: 'object',
   properties: {
-    summaryMd: { type: 'string', minLength: 1, description: 'Resumen legible en markdown GFM, sin título inicial.' },
+    overview: {
+      type: 'string',
+      minLength: 1,
+      description:
+        'En pocas palabras: 2 o 3 oraciones con el objeto y el alcance del llamado. PROHIBIDO incluir fechas, montos, ítems o cantidades, moneda o IVA, documentos a presentar o criterios de evaluación (tienen su propio lugar).',
+    },
+    particulars: {
+      type: 'array',
+      description:
+        'Solo información que NO cabe en dates, quoting, requisitos ni criterios: zonas o lugares de entrega o instalación, plazos de entrega por grupo o cantidad, ajuste de precios, descuentos por volumen, forma de pago. Sin tablas de ítems. [] si no hay.',
+      items: {
+        type: 'object',
+        properties: { title: { type: 'string', minLength: 1 }, detail: { type: 'string', minLength: 1 }, citation: citationJson },
+        required: ['title', 'detail', 'citation'],
+        additionalProperties: false,
+      },
+    },
     quoting: {
       type: 'object',
       properties: {
@@ -176,7 +207,7 @@ export const TOOL_INPUT_SCHEMA = {
       },
     },
   },
-  required: ['summaryMd', 'quoting', 'dates', 'evaluationCriteria'],
+  required: ['overview', 'particulars', 'quoting', 'dates', 'evaluationCriteria'],
   additionalProperties: false,
 } as const
 
