@@ -15,7 +15,7 @@ function when(date: string | null | undefined): string {
 export function PriceBar({ model }: { model: PriceBarModel }) {
   const money = (v: number) => formatPrice(v, model.currency)
   return (
-    <div className="mt-3 max-w-xl">
+    <div className="mt-3 w-full">
       <div className="relative mt-2 h-3 w-full rounded-full bg-[#e0f2fe]">
         {model.band && (
           <div
@@ -49,7 +49,7 @@ export function PriceBar({ model }: { model: PriceBarModel }) {
           />
         ))}
       </div>
-      <div className="mt-1.5 flex justify-between text-xs text-[#6b7280]">
+      <div className="mt-1.5 flex justify-between gap-2 text-xs text-[#6b7280]">
         <span>{money(model.min)}</span>
         {model.band && (
           <span className="font-medium text-[#0e7490]">
