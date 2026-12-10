@@ -1,0 +1,162 @@
+import { z } from 'zod'
+
+// The structured, OBJECTIVE conditions of a call (one per tender, shared by
+// every company): what the pliego requires, how to quote, key dates and the
+// evaluation criteria — each fact with a verifiable citation. Unknown fields are
+// null, never invented. Validated with zod; the same shape is given to the
+// model as a tool input schema (TOOL_INPUT_SCHEMA). Bump SCHEMA_VERSION when the
+// shape changes (stored rows of an older version are regenerated).
+
+export const SCHEMA_VERSION = 1
+
+export const citationSchema = z.object({
+  /** File name of the document. */
+  document: z.string().min(1),
+  page: z.number().int().positive().nullable(),
+  /** Literal, short (≤ 300 characters). */
+  quote: z.string().min(1).max(300),
+  /** Set by code after the answer: the quote was found in that document's text. */
+  verified: z.boolean().optional(),
+})
+export type Citation = z.infer<typeof citationSchema>
+
+export const REQUIREMENT_CATEGORIES = [
+  'DOCUMENTO',
+  'GARANTIA',
+  'VISITA',
+  'MUESTRA',
+  'TECNICO',
+  'NORMA',
+  'ADMINISTRATIVO',
+  'OTRO',
+] as const
+
+/** "YYYY-MM-DDTHH:mm" (Montevideo wall time) or "YYYY-MM-DD". */
+const wallDateTime = z.string().regex(/^\d{4}-\d{2}-\d{2}(T\d{2}:\d{2})?$/)
+
+export const requirementSchema = z.object({
+  /** Stable slug ("garantia-mantenimiento-oferta"). */
+  key: z.string().regex(/^[a-z0-9]+(?:-[a-z0-9]+)*$/),
+  category: z.enum(REQUIREMENT_CATEGORIES),
+  title: z.string().min(1),
+  detail: z.string().nullable(),
+  mandatory: z.boolean(),
+  /** The pliego says its absence disqualifies the offer. */
+  exclusionary: z.boolean(),
+  dueAt: wallDateTime.nullable(),
+  citation: citationSchema,
+})
+export type Requirement = z.infer<typeof requirementSchema>
+
+const cited = <T extends z.ZodTypeAny>(value: T) => z.object({ value, citation: citationSchema }).nullable()
+
+export const quotingSchema = z.object({
+  currency: cited(z.enum(['UYU', 'USD', 'ANY'])),
+  vatBasis: cited(z.enum(['SIN_IVA', 'CON_IVA', 'DESGLOSADO'])),
+  partialItemsAllowed: cited(z.boolean()),
+  maxPrice: cited(z.string()),
+  priceAdjustment: cited(z.string()),
+})
+export type Quoting = z.infer<typeof quotingSchema>
+
+export const datesSchema = z.object({
+  siteVisit: cited(wallDateTime),
+  questionsDeadline: cited(wallDateTime),
+  opening: cited(wallDateTime),
+  deliveryMaxDays: cited(z.number().int().nonnegative()),
+  offerValidityDays: cited(z.number().int().nonnegative()),
+})
+export type KeyDates = z.infer<typeof datesSchema>
+
+export const criterionSchema = z.object({
+  criterion: z.string().min(1),
+  weight: z.string().nullable(),
+  citation: citationSchema,
+})
+
+export const conditionsSchema = z.object({
+  /** Readable GFM summary, no leading title. */
+  summaryMd: z.string().min(1),
+  requirements: z.array(requirementSchema),
+  quoting: quotingSchema,
+  dates: datesSchema,
+  evaluationCriteria: z.array(criterionSchema),
+})
+export type TenderConditionsData = z.infer<typeof conditionsSchema>
+
+// --- The tool input schema given to the model (JSON Schema) -------------------
+
+const citationJson = {
+  type: 'object',
+  properties: {
+    document: { type: 'string', description: 'Nombre del archivo del documento citado.' },
+    page: { type: ['integer', 'null'], description: 'Número de página, o null si no se sabe.' },
+    quote: { type: 'string', maxLength: 300, description: 'Texto LITERAL copiado del documento (≤ 300 caracteres).' },
+  },
+  required: ['document', 'page', 'quote'],
+}
+
+const citedJson = (value: Record<string, unknown>, description: string) => ({
+  description,
+  anyOf: [
+    { type: 'null' },
+    { type: 'object', properties: { value, citation: citationJson }, required: ['value', 'citation'] },
+  ],
+})
+
+const wallJson = { type: 'string', description: 'Hora de pared de Montevideo: "YYYY-MM-DDTHH:mm" o "YYYY-MM-DD".' }
+
+export const TOOL_INPUT_SCHEMA = {
+  type: 'object',
+  properties: {
+    summaryMd: { type: 'string', description: 'Resumen legible en markdown GFM, sin título inicial.' },
+    requirements: {
+      type: 'array',
+      items: {
+        type: 'object',
+        properties: {
+          key: { type: 'string', description: 'Slug estable en minúsculas con guiones.' },
+          category: { type: 'string', enum: [...REQUIREMENT_CATEGORIES] },
+          title: { type: 'string' },
+          detail: { type: ['string', 'null'] },
+          mandatory: { type: 'boolean' },
+          exclusionary: { type: 'boolean', description: 'true solo si el pliego dice que su falta descalifica la oferta.' },
+          dueAt: { ...wallJson, type: ['string', 'null'] },
+          citation: citationJson,
+        },
+        required: ['key', 'category', 'title', 'detail', 'mandatory', 'exclusionary', 'dueAt', 'citation'],
+      },
+    },
+    quoting: {
+      type: 'object',
+      properties: {
+        currency: citedJson({ type: 'string', enum: ['UYU', 'USD', 'ANY'] }, 'Moneda de cotización.'),
+        vatBasis: citedJson({ type: 'string', enum: ['SIN_IVA', 'CON_IVA', 'DESGLOSADO'] }, 'Base de IVA de los precios.'),
+        partialItemsAllowed: citedJson({ type: 'boolean' }, 'Si se puede cotizar parte de los ítems.'),
+        maxPrice: citedJson({ type: 'string' }, 'Precio máximo o tope, tal como lo dice el pliego.'),
+        priceAdjustment: citedJson({ type: 'string' }, 'Fórmula o régimen de ajuste de precios.'),
+      },
+      required: ['currency', 'vatBasis', 'partialItemsAllowed', 'maxPrice', 'priceAdjustment'],
+    },
+    dates: {
+      type: 'object',
+      properties: {
+        siteVisit: citedJson(wallJson, 'Visita obligatoria o recomendada.'),
+        questionsDeadline: citedJson(wallJson, 'Plazo para consultas / aclaraciones.'),
+        opening: citedJson(wallJson, 'Apertura de ofertas.'),
+        deliveryMaxDays: citedJson({ type: 'integer' }, 'Plazo máximo de entrega, en días.'),
+        offerValidityDays: citedJson({ type: 'integer' }, 'Mantenimiento de oferta, en días.'),
+      },
+      required: ['siteVisit', 'questionsDeadline', 'opening', 'deliveryMaxDays', 'offerValidityDays'],
+    },
+    evaluationCriteria: {
+      type: 'array',
+      items: {
+        type: 'object',
+        properties: { criterion: { type: 'string' }, weight: { type: ['string', 'null'] }, citation: citationJson },
+        required: ['criterion', 'weight', 'citation'],
+      },
+    },
+  },
+  required: ['summaryMd', 'requirements', 'quoting', 'dates', 'evaluationCriteria'],
+} as const

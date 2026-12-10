@@ -161,6 +161,43 @@ async function pdfToText(buffer: Buffer): Promise<string> {
   return (result.text ?? '').trim()
 }
 
+/** The minimal pdf.js page API pdf-parse hands to `pagerender`. */
+interface PdfPageData {
+  getTextContent(options: { normalizeWhitespace: boolean; disableCombineTextItems: boolean }): Promise<{
+    items: { str: string; transform: number[] }[]
+  }>
+}
+
+/**
+ * The text of each PDF page (for citations with a page number), or null when
+ * the buffer is not a PDF or cannot be read. Same line logic as pdf-parse's
+ * default renderer; the plain-text extraction above is unchanged.
+ */
+export async function pdfPages(buffer: Buffer): Promise<string[] | null> {
+  if (!looksLikePdf(buffer)) return null
+  try {
+    const pdfParse = (await import('pdf-parse/lib/pdf-parse.js')).default
+    const pages: string[] = []
+    await pdfParse(buffer, {
+      pagerender: async (page: PdfPageData) => {
+        const content = await page.getTextContent({ normalizeWhitespace: false, disableCombineTextItems: false })
+        let lastY: number | null = null
+        let text = ''
+        for (const item of content.items) {
+          const y = item.transform[5]
+          text += lastY === null || lastY === y ? item.str : `\n${item.str}`
+          lastY = y
+        }
+        pages.push(text)
+        return text
+      },
+    })
+    return pages.length > 0 ? pages : null
+  } catch {
+    return null
+  }
+}
+
 function done(text: string, format: PliegoFormat): DocumentText {
   const trimmed = text.trim()
   return trimmed ? { text: cap(trimmed), format } : { text: null, reason: 'empty' }

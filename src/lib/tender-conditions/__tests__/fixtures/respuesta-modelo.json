@@ -1,0 +1,62 @@
+{
+  "summaryMd": "Compra de **equipos de aire acondicionado split con instalación**. Se cotiza en pesos con IVA discriminado y se aceptan cotizaciones parciales por ítem. Apertura el 21/12/2026 11:00.",
+  "requirements": [
+    {
+      "key": "inscripcion-rupe",
+      "category": "ADMINISTRATIVO",
+      "title": "Inscripción en RUPE (ACTIVO)",
+      "detail": "Estado ACTIVO al momento de la adjudicación.",
+      "mandatory": true,
+      "exclusionary": false,
+      "dueAt": null,
+      "citation": { "document": "pliego.pdf", "page": 1, "quote": "deberán estar inscriptos en el Registro Único de Proveedores del Estado (RUPE) en estado ACTIVO" }
+    },
+    {
+      "key": "folleto-tecnico",
+      "category": "DOCUMENTO",
+      "title": "Folleto técnico de los equipos",
+      "detail": null,
+      "mandatory": true,
+      "exclusionary": true,
+      "dueAt": null,
+      "citation": { "document": "pliego.pdf", "page": 1, "quote": "LA NO PRESENTACION DEL FOLLETO TECNICO de los equipos ofertados será causal de rechazo" }
+    },
+    {
+      "key": "visita-lugar",
+      "category": "VISITA",
+      "title": "Visita al lugar de instalación",
+      "detail": "No obligatoria.",
+      "mandatory": false,
+      "exclusionary": false,
+      "dueAt": "2026-12-15T10:00",
+      "citation": { "document": "pliego.pdf", "page": 1, "quote": "Se realizará una visita al lugar de instalación el día 15/12/2026 a las 10:00 horas" }
+    },
+    {
+      "key": "certificado-iso-9001",
+      "category": "NORMA",
+      "title": "Certificado ISO 9001",
+      "detail": null,
+      "mandatory": true,
+      "exclusionary": false,
+      "dueAt": null,
+      "citation": { "document": "pliego.pdf", "page": 2, "quote": "El oferente deberá contar con certificación ISO 9001 vigente" }
+    }
+  ],
+  "quoting": {
+    "currency": { "value": "UYU", "citation": { "document": "pliego.pdf", "page": 1, "quote": "Los precios deberán cotizarse en moneda nacional" } },
+    "vatBasis": { "value": "DESGLOSADO", "citation": { "document": "pliego.pdf", "page": 1, "quote": "discriminando el Impuesto al Valor Agregado" } },
+    "partialItemsAllowed": { "value": true, "citation": { "document": "pliego.pdf", "page": 1, "quote": "Se aceptarán cotizaciones parciales por ítem." } },
+    "maxPrice": null,
+    "priceAdjustment": null
+  },
+  "dates": {
+    "siteVisit": { "value": "2026-12-15T10:00", "citation": { "document": "pliego.pdf", "page": 1, "quote": "visita al lugar de instalación el día 15/12/2026 a las 10:00 horas" } },
+    "questionsDeadline": { "value": "2026-12-16T12:00", "citation": { "document": "pliego.pdf", "page": 1, "quote": "venciendo el día 16/12/2026 a las 12:00 horas" } },
+    "opening": { "value": "2026-12-21T11:00", "citation": { "document": "PLIEGO.PDF", "page": 1, "quote": "La apertura electrónica de ofertas se realizará el día 21/12/2026 a las 11:00 horas." } },
+    "deliveryMaxDays": { "value": 30, "citation": { "document": "pliego.pdf", "page": 1, "quote": "plazo máximo de entrega e instalación será de 30 días" } },
+    "offerValidityDays": { "value": 60, "citation": { "document": "pliego.pdf", "page": 1, "quote": "El plazo de mantenimiento de la oferta será de 60 días calendario" } }
+  },
+  "evaluationCriteria": [
+    { "criterion": "Menor precio entre las ofertas que cumplan las especificaciones", "weight": null, "citation": { "document": "pliego.pdf", "page": 1, "quote": "Se adjudicará a la oferta de menor precio que cumpla con las especificaciones técnicas requeridas." } }
+  ]
+}
