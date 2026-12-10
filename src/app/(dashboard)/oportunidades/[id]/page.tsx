@@ -6,7 +6,8 @@ import { UNKNOWN_CLOSING_LABEL } from '@/lib/opportunities/closing-evidence'
 import { notFound, redirect } from 'next/navigation'
 import type { OpportunityStatus } from '@prisma/client'
 import { prisma } from '@/lib/db/prisma'
-import { getPageContext, recordPageAccess } from '@/lib/authz/request-context'
+import { getActiveCompany, getPageContext, loadOrgAccessLevel, recordPageAccess } from '@/lib/authz/request-context'
+import { marketLaunchBlock } from '@/lib/market/launch'
 import { scopedWhere } from '@/lib/authz/guards'
 import { opportunityOwner } from '@/lib/authz/records'
 import { NoAccess } from '@/components/ui/no-access'
@@ -169,6 +170,16 @@ export default async function OpportunityDetailPage({
     brandColorPrimary: companyProfile?.brandColorPrimary ?? null,
     brandColorSecondary: companyProfile?.brandColorSecondary ?? null,
   }
+
+  // The market analysis can be launched in any state; only access blocks it
+  // (admin "ver como", read-only plan, read-only role).
+  const marketBlock = marketLaunchBlock({
+    canManage: access.canManage,
+    adminView: (await getActiveCompany(ctx))?.mode === 'ADMIN_VIEW',
+    planReadOnly: access.company
+      ? (await loadOrgAccessLevel(access.company.organizationId)) === 'READ_ONLY'
+      : false,
+  })
 
   // Per-item analyses (MKT1, v2 document) and older ones (v1 arrays).
   const marketDoc = marketRow ? readMarketDoc(marketRow.adjudications) : null
@@ -576,6 +587,7 @@ export default async function OpportunityDetailPage({
             status={opportunity.status}
             itemAnalysis={itemAnalysis}
             analysis={marketAnalysis}
+            launchBlock={marketBlock}
           />
         )}
 
