@@ -90,6 +90,8 @@ export function pickLeads(
 export interface CodeCoverage {
   feed: number
   analysed: number
+  /** ARCE's feed could not be read (network / ARCE down): unknown, not empty. */
+  feedError?: boolean
 }
 
 /** Coverage of every code by the picked awards (an award shared by codes counts for each). */
@@ -114,4 +116,11 @@ export function codesDone(
 ): number {
   const pickedIds = new Set(picked.map((l) => l.tenderId))
   return feeds.filter((feed) => feed.leads.every((l) => !pickedIds.has(l.tenderId) || doneIds.has(l.tenderId))).length
+}
+
+/** Distinct awards across the feeds (own tender excluded): "de Y disponibles". */
+export function availableAwards(feeds: readonly CodeFeed[], ownTenderId: string): number {
+  const ids = new Set(feeds.flatMap((f) => f.leads.map((l) => l.tenderId)))
+  ids.delete(ownTenderId)
+  return ids.size
 }

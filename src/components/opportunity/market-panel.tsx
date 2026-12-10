@@ -5,7 +5,7 @@ import { useRouter } from 'next/navigation'
 import { Button } from '@/components/ui/button'
 import { Toast, type ToastType } from '@/components/ui/toast'
 import { processAndAnalyzeMarket, triggerMarketAnalysis } from '@/lib/actions/market'
-import type { MarketDocV2, MarketJobState } from '@/lib/market/analysis-doc'
+import { articleJobState, type MarketDocV2, type MarketJobState } from '@/lib/market/analysis-doc'
 import { marketLaunchLabel, READ_ONLY_TOOLTIP, type ReadOnlyReason } from '@/lib/market/launch'
 import type { CompetitorProfile } from '@/lib/scraper/market-intelligence'
 import { ItemMarketView } from './item-market-view'
@@ -97,7 +97,11 @@ export function MarketPanel({
 
   const current = itemAnalysis ? { id: itemAnalysis.id, state: itemAnalysis.state } : null
   const mode = marketPanelMode(current, previousAnalysis !== null, pending)
-  const busy = mode.kind === 'progress' || (mode.kind === 'results' && mode.refreshing)
+  // An "Analizar este artículo" run also needs the refresh until it ends.
+  const articleRunning = Object.values(itemAnalysis?.doc.articleJobs ?? {}).some(
+    (job) => articleJobState(job, new Date()) === 'running'
+  )
+  const busy = mode.kind === 'progress' || (mode.kind === 'results' && mode.refreshing) || articleRunning
   // The market analysis runs in any state; only access can block it.
   const canRun = launchBlock === null
   // "Procesar" (AI pliego processing) keeps its own rule: from NUEVA.
@@ -215,6 +219,12 @@ export function MarketPanel({
               awardsAnalysed={shown.doc.awardsAnalysed}
               quotes={quotes}
               opportunityId={opportunityId}
+              coverageDoc={{
+                codes: shown.doc.codes,
+                awardsAvailable: shown.doc.awardsAvailable,
+                articleJobs: shown.doc.articleJobs,
+              }}
+              launchBlock={launchBlock}
             />
           </div>
           <div>

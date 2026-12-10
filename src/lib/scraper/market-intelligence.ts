@@ -16,15 +16,17 @@ import {
 import { buildMarketSummaryPrompt, SUMMARY_SYSTEM, type SummaryPromptInput } from '@/lib/market/summary-prompt'
 import { parseConditions } from '@/lib/conditions'
 import {
+  availableAwards,
   awardBudget,
   budgetCeiling,
   codeCoverage,
   codesDone,
   pickLeads,
+  PER_CODE,
   type AwardLead,
   type CodeFeed,
 } from '@/lib/market/lead-quota'
-import { jobState, readMarketDoc, refineItemMarket, runningDoc, type ItemMarket, type MarketDocV2 } from '@/lib/market/analysis-doc'
+import { articleJobState, jobState, MARKET_DOC_VERSION, readMarketDoc, refineItemMarket, runningDoc, type ItemMarket, type MarketDocV2 } from '@/lib/market/analysis-doc'
 
 // The award quota lives in lib/market/lead-quota.ts (pure, tested).
 export { pickLeads, type AwardLead } from '@/lib/market/lead-quota'
@@ -193,9 +195,10 @@ function articleFeedUrl(code: string): string {
   return `${RSS_BASE}/tipo-doc/C/tipo-fecha/PUB/filtro-cat/CAT/cod-articulo/${encodeURIComponent(code)}/tipo-orden/DESC`
 }
 
-async function readArticleFeed(code: string): Promise<AwardLead[]> {
+/** The award feed of an article code; null when ARCE could not be read (not the same as an empty feed). */
+async function readArticleFeed(code: string): Promise<AwardLead[] | null> {
   const xml = await fetchArceHtml(articleFeedUrl(code))
-  if (!xml) return []
+  if (!xml) return null
   try {
     const feed = await new Parser().parseString(xml)
     return (feed.items ?? []).flatMap((item) => {
@@ -205,7 +208,7 @@ async function readArticleFeed(code: string): Promise<AwardLead[]> {
   } catch (error) {
     const message = error instanceof Error ? error.message : String(error)
     console.warn(`[CRIBAL][MERCADO] Error leyendo el feed del artículo ${code}: ${message}`)
-    return []
+    return null
   }
 }
 
@@ -345,9 +348,13 @@ export async function runMarketAnalysisJob(scope: CompanyScope, opportunityId: s
 
   // Leads: the award feed of each article code.
   const feeds: CodeFeed[] = []
+  // Codes whose feed could not be read: said as such, never as "ARCE no tiene".
+  const unreadFeeds = new Set<string>()
   for (const code of codes) {
     await delay(ARCE_PACE_MS)
-    feeds.push({ code, leads: await readArticleFeed(code) })
+    const leads = await readArticleFeed(code)
+    if (leads === null) unreadFeeds.add(code)
+    feeds.push({ code, leads: leads ?? [] })
   }
   // Fair share among every article code of the call (round-robin), within a
   // budget that grows with the number of codes (max(40, 4 × codes), ceiling 200).
@@ -393,6 +400,8 @@ export async function runMarketAnalysisJob(scope: CompanyScope, opportunityId: s
   doc.items = buildItemMarkets(items, lines)
   doc.awardsAnalysed = parsed.length
   doc.codes = codeCoverage(feeds, ownTenderId, analysedIds)
+  for (const code of unreadFeeds) doc.codes[code] = { ...doc.codes[code], feedError: true }
+  doc.awardsAvailable = availableAwards(feeds, ownTenderId)
   const competitors = buildCompetitorMap(parsed, codes)
   const summary = await generateSummary({
     title: opportunity.title,
@@ -432,4 +441,117 @@ export async function runMarketAnalysisJob(scope: CompanyScope, opportunityId: s
   console.log(
     `[CRIBAL][MERCADO] Análisis por ítem completado para ${opportunity.title}: ${parsed.length} adjudicaciones, ${lines.length} líneas, ${items.length} ítems`
   )
+}
+
+// --- "Analizar este artículo" (one article code, added to the analysis) ------
+
+const ARTICLE_JOB_ERROR = 'No se pudo analizar este artículo. Probá de nuevo en unos minutos.'
+
+/** Read the analysis document, change it and save it (fresh read: other writers may have run). */
+async function updateDoc(scope: CompanyScope, analysisId: string, change: (doc: MarketDocV2) => void): Promise<MarketDocV2 | null> {
+  const row = await prisma.marketAnalysis.findFirst({
+    where: scopedWhere(scope, { id: analysisId }),
+    select: { adjudications: true },
+  })
+  const doc = row ? readMarketDoc(row.adjudications) : null
+  if (!doc) return null
+  change(doc)
+  doc.version = MARKET_DOC_VERSION
+  await saveDoc(scope, analysisId, doc)
+  return doc
+}
+
+/** Every award already in the document (any item, any group). */
+function knownAwardIds(doc: MarketDocV2): Set<string> {
+  const ids = new Set<string>()
+  for (const m of doc.items) {
+    for (const l of [...m.exact, ...m.sameArticle, ...m.excluded.map((e) => e.line)]) ids.add(l.awardId)
+  }
+  return ids
+}
+
+/**
+ * Analyse ONE article code more (up to PER_CODE awards not analysed yet) and
+ * add them to the latest finished analysis, keeping everything else. The
+ * "running" mark is saved before returning; the job runs in the background.
+ * The caller has checked MANAGE_COMPANY and the plan.
+ */
+export async function startArticleAnalysis(scope: CompanyScope, opportunityId: string, code: string): Promise<string> {
+  const latest = await prisma.marketAnalysis.findFirst({
+    where: scopedWhere(scope, { opportunityId }),
+    orderBy: { analyzedAt: 'desc' },
+    select: { id: true, adjudications: true },
+  })
+  const doc = latest ? readMarketDoc(latest.adjudications) : null
+  if (!latest || !doc || doc.status !== 'done') throw new Error('No hay un análisis de mercado terminado para completar')
+  if (!doc.items.some((m) => m.item.articleCode === code)) throw new Error('Ese artículo no está en el llamado')
+  const now = new Date()
+  if (articleJobState(doc.articleJobs?.[code], now) === 'running') return latest.id
+
+  const iso = now.toISOString()
+  await updateDoc(scope, latest.id, (d) => {
+    d.articleJobs = { ...d.articleJobs, [code]: { status: 'running', startedAt: iso, heartbeatAt: iso, error: null } }
+  })
+  void runArticleJob(scope, opportunityId, latest.id, code).catch(async (error: unknown) => {
+    const message = error instanceof Error ? error.message : String(error)
+    console.error(`[CRIBAL][MERCADO] Artículo ${code} del análisis ${latest.id} falló: ${message}`)
+    await updateDoc(scope, latest.id, (d) => {
+      const job = d.articleJobs?.[code]
+      d.articleJobs = { ...d.articleJobs, [code]: { ...(job ?? { startedAt: iso }), status: 'error', heartbeatAt: new Date().toISOString(), error: ARTICLE_JOB_ERROR } }
+    }).catch(() => undefined)
+  })
+  return latest.id
+}
+
+/** The job itself (exported for scripts/tests). */
+export async function runArticleJob(scope: CompanyScope, opportunityId: string, analysisId: string, code: string): Promise<void> {
+  const opportunity = await prisma.opportunity.findFirst({ where: scopedWhere(scope, { id: opportunityId }) })
+  if (!opportunity) throw new Error('Oportunidad no encontrada')
+  const ownTenderId = arceTenderId(opportunity)
+  const start = await updateDoc(scope, analysisId, () => undefined)
+  if (!start) throw new Error('Análisis no encontrado')
+  const known = knownAwardIds(start)
+
+  await delay(ARCE_PACE_MS)
+  const leads = await readArticleFeed(code)
+  if (leads === null) throw new Error(`No se pudo leer el feed del artículo ${code}`)
+  const picked = pickLeads([{ code, leads: leads.filter((l) => !known.has(l.tenderId)) }], ownTenderId, { total: PER_CODE })
+
+  const lines: MarketLine[] = []
+  const analysedIds = new Set<string>()
+  for (const lead of picked) {
+    await delay(ARCE_PACE_MS)
+    const html = await getOrFetchDetailHtml(lead.tenderId, lead.url)
+    if (html) {
+      lines.push(...marketLines(lead.tenderId, parseAdjudicationDetail(html), lead.feedTitle))
+      analysedIds.add(lead.tenderId)
+    }
+    await updateDoc(scope, analysisId, (d) => {
+      const job = d.articleJobs?.[code]
+      if (job) job.heartbeatAt = new Date().toISOString()
+    })
+  }
+
+  await updateDoc(scope, analysisId, (d) => mergeArticleAnalysis(d, { code, feed: leads, lines, analysedIds, ownTenderId }))
+}
+
+/**
+ * Add one article's new award lines to an analysis (pure, in place): only the
+ * items of that code are regrouped — their previous lines plus the new ones —
+ * every other item stays as it was; the code's coverage, the analysed count
+ * and the article job are updated.
+ */
+export function mergeArticleAnalysis(
+  doc: MarketDocV2,
+  add: { code: string; feed: AwardLead[]; lines: MarketLine[]; analysedIds: ReadonlySet<string>; ownTenderId: string }
+): void {
+  doc.items = doc.items.map((m) => {
+    if (m.item.articleCode !== add.code) return m
+    const previous = [...m.exact, ...m.sameArticle, ...m.excluded.map((e) => e.line)]
+    return buildItemMarkets([m.item], [...previous, ...add.lines])[0]
+  })
+  const known = new Set([...knownAwardIds(doc), ...add.analysedIds])
+  doc.codes = { ...doc.codes, ...codeCoverage([{ code: add.code, leads: add.feed }], add.ownTenderId, known) }
+  doc.awardsAnalysed += add.analysedIds.size
+  if (doc.articleJobs) delete doc.articleJobs[add.code]
 }

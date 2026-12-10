@@ -63,6 +63,8 @@ export interface MarketDocV2 {
    * fit in this analysis.
    */
   codes?: Record<string, CodeCoverage>
+  /** Distinct awards in the feeds of all the codes (own tender excluded) (v3). */
+  awardsAvailable?: number
   /** "Analizar este artículo" runs, per article code (v3). */
   articleJobs?: Record<string, ArticleJob>
 }
@@ -98,6 +100,13 @@ export function readMarketDoc(value: unknown): MarketDocV2 | null {
 }
 
 export type MarketJobState = 'running' | 'done' | 'error' | 'interrupted'
+
+/** An "Analizar este artículo" run: running, or 'error' (also when its heartbeat went stale). */
+export function articleJobState(job: ArticleJob | undefined, now: Date): 'running' | 'error' | null {
+  if (!job) return null
+  if (job.status === 'error') return 'error'
+  return now.getTime() - new Date(job.heartbeatAt).getTime() > STALE_JOB_MS ? 'error' : 'running'
+}
 
 /** The state to show: a running job without heartbeat for 5 minutes was interrupted. */
 export function jobState(doc: MarketDocV2, now: Date): MarketJobState {
