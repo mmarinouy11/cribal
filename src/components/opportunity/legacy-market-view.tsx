@@ -4,6 +4,7 @@ import type {
   CompetitorProfile,
   PriceIntelligence,
 } from '@/lib/scraper/market-intelligence'
+import { AiMarkdown } from '@/components/ui/ai-markdown'
 
 // Market analyses made before MKT1 (v1: one record per award, buckets per
 // unit). Rendered as they were; new analyses use the per-item view.
@@ -139,7 +140,7 @@ export function LegacyMarketView({ analysis }: { analysis: MarketAnalysisView })
       {summary && (
         <div className="rounded-xl border border-blue-100 bg-blue-50 p-5">
           <h2 className="mb-2 font-semibold text-[#0c1e3c]">Análisis IA</h2>
-          <div className="whitespace-pre-wrap text-sm text-[#0c1e3c]">{summary}</div>
+          <AiMarkdown>{summary}</AiMarkdown>
         </div>
       )}
 

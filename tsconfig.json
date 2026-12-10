@@ -26,7 +26,8 @@
     "transpileOnly": true,
     "compilerOptions": {
       "module": "commonjs",
-      "moduleResolution": "node"
+      "moduleResolution": "node",
+      "jsx": "react-jsx"
     },
     "require": ["tsconfig-paths/register"]
   },

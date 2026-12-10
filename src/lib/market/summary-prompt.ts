@@ -110,6 +110,11 @@ export const SUMMARY_RULES = `REGLAS (obligatorias):
 - Si una referencia incluye servicios o accesorios según su variación (por ejemplo instalación), podés mencionarlo como característica de ESA referencia, no de este llamado.
 - No especules sobre por qué un oferente ganó o perdió, ni inventes causas de la dispersión de precios.`
 
+export const SUMMARY_FORMAT = `FORMATO: markdown GFM válido.
+- NO empieces con un título "#" ni "##" (la tarjeta ya tiene título). Para las secciones usá "###" o texto en negrita.
+- Si usás una tabla, que sea GFM válida: fila de encabezado, fila separadora "|---|---|" con una celda por columna, y la misma cantidad de columnas en cada fila.
+- No uses HTML.`
+
 /** The user message of the AI analysis. */
 export function buildMarketSummaryPrompt(input: SummaryPromptInput): string {
   const items = input.items.map(itemBlock).join('\n')
@@ -138,5 +143,7 @@ Generá un análisis con:
 3. Estrategia de precio recomendada por ítem
 4. Riesgos o advertencias
 
-Máximo 450 palabras. Formato: secciones con títulos en negrita.`
+Máximo 450 palabras.
+
+${SUMMARY_FORMAT}`
 }

@@ -6,7 +6,7 @@ import { join } from 'node:path'
 import test from 'node:test'
 import type { MarketLine } from '../award-matching'
 import type { ItemMarket } from '../analysis-doc'
-import { buildMarketSummaryPrompt, SUMMARY_RULES } from '../summary-prompt'
+import { buildMarketSummaryPrompt, SUMMARY_FORMAT, SUMMARY_RULES } from '../summary-prompt'
 
 const block: MarketLine[] = JSON.parse(readFileSync(join(__dirname, 'fixtures', '7044-18000-btu.json'), 'utf8'))
 
@@ -84,4 +84,12 @@ test('with a pliego analysis, it is passed as the only source about this call', 
   assert.ok(prompt.includes('Garantías: Garantía mínima de 12 meses'))
   assert.ok(prompt.includes('Criterio de evaluación: Menor precio'))
   assert.ok(!prompt.includes('No hay análisis del pliego'))
+})
+
+test('the prompt asks for valid GFM markdown that does not start with a "#" title', () => {
+  const prompt = buildMarketSummaryPrompt({ ...base, conditions: null })
+  assert.ok(prompt.includes(SUMMARY_FORMAT))
+  assert.match(prompt, /markdown GFM válido/)
+  assert.match(prompt, /NO empieces con un título "#" ni "##"/)
+  assert.match(prompt, /fila separadora "\|---\|---\|"/)
 })

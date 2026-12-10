@@ -8,6 +8,7 @@ import { Toast, type ToastType } from '@/components/ui/toast'
 import { useCanManage } from '@/components/company/read-only-context'
 import { analyzeConditions } from '@/lib/actions/opportunities'
 import type { ConditionsAnalysis } from '@/lib/conditions'
+import { AiMarkdown } from '@/components/ui/ai-markdown'
 
 interface ConditionsPanelProps {
   opportunityId: string
@@ -88,8 +89,8 @@ export function ConditionsPanel({ opportunityId, analysis }: ConditionsPanelProp
             {analysis.criterioEvaluacion && (
               <Field label="Criterio de evaluación" value={analysis.criterioEvaluacion} />
             )}
-            <blockquote className="mt-3 border-l-2 border-[#06b6d4] pl-3 text-sm italic text-[#475569]">
-              {analysis.resumenGeneral}
+            <blockquote className="mt-3 border-l-2 border-[#06b6d4] pl-3 italic">
+              <AiMarkdown className="text-[#475569]">{analysis.resumenGeneral}</AiMarkdown>
             </blockquote>
           </div>
         ) : (
