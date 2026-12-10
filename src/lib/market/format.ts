@@ -44,3 +44,14 @@ export function itemSummaryLine(item: TenderItem): string {
   if (item.currency && item.currency !== 'UYU') parts.push(item.currency)
   return parts.join(' · ')
 }
+
+/**
+ * "Potencia: 18000 BTU / H · Tipo: SPLIT": an item's characteristics as ARCE
+ * shows them (label: value), separated by " · "; "" when there are none.
+ */
+export function characteristicsText(characteristics: Record<string, string> | undefined): string {
+  return Object.entries(characteristics ?? {})
+    .filter(([label, value]) => label.trim() && value.trim())
+    .map(([label, value]) => `${label}: ${value}`)
+    .join(' · ')
+}

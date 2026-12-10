@@ -7,6 +7,7 @@ import { fetchArceHtml, delay } from './fetch-arce'
 import { adjudicationState, parseAdjudicationDetail, type TenderItem } from './arce-parser'
 import { getOrFetchDetailHtml } from '@/lib/pipeline/global-ingestion'
 import { arceTenderId } from '@/lib/opportunities/closing-evidence'
+import { loadOpportunityItems } from '@/lib/opportunities/load-items'
 import {
   groupAwardLines,
   referenceStats,
@@ -80,13 +81,6 @@ export interface PriceIntelligence {
 interface ParsedAdjudication {
   record: AdjudicationRecord
   detail: ReturnType<typeof parseAdjudicationDetail>
-}
-
-function tenderItemsFromJson(value: Prisma.JsonValue | null): TenderItem[] {
-  if (!Array.isArray(value)) return []
-  return value.filter(
-    (item) => typeof item === 'object' && item !== null && !Array.isArray(item)
-  ) as unknown as TenderItem[]
 }
 
 function organismoFromTitle(title: string): string {
@@ -367,10 +361,11 @@ export async function startMarketAnalysis(scope: CompanyScope, opportunityId: st
 
   const opportunity = await prisma.opportunity.findFirst({
     where: scopedWhere(scope, { id: opportunityId }),
-    select: { id: true, tenderItems: true },
+    select: { id: true, tenderItems: true, externalId: true, opportunityId: true },
   })
   if (!opportunity) throw new Error('Oportunidad no encontrada')
-  const codes = [...new Set(tenderItemsFromJson(opportunity.tenderItems).map((i) => i.articleCode).filter((c): c is string => Boolean(c)))]
+  const startItems = await loadOpportunityItems(opportunity)
+  const codes = [...new Set(startItems.map((i) => i.articleCode).filter((c): c is string => Boolean(c)))]
 
   const analysis = await prisma.marketAnalysis.create({
     data: {
@@ -406,7 +401,9 @@ export async function runMarketAnalysisJob(scope: CompanyScope, opportunityId: s
     await saveDoc(scope, analysisId, doc)
   }
 
-  const items = tenderItemsFromJson(opportunity.tenderItems)
+  // Items with their characteristics completed from global_tenders, so the
+  // grouping by characteristics works for copies written before they were parsed.
+  const items = await loadOpportunityItems(opportunity)
   const codes = [...new Set(items.map((i) => i.articleCode).filter((c): c is string => Boolean(c)))]
   const ownTenderId = arceTenderId(opportunity)
 

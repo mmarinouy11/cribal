@@ -1,6 +1,8 @@
 'use server'
 
 import { revalidatePath } from 'next/cache'
+import { characteristicsText } from '@/lib/market/format'
+import { loadOpportunityItems } from '@/lib/opportunities/load-items'
 import Anthropic from '@anthropic-ai/sdk'
 import { OpportunityStatus, OpportunityOutcome, Prisma } from '@prisma/client'
 import { prisma } from '@/lib/db/prisma'
@@ -20,13 +22,6 @@ import type { TenderItem } from '@/lib/scraper/arce-parser'
 
 const CONDITIONS_MODEL = 'claude-sonnet-4-6'
 const CONDITIONS_MAX_PLIEGO_CHARS = 60_000
-
-function tenderItemsFromJson(value: Prisma.JsonValue | null): TenderItem[] {
-  if (!Array.isArray(value)) return []
-  return value.filter(
-    (item) => typeof item === 'object' && item !== null && !Array.isArray(item)
-  ) as unknown as TenderItem[]
-}
 
 function stripMarkdownFences(text: string): string {
   return text
@@ -157,7 +152,12 @@ Respondé SOLO con un objeto JSON:
 
 function formatConditionsItems(items: TenderItem[]): string {
   if (items.length === 0) return 'No disponible'
-  return items.map((i) => `${i.itemNumber}. ${i.name}`).join('\n')
+  return items
+    .map((i) => {
+      const chars = characteristicsText(i.characteristics)
+      return `${i.itemNumber}. ${i.name}${chars ? ` — ${chars}` : ''}`
+    })
+    .join('\n')
 }
 
 /**
@@ -182,7 +182,8 @@ export async function analyzeConditions(id: string): Promise<ActionResult> {
       }
     }
 
-    const items = tenderItemsFromJson(opportunity.tenderItems)
+    // Items with their characteristics completed from global_tenders.
+    const items = await loadOpportunityItems(opportunity)
     const pliegoSection = pliegoText
       ? `Contenido del pliego:\n${pliegoText.slice(0, CONDITIONS_MAX_PLIEGO_CHARS)}`
       : 'No hay pliego PDF disponible. Basá el análisis en la descripción y los ítems, y aclará en "resumenGeneral" que el análisis es parcial por falta del pliego.'
