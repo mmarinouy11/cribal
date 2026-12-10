@@ -7,7 +7,8 @@ import { z } from 'zod'
 // model as a tool input schema (TOOL_INPUT_SCHEMA). Bump SCHEMA_VERSION when the
 // shape changes (stored rows of an older version are regenerated).
 
-export const SCHEMA_VERSION = 1
+// 2: requirements extracted in their own tool call; value-in-quote checks.
+export const SCHEMA_VERSION = 2
 
 export const citationSchema = z.object({
   /** File name of the document. */
@@ -81,6 +82,8 @@ export const conditionsSchema = z.object({
   quoting: quotingSchema,
   dates: datesSchema,
   evaluationCriteria: z.array(criterionSchema),
+  /** Requirements could not be extracted (the panel says so instead of an empty list). */
+  requirementsMissing: z.boolean().optional(),
 })
 export type TenderConditionsData = z.infer<typeof conditionsSchema>
 
@@ -121,25 +124,6 @@ export const TOOL_INPUT_SCHEMA = {
   type: 'object',
   properties: {
     summaryMd: { type: 'string', minLength: 1, description: 'Resumen legible en markdown GFM, sin título inicial.' },
-    requirements: {
-      type: 'array',
-      description: 'Array JSON de requisitos (nunca un texto con JSON adentro); [] si no hay.',
-      items: {
-        type: 'object',
-        properties: {
-          key: { type: 'string', pattern: '^[a-z0-9]+(-[a-z0-9]+)*$', description: 'Slug estable en minúsculas con guiones.' },
-          category: { type: 'string', enum: [...REQUIREMENT_CATEGORIES] },
-          title: { type: 'string' },
-          detail: { type: ['string', 'null'] },
-          mandatory: { type: 'boolean' },
-          exclusionary: { type: 'boolean', description: 'true solo si el pliego dice que su falta descalifica la oferta.' },
-          dueAt: { ...wallJson, type: ['string', 'null'] },
-          citation: citationJson,
-        },
-        required: ['key', 'category', 'title', 'detail', 'mandatory', 'exclusionary', 'dueAt', 'citation'],
-        additionalProperties: false,
-      },
-    },
     quoting: {
       type: 'object',
       properties: {
@@ -179,6 +163,34 @@ export const TOOL_INPUT_SCHEMA = {
       },
     },
   },
-  required: ['summaryMd', 'requirements', 'quoting', 'dates', 'evaluationCriteria'],
+  required: ['summaryMd', 'quoting', 'dates', 'evaluationCriteria'],
+  additionalProperties: false,
+} as const
+
+/** The second tool: only the list of requirements (a minimal schema, so it comes back as an array). */
+export const REQUIREMENTS_TOOL_SCHEMA = {
+  type: 'object',
+  properties: {
+    requirements: {
+      type: 'array',
+      description: 'Array JSON de requisitos (nunca un texto con JSON adentro); [] si no hay.',
+      items: {
+        type: 'object',
+        properties: {
+          key: { type: 'string', pattern: '^[a-z0-9]+(-[a-z0-9]+)*$', description: 'Slug estable en minúsculas con guiones.' },
+          category: { type: 'string', enum: [...REQUIREMENT_CATEGORIES] },
+          title: { type: 'string' },
+          detail: { type: ['string', 'null'] },
+          mandatory: { type: 'boolean' },
+          exclusionary: { type: 'boolean', description: 'true solo si el pliego dice que su falta descalifica la oferta.' },
+          dueAt: { ...wallJson, type: ['string', 'null'] },
+          citation: citationJson,
+        },
+        required: ['key', 'category', 'title', 'detail', 'mandatory', 'exclusionary', 'dueAt', 'citation'],
+        additionalProperties: false,
+      },
+    },
+  },
+  required: ['requirements'],
   additionalProperties: false,
 } as const

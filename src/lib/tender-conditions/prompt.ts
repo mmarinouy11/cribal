@@ -7,6 +7,8 @@ import type { TenderItem } from '@/lib/scraper/arce-parser'
 // documents do not say is null.
 
 export const CONDITIONS_TOOL_NAME = 'registrar_condiciones'
+/** Second call: only the requirements (their own minimal schema). */
+export const REQUIREMENTS_TOOL_NAME = 'report_requirements'
 
 /** Characters of document text sent to the model, in total (pliego first). */
 export const DOCUMENTS_BUDGET = 120_000
@@ -19,11 +21,11 @@ export interface SourceDocument {
   pages: string[] | null
 }
 
-export const CONDITIONS_SYSTEM = `Extraés las condiciones OBJETIVAS de un llamado de compras del Estado uruguayo a partir de sus documentos (pliego, anexos, aclaraciones). Registrá el resultado con la herramienta "${CONDITIONS_TOOL_NAME}".
+export const CONDITIONS_SYSTEM = `Extraés las condiciones OBJETIVAS de un llamado de compras del Estado uruguayo a partir de sus documentos (pliego, anexos, aclaraciones). Se registran en dos pasos: "${CONDITIONS_TOOL_NAME}" (resumen, cómo cotizar, fechas clave, criterios de evaluación) y "${REQUIREMENTS_TOOL_NAME}" (la lista de requisitos para presentarse). Cada mensaje indica cuál usar.
 
 REGLAS (obligatorias):
 - Solo lo que dicen los documentos. Todo dato desconocido va null; nunca inventes ni completes con lo "habitual".
-- Formato de la herramienta: "requirements" y "evaluationCriteria" son arrays JSON (nunca un texto con JSON adentro). Un campo de "quoting" o "dates" sin dato es null entero, nunca { "value": null, … }.
+- Formato de las herramientas: "requirements" y "evaluationCriteria" son arrays JSON (nunca un texto con JSON adentro). Un campo de "quoting" o "dates" sin dato es null entero, nunca { "value": null, … }.
 - Cada dato lleva una cita: "document" es el nombre EXACTO del documento (tal como aparece en "=== DOCUMENTO: … ==="), "page" el número de "[Página N]" donde está (null si el documento no tiene páginas marcadas) y "quote" un fragmento LITERAL copiado del documento, corto (máximo 300 caracteres), sin parafrasear.
 - No evalúes a ninguna empresa: nada de encaje, riesgos ni recomendaciones para un oferente.
 - "exclusionary" es true solo si el documento dice expresamente que no cumplir el requisito descalifica la oferta (ej.: "será causal de rechazo", "no será considerada"). "mandatory" indica si es obligatorio u opcional.
@@ -77,3 +79,9 @@ ${items}
 Documentos:
 ${blocks.join('\n\n')}`
 }
+
+/** The user turn of the first call. */
+export const CONDITIONS_INSTRUCTION = `Registrá con "${CONDITIONS_TOOL_NAME}" el resumen, cómo cotizar, las fechas clave y los criterios de evaluación de este llamado.`
+
+/** The user turn of the second call. */
+export const REQUIREMENTS_INSTRUCTION = `Registrá con "${REQUIREMENTS_TOOL_NAME}" TODOS los requisitos para presentar oferta (documentación, garantías, visitas, muestras, requisitos técnicos, normas, trámites administrativos). "requirements" es un array JSON de objetos; [] solo si los documentos no piden nada.`

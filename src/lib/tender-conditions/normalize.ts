@@ -5,6 +5,7 @@ import {
   datesSchema,
   quotingSchema,
   requirementSchema,
+  type Requirement,
   type TenderConditionsData,
 } from './schema'
 
@@ -79,19 +80,105 @@ function fixCitation(value: unknown, path: string, warnings: string[]): unknown 
   return out
 }
 
-/** The list at `key`: an array, or a JSON string of one; else [] with a warning. */
-function readList(root: Obj, key: string, warnings: string[]): unknown[] {
-  const raw = root[key]
-  if (raw === undefined || raw === null) {
+/** The first balanced [...] of a text (brackets inside JSON strings ignored), or null. */
+export function firstBalancedArray(text: string): string | null {
+  const start = text.indexOf('[')
+  if (start < 0) return null
+  let depth = 0
+  let inString = false
+  let escaped = false
+  for (let i = start; i < text.length; i++) {
+    const ch = text[i]
+    if (inString) {
+      if (escaped) escaped = false
+      else if (ch === '\\') escaped = true
+      else if (ch === '"') inString = false
+      continue
+    }
+    if (ch === '"') inString = true
+    else if (ch === '[') depth++
+    else if (ch === ']') {
+      depth--
+      if (depth === 0) return text.slice(start, i + 1)
+    }
+  }
+  return null
+}
+
+function parseArray(text: string, depth = 0): unknown[] | null {
+  try {
+    const value: unknown = JSON.parse(text)
+    if (Array.isArray(value)) return value
+    // Double-encoded ("\"[...]\""), or the whole tool input as a string.
+    if (typeof value === 'string' && depth < 2) return parseArray(value, depth + 1)
+    if (isObj(value) && Array.isArray(value.requirements)) return value.requirements
+  } catch {
+    // not JSON as is
+  }
+  return null
+}
+
+/**
+ * Recover a list the model sent as text: plain JSON, JSON with text around it
+ * (the first balanced [...]), double escapes (\\" → "), single quotes or
+ * Python literals. Null when nothing parses. Pure.
+ */
+export function recoverJsonArray(text: string): unknown[] | null {
+  const direct = parseArray(text.trim())
+  if (direct) return direct
+  const candidates = new Set<string>()
+  const add = (t: string | null) => {
+    if (t) candidates.add(t)
+  }
+  const bracket = firstBalancedArray(text)
+  add(bracket)
+  const unescaped = text.replace(/\\"/g, '"').replace(/\\n/g, '\n')
+  add(unescaped)
+  add(firstBalancedArray(unescaped))
+  for (const c of [...candidates]) {
+    if (!c.includes('"') || /'\s*:/.test(c)) {
+      add(
+        c
+          .replace(/'/g, '"')
+          .replace(/\bTrue\b/g, 'true')
+          .replace(/\bFalse\b/g, 'false')
+          .replace(/\bNone\b/g, 'null')
+      )
+    }
+  }
+  for (const c of candidates) {
+    const parsed = parseArray(c) ?? (firstBalancedArray(c) ? parseArray(firstBalancedArray(c) ?? '') : null)
+    if (parsed) return parsed
+  }
+  return null
+}
+
+/** First 800 characters of a raw value, for the log. */
+export function rawSample(value: unknown): string {
+  const text = typeof value === 'string' ? value : JSON.stringify(value) ?? String(value)
+  return text.slice(0, 800)
+}
+
+/**
+ * The list at `key`: an array, or text a list can be recovered from; else []
+ * with a warning. `raw` collects the raw value when it was not an array.
+ */
+function readList(root: Obj, key: string, warnings: string[], raw?: { sample: string | null }): unknown[] {
+  const value = root[key]
+  if (value === undefined || value === null) {
     warnings.push(`${key}: ausente, se toma como lista vacía`)
     return []
   }
-  const value = unwrapJsonString(raw)
-  if (Array.isArray(value)) {
-    if (typeof raw === 'string') warnings.push(`${key}: llegó como texto JSON, se leyó como lista`)
-    return value
+  if (Array.isArray(value)) return value
+  if (raw) raw.sample = rawSample(value)
+  if (typeof value === 'string') {
+    const recovered = recoverJsonArray(value)
+    if (recovered) {
+      warnings.push(`${key}: llegó como texto, se recuperó la lista (${recovered.length})`)
+      return recovered
+    }
   }
-  warnings.push(`${key}: no es una lista (${typeof raw}), se toma como lista vacía`)
+  warnings.push(`${key}: no es una lista (${typeof value}), se toma como lista vacía`)
   return []
 }
 
@@ -164,39 +251,91 @@ function normalizeCitedGroup<S extends z.AnyZodObject>(
   return out as z.infer<S>
 }
 
-export function normalizeConditionsInput(input: unknown): NormalizeResult {
+export type MainConditions = Omit<TenderConditionsData, 'requirements' | 'requirementsMissing'>
+
+/** The first tool's answer (summary, quoting, dates, criteria). */
+export function normalizeMainInput(
+  input: unknown
+): { ok: true; data: MainConditions; warnings: string[] } | { ok: false; error: string; warnings: string[] } {
   const warnings: string[] = []
   const root = unwrapJsonString(input)
   if (!isObj(root)) return { ok: false, error: 'La respuesta no es un objeto con las condiciones', warnings }
   const summaryMd = typeof root.summaryMd === 'string' ? root.summaryMd.trim() : ''
   if (!summaryMd) return { ok: false, error: 'summaryMd: falta el resumen', warnings }
-
-  const data = {
-    summaryMd,
-    requirements: keepValid(
-      readList(root, 'requirements', warnings),
-      'requirements',
-      requirementSchema,
-      (v, p) => normalizeRequirement(v, p, warnings),
-      warnings
-    ),
-    quoting: normalizeCitedGroup(root, 'quoting', quotingSchema, warnings),
-    dates: normalizeCitedGroup(root, 'dates', datesSchema, warnings),
-    evaluationCriteria: keepValid(
-      readList(root, 'evaluationCriteria', warnings),
-      'evaluationCriteria',
-      criterionSchema,
-      (v, p) => {
-        const c = unwrapJsonString(v)
-        return isObj(c)
-          ? { ...c, weight: c.weight === undefined || c.weight === '' ? null : c.weight, citation: fixCitation(c.citation, `${p}.citation`, warnings) }
-          : c
-      },
-      warnings
-    ),
+  return {
+    ok: true,
+    warnings,
+    data: {
+      summaryMd,
+      quoting: normalizeCitedGroup(root, 'quoting', quotingSchema, warnings),
+      dates: normalizeCitedGroup(root, 'dates', datesSchema, warnings),
+      evaluationCriteria: keepValid(
+        readList(root, 'evaluationCriteria', warnings),
+        'evaluationCriteria',
+        criterionSchema,
+        (v, p) => {
+          const c = unwrapJsonString(v)
+          return isObj(c)
+            ? {
+                ...c,
+                weight: c.weight === undefined || c.weight === '' ? null : c.weight,
+                citation: fixCitation(c.citation, `${p}.citation`, warnings),
+              }
+            : c
+        },
+        warnings
+      ),
+    },
   }
+}
+
+export interface RequirementsResult {
+  requirements: Requirement[]
+  warnings: string[]
+  /** First 800 characters of the raw value when it was not an array (for the log). */
+  rawSample: string | null
+  /** The answer had no usable list at all (not an array, nothing recoverable). */
+  unusable: boolean
+}
+
+/** The requirements tool's answer ({ requirements: [...] }, or the list / text itself). */
+export function normalizeRequirementsInput(input: unknown): RequirementsResult {
+  const warnings: string[] = []
+  const raw = { sample: null as string | null }
+  const value = unwrapJsonString(input)
+  const root: Obj = Array.isArray(value) ? { requirements: value } : isObj(value) ? value : { requirements: value }
+  const list = readList(root, 'requirements', warnings, raw)
+  const unusable = list.length === 0 && root.requirements !== undefined && !Array.isArray(root.requirements) && raw.sample !== null
+  const requirements = keepValid(
+    list,
+    'requirements',
+    requirementSchema,
+    (v, p) => normalizeRequirement(v, p, warnings),
+    warnings
+  )
+  return { requirements, warnings, rawSample: raw.sample, unusable }
+}
+
+/**
+ * Whether an empty requirement list is suspicious: the summary talks about
+ * requirements, or the documents are long enough to have some. Pure.
+ */
+export function requirementsExpected(summaryMd: string, documentWords: number): boolean {
+  return /requisit|deber[áa]n? (presentar|adjuntar|acreditar)|exig|garant[íi]a|rupe|certificad/i.test(summaryMd) || documentWords > REQUIREMENTS_EXPECTED_WORDS
+}
+
+/** Documents longer than this (in words) are expected to state requirements. */
+export const REQUIREMENTS_EXPECTED_WORDS = 1500
+
+/** Both answers in one object (the shape of a single-tool answer, kept for tests and old data). */
+export function normalizeConditionsInput(input: unknown): NormalizeResult {
+  const main = normalizeMainInput(input)
+  if (!main.ok) return main
+  const root = unwrapJsonString(input) as Obj
+  const reqs = normalizeRequirementsInput({ requirements: root.requirements ?? null })
+  const data = { ...main.data, requirements: reqs.requirements }
   // Belt and braces: every part was validated above, so this only catches a bug.
   const final = conditionsSchema.safeParse(data)
-  if (!final.success) return { ok: false, error: issuesText(final.error), warnings }
-  return { ok: true, data: final.data, warnings }
+  if (!final.success) return { ok: false, error: issuesText(final.error), warnings: [...main.warnings, ...reqs.warnings] }
+  return { ok: true, data: final.data, warnings: [...main.warnings, ...reqs.warnings] }
 }

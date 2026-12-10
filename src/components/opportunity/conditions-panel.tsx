@@ -140,6 +140,14 @@ function StructuredConditions({ c }: { c: StoredConditions }) {
       {quoting.length > 0 && <Section title="Cómo cotizar">{quoting}</Section>}
       {dates.length > 0 && <Section title="Fechas clave">{dates}</Section>}
 
+      {c.requirementsMissing && (
+        <Section title="Requisitos">
+          <p className="rounded-md border border-amber-200 bg-amber-50 p-2.5 text-sm text-amber-900">
+            No pudimos extraer los requisitos; probá Regenerar.
+          </p>
+        </Section>
+      )}
+
       {groups.length > 0 && (
         <Section title="Requisitos">
           <div className="space-y-3">

@@ -90,7 +90,9 @@ export function conditionsPromptText(c: StoredConditions): string {
     d.offerValidityDays && `Mantenimiento de oferta: ${d.offerValidityDays.value} días`,
   ].filter(Boolean)
   if (dates.length) lines.push('Fechas clave:', ...dates.map((l) => `- ${l}`))
-  if (c.requirements.length) {
+  if (c.requirementsMissing) {
+    lines.push('Requisitos: no se pudieron extraer; no afirmes qué requisitos pide el pliego.')
+  } else if (c.requirements.length) {
     lines.push('Requisitos:')
     for (const r of c.requirements) {
       const flags = [r.exclusionary ? 'excluyente' : null, r.mandatory ? 'obligatorio' : 'opcional'].filter(Boolean)
