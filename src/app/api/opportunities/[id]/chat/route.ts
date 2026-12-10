@@ -1,6 +1,8 @@
 import { NextResponse } from 'next/server'
+import { loadOpportunityItems } from '@/lib/opportunities/load-items'
+import { characteristicsText } from '@/lib/market/format'
 import Anthropic from '@anthropic-ai/sdk'
-import type { MarketAnalysis, Opportunity, Prisma } from '@prisma/client'
+import type { MarketAnalysis, Opportunity } from '@prisma/client'
 import { prisma } from '@/lib/db/prisma'
 import { getRequestContext } from '@/lib/authz/request-context'
 import { opportunityScope } from '@/lib/authz/records'
@@ -26,21 +28,15 @@ interface PostBody {
   message?: string
 }
 
-function tenderItemsFromJson(value: Prisma.JsonValue | null): TenderItem[] {
-  if (!Array.isArray(value)) return []
-  return value.filter(
-    (item) => typeof item === 'object' && item !== null && !Array.isArray(item)
-  ) as unknown as TenderItem[]
-}
-
-function formatTenderItems(value: Prisma.JsonValue | null): string {
-  const items = tenderItemsFromJson(value)
+/** The items for the prompt, with their characteristics ("Potencia: 18000 BTU / H"). */
+function formatTenderItems(items: TenderItem[]): string {
   if (items.length === 0) return 'No disponible'
   return items
     .map((item) => {
       const code = item.articleCode ? ` (Cód. Artículo ${item.articleCode})` : ''
       const qty = item.quantity ? ` — Cantidad: ${item.quantity}` : ''
-      return `${item.itemNumber}. ${item.name}${code}${qty}`
+      const chars = characteristicsText(item.characteristics)
+      return `${item.itemNumber}. ${item.name}${code}${qty}${chars ? ` — ${chars}` : ''}`
     })
     .join('\n')
 }
@@ -48,6 +44,7 @@ function formatTenderItems(value: Prisma.JsonValue | null): string {
 /** Build the system prompt with everything known about the opportunity. */
 function buildSystemPrompt(
   opportunity: Opportunity,
+  items: TenderItem[],
   market: MarketAnalysis | null,
   pliegoText: string | null
 ): string {
@@ -88,7 +85,7 @@ Aclaraciones hasta: ${formatWallDate(opportunity.clarificationsDate)}
 Contacto: ${opportunity.contactEmail ?? ''} ${opportunity.contactPhone ?? ''}
 
 === ÍTEMS DEL LLAMADO ===
-${formatTenderItems(opportunity.tenderItems)}
+${formatTenderItems(items)}
 
 === CLASIFICACIÓN IA ===
 Score de relevancia: ${opportunity.score}/10
@@ -109,16 +106,17 @@ URL del llamado en ARCE: ${opportunity.url}
  */
 function budgetedSystemPrompt(
   opportunity: Opportunity,
+  items: TenderItem[],
   market: MarketAnalysis | null,
   pliegoText: string | null,
   historyChars: number
 ): string {
-  if (!pliegoText) return buildSystemPrompt(opportunity, market, null)
-  const base = buildSystemPrompt(opportunity, market, '')
+  if (!pliegoText) return buildSystemPrompt(opportunity, items, market, null)
+  const base = buildSystemPrompt(opportunity, items, market, '')
   const budget = MAX_PROMPT_CHARS - base.length - historyChars
-  if (budget <= 0) return buildSystemPrompt(opportunity, market, null)
+  if (budget <= 0) return buildSystemPrompt(opportunity, items, market, null)
   const trimmed = pliegoText.length > budget ? pliegoText.slice(0, budget) : pliegoText
-  return buildSystemPrompt(opportunity, market, trimmed)
+  return buildSystemPrompt(opportunity, items, market, trimmed)
 }
 
 function textFromResponse(response: Anthropic.Message): string {
@@ -254,7 +252,9 @@ export async function POST(
 
   const historyChars =
     claudeMessages.reduce((acc, m) => acc + (m.content as string).length, 0)
-  const systemPrompt = budgetedSystemPrompt(opportunity, market, pliegoText, historyChars)
+  // Items with their characteristics completed from global_tenders.
+  const items = await loadOpportunityItems(opportunity)
+  const systemPrompt = budgetedSystemPrompt(opportunity, items, market, pliegoText, historyChars)
 
   let answer: string
   try {

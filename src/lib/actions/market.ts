@@ -36,22 +36,18 @@ async function start(scope: CompanyScope, opportunityId: string): Promise<{ anal
 }
 
 /**
- * Start (or re-run) the per-item market analysis in the background. Returns at
- * once; the Mercado tab shows the progress and refreshes when it finishes.
+ * Start (or re-run) the per-item market analysis in the background, in ANY
+ * opportunity state (closed, dismissed and offered ones too): it only scrapes
+ * public awards and computes statistics. Access still applies: MANAGE_COMPANY
+ * on the opportunity's company, which the guard refuses in the admin "ver
+ * como" view and on a read-only plan (see lib/market/launch.ts). Returns at
+ * once; the Mercado tab shows the progress.
  */
 export async function triggerMarketAnalysis(
   opportunityId: string
 ): Promise<ActionResult<{ analysisId: string }>> {
   return runAction(async () => {
     const scope = await requireManagedOpportunity(opportunityId)
-    const opportunity = await prisma.opportunity.findFirst({
-      where: scopedWhere(scope, { id: opportunityId }),
-      select: { status: true },
-    })
-    if (!opportunity) throw new NotFoundError('No encontramos esa oportunidad.')
-    if (!(ANALYSABLE as readonly string[]).includes(opportunity.status)) {
-      throw new ActionError('INVALID', 'El análisis de mercado requiere estado Procesando o Pendiente respuesta')
-    }
     return start(scope, opportunityId)
   })
 }

@@ -2,7 +2,7 @@
 
 import assert from 'node:assert/strict'
 import test from 'node:test'
-import { formatPrice, itemSummaryLine, referenceLine } from '../format'
+import { characteristicsText, formatPrice, itemSummaryLine, referenceLine } from '../format'
 
 test('prices: two decimals, currency always shown', () => {
   assert.equal(formatPrice(9500, 'UYU'), '$ 9.500,00')
@@ -52,4 +52,11 @@ test('Detalle item line: quantity × name · key characteristics (· currency wh
   )
   // Old shape, no quantity.
   assert.equal(itemSummaryLine({ itemNumber: 3, name: 'SERVICIO', articleCode: null, quantity: null, unit: null }), 'Servicio')
+})
+
+test('characteristics text under the item name', () => {
+  assert.equal(characteristicsText({ Potencia: '18000 BTU / H' }), 'Potencia: 18000 BTU / H')
+  assert.equal(characteristicsText({ Potencia: '18000 BTU / H', Tipo: 'SPLIT' }), 'Potencia: 18000 BTU / H · Tipo: SPLIT')
+  assert.equal(characteristicsText({}), '')
+  assert.equal(characteristicsText(undefined), '')
 })

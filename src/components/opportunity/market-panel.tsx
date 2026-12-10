@@ -4,9 +4,9 @@ import { useEffect, useState } from 'react'
 import { useRouter } from 'next/navigation'
 import { Button } from '@/components/ui/button'
 import { Toast, type ToastType } from '@/components/ui/toast'
-import { useCanManage } from '@/components/company/read-only-context'
 import { processAndAnalyzeMarket, triggerMarketAnalysis } from '@/lib/actions/market'
 import type { MarketDocV2, MarketJobState } from '@/lib/market/analysis-doc'
+import { marketLaunchLabel, READ_ONLY_TOOLTIP, type ReadOnlyReason } from '@/lib/market/launch'
 import type { CompetitorProfile } from '@/lib/scraper/market-intelligence'
 import { ItemMarketView } from './item-market-view'
 import { LegacyMarketView, type MarketAnalysisView } from './legacy-market-view'
@@ -29,25 +29,58 @@ interface MarketPanelProps {
   itemAnalysis: ItemAnalysisView | null
   /** An analysis made before MKT1 (v1), rendered as before. */
   analysis: MarketAnalysisView | null
+  /** Why the caller cannot launch the analysis (null = can), see lib/market/launch.ts. */
+  launchBlock: ReadOnlyReason | null
 }
 
-const ANALYSABLE = new Set(['PROCESANDO', 'PENDIENTE_RESPUESTA'])
 const POLL_MS = 3000
+
+/**
+ * The launch button: enabled, or disabled with the read-only reason as tooltip
+ * (on a wrapper, since disabled buttons do not show their own title).
+ */
+function LaunchButton({
+  block,
+  label,
+  variant = 'primary',
+  onClick,
+}: {
+  block: ReadOnlyReason | null
+  label: string
+  variant?: 'primary' | 'secondary'
+  onClick: () => void
+}) {
+  if (block) {
+    return (
+      <span className="inline-block cursor-not-allowed" title={READ_ONLY_TOOLTIP[block]}>
+        <Button variant={variant} disabled aria-disabled="true">
+          {label}
+        </Button>
+      </span>
+    )
+  }
+  return (
+    <Button variant={variant} onClick={onClick}>
+      {label}
+    </Button>
+  )
+}
 
 function Card({ children }: { children: React.ReactNode }) {
   return <div className="rounded-xl border border-[#e0f2fe] bg-white p-5 shadow-sm">{children}</div>
 }
 
-export function MarketPanel({ opportunityId, status, itemAnalysis, analysis }: MarketPanelProps) {
+export function MarketPanel({ opportunityId, status, itemAnalysis, analysis, launchBlock }: MarketPanelProps) {
   const router = useRouter()
-  const canManage = useCanManage()
   const [isStarting, setIsStarting] = useState(false)
   const [toast, setToast] = useState<{ message: string; type: ToastType } | null>(null)
 
   const running = itemAnalysis?.state === 'running'
-  // Re-running is allowed only where it was before: Procesando / Pendiente respuesta.
-  const canRun = canManage && ANALYSABLE.has(status)
-  const canProcess = canManage && status === 'NUEVA'
+  // The market analysis runs in any state; only access can block it.
+  const canRun = launchBlock === null
+  // "Procesar" (AI pliego processing) keeps its own rule: from NUEVA.
+  const canProcess = canRun && status === 'NUEVA'
+  const hasAnalysis = Boolean(itemAnalysis || analysis)
 
   // While the job runs, refresh the server data until it finishes.
   useEffect(() => {
@@ -57,7 +90,7 @@ export function MarketPanel({ opportunityId, status, itemAnalysis, analysis }: M
   }, [running, router])
 
   async function start(kind: 'run' | 'rerun' | 'process') {
-    if (kind === 'rerun' && !window.confirm('¿Actualizar análisis? Esta función consume créditos de API.')) return
+    if (kind === 'rerun' && !window.confirm('¿Volver a analizar el mercado? Esta función consume créditos de API.')) return
     setIsStarting(true)
     try {
       const result =
@@ -99,23 +132,17 @@ export function MarketPanel({ opportunityId, status, itemAnalysis, analysis }: M
             ? 'El análisis de mercado se interrumpió antes de terminar.'
             : itemAnalysis.doc.error ?? 'No se pudo completar el análisis de mercado.'}
         </p>
-        {(canRun || canProcess) && (
-          <div className="mt-3">
-            <Button variant="secondary" onClick={() => start(canProcess ? 'process' : 'run')}>
-              Reintentar
-            </Button>
-          </div>
-        )}
+        <div className="mt-3">
+          <LaunchButton block={launchBlock} label="Reintentar" variant="secondary" onClick={() => start('run')} />
+        </div>
         {toastNode}
       </Card>
     )
   }
 
-  const rerun = canRun && (
+  const rerun = (
     <div>
-      <Button variant="secondary" onClick={() => start('rerun')}>
-        Actualizar análisis
-      </Button>
+      <LaunchButton block={launchBlock} label={marketLaunchLabel(true)} variant="secondary" onClick={() => start('rerun')} />
     </div>
   )
 
@@ -157,25 +184,17 @@ export function MarketPanel({ opportunityId, status, itemAnalysis, analysis }: M
         <p className="mt-2 text-sm text-[#6b7280]">
           Precios de adjudicaciones recientes de los mismos artículos, ítem por ítem, y quién las ganó.
         </p>
-        {canProcess ? (
-          <div className="mt-4">
-            <Button onClick={() => start('process')}>
+        <div className="mt-4 flex flex-wrap items-center gap-3">
+          <LaunchButton block={launchBlock} label={marketLaunchLabel(hasAnalysis)} onClick={() => start('run')} />
+          {canProcess && (
+            <Button variant="secondary" onClick={() => start('process')}>
               <i className="ti ti-player-play" aria-hidden />
               Procesar y analizar mercado
             </Button>
-            <p className="mt-2 text-xs text-[#6b7280]">La oportunidad pasa a Procesando.</p>
-          </div>
-        ) : canRun ? (
-          <div className="mt-4">
-            <Button onClick={() => start('run')}>
-              <i className="ti ti-search" aria-hidden />
-              Analizar mercado
-            </Button>
-          </div>
-        ) : (
-          <p className="mt-3 text-sm text-[#94a3b8]">Todavía no hay análisis de mercado.</p>
-        )}
-        {(canProcess || canRun) && (
+          )}
+        </div>
+        {canProcess && <p className="mt-2 text-xs text-[#6b7280]">«Procesar» pasa la oportunidad a Procesando.</p>}
+        {canRun && (
           <p className="mt-3 flex items-center gap-1 text-xs text-[#d97706]">
             <i className="ti ti-alert-triangle" aria-hidden />
             Esta función consume créditos de API. Usala cuando hayas decidido postular.

@@ -5,7 +5,8 @@ import { runUnscoped } from '../db/unscoped'
 import { delay } from '../scraper/fetch-arce'
 import { parseTenderDetail, type TenderItem } from '../scraper/arce-parser'
 import { fetchCallViewDetail } from '../pipeline/global-ingestion'
-import { activeOpportunityWhere } from '../opportunities/active'
+import { isOpportunityActive } from '../opportunities/active'
+import { parseIdsEnv, planTenderItemsBackfill } from '../opportunities/tender-items-backfill'
 import { arceTenderId } from '../opportunities/closing-evidence'
 
 /**
@@ -15,9 +16,12 @@ import { arceTenderId } from '../opportunities/closing-evidence'
  * Which tenders (env):
  *  - ONLY_OPEN=1 (default): tenders of OPEN opportunities; ONLY_OPEN=0: of
  *    every pipeline opportunity;
- *  - ALL=1: also global_tenders rows without such opportunities whose items
- *    have no characteristics (old shape or empty);
+ *  - ALL=1: also global_tenders rows whose items have no characteristics, and
+ *    EVERY opportunity of each processed tender is rewritten, in any state;
+ *  - IDS=1389707,1383180: only those tenders (any state), all their
+ *    opportunities rewritten;
  *  - LIMIT=N: at most N tenders (default 50).
+ * Only the opportunities' tenderItems column is written (not even updatedAt).
  * Source: the detail HTML cached in global_tenders first (when it parses
  * cleanly and yields characteristics), else the ARCE call view
  * (/mostrar-llamado/1), at least 1 s between ARCE fetches.
@@ -28,6 +32,7 @@ import { arceTenderId } from '../opportunities/closing-evidence'
  *
  * Usage: npm run fix:tender-items                    (dry-run, 50 open tenders)
  *        APPLY=1 LIMIT=200 npm run fix:tender-items  (apply)
+ *        IDS=1389707 npm run fix:tender-items        (one tender, dry-run)
  */
 
 const PACE_MS = 1000
@@ -55,37 +60,40 @@ async function main(): Promise<void> {
   const apply = process.env.APPLY === '1'
   const onlyOpen = process.env.ONLY_OPEN !== '0'
   const includeGlobals = process.env.ALL === '1'
+  const ids = parseIdsEnv(process.env.IDS)
   const limit = Number(process.env.LIMIT) > 0 ? Number(process.env.LIMIT) : DEFAULT_LIMIT
   const now = new Date()
 
-  // Opportunities of every company (maintenance scan).
+  // Pipeline opportunities of every company, in every state (maintenance scan).
   const opportunities = await runUnscoped('fix:tender-items maintenance scan', () =>
     prisma.opportunity.findMany({
-      where: { ...(onlyOpen ? activeOpportunityWhere(now) : {}), source: { not: 'onboarding' } },
-      select: { id: true, opportunityId: true, externalId: true, tenderItems: true },
+      where: { source: { not: 'onboarding' } },
+      select: { id: true, opportunityId: true, externalId: true, tenderItems: true, status: true, closingDate: true },
     })
   )
-  const oppsByTender = new Map<string, typeof opportunities>()
-  for (const opp of opportunities) {
-    const id = arceTenderId(opp)
-    oppsByTender.set(id, [...(oppsByTender.get(id) ?? []), opp])
-  }
+  const byId = new Map(opportunities.map((o) => [o.id, o]))
 
   // Shared rows without characteristics (only with ALL=1).
-  const globals = includeGlobals
-    ? await prisma.globalTender.findMany({
-        where: { tenderItems: { not: Prisma.AnyNull } },
-        select: { tenderId: true, tenderItems: true },
-      })
+  const globals =
+    includeGlobals || ids
+      ? await prisma.globalTender.findMany({
+          where: ids ? { tenderId: { in: ids } } : { tenderItems: { not: Prisma.AnyNull } },
+          select: { tenderId: true, tenderItems: true },
+        })
+      : []
+  const bareGlobals = includeGlobals
+    ? globals.filter((g) => withCharacteristics(itemsOf(g.tenderItems)) === 0).map((g) => g.tenderId)
     : []
-  const bareGlobals = globals
-    .filter((g) => !oppsByTender.has(g.tenderId) && withCharacteristics(itemsOf(g.tenderItems)) === 0)
-    .map((g) => g.tenderId)
 
-  const candidates = [...oppsByTender.keys(), ...bareGlobals]
-  const tenderIds = candidates.slice(0, limit)
+  const plan = planTenderItemsBackfill(
+    opportunities.map((o) => ({ id: o.id, tenderId: arceTenderId(o), open: isOpportunityActive(o, now) })),
+    bareGlobals,
+    { ids, all: includeGlobals, onlyOpen, limit }
+  )
+  const tenderIds = plan.tenderIds
+  const scope = ids ? `IDS=${ids.join(',')}` : `${onlyOpen ? 'oportunidades abiertas' : 'oportunidades del pipeline'}${includeGlobals ? ` + ${bareGlobals.length} fila(s) de global_tenders sin características` : ''}`
   console.log(
-    `[CRIBAL][FIX] ${opportunities.length} oportunidad(es) ${onlyOpen ? 'abiertas' : 'del pipeline'}${includeGlobals ? `, ${bareGlobals.length} fila(s) de global_tenders sin características` : ''} → ${candidates.length} llamado(s); se revisan ${tenderIds.length} (LIMIT=${limit})${apply ? '' : ' (dry-run)'}`
+    `[CRIBAL][FIX] ${scope} → se revisan ${tenderIds.length} llamado(s) (LIMIT=${limit})${includeGlobals || ids ? ' · se actualizan todas sus oportunidades, en cualquier estado' : ''}${apply ? '' : ' (dry-run)'}`
   )
 
   const stats = { fromCache: 0, fromCallView: 0, failed: 0, noItems: 0, changed: 0, opportunitiesUpdated: 0, globalsUpdated: 0, tendersWithCharacteristics: 0, itemsWithCharacteristics: 0 }
@@ -127,9 +135,12 @@ async function main(): Promise<void> {
       continue
     }
 
-    const opps = oppsByTender.get(tenderId) ?? []
+    const opps = (plan.targets.get(tenderId) ?? []).map((id) => byId.get(id)).filter((o) => o !== undefined)
     const before = opps[0] ? itemsOf(opps[0].tenderItems) : itemsOf(globals.find((g) => g.tenderId === tenderId)?.tenderItems ?? null)
-    const changed = JSON.stringify(before) !== JSON.stringify(items)
+    // A copy that differs from the new items (or the shared row) is a change.
+    const changed =
+      JSON.stringify(before) !== JSON.stringify(items) ||
+      opps.some((o) => JSON.stringify(itemsOf(o.tenderItems)) !== JSON.stringify(items))
     const chars = withCharacteristics(items)
     stats.itemsWithCharacteristics += chars
     if (chars > 0) stats.tendersWithCharacteristics++
@@ -150,10 +161,11 @@ async function main(): Promise<void> {
     })
     stats.globalsUpdated++
     if (opps.length > 0) {
-      const result = await runUnscoped('fix:tender-items apply', () =>
-        prisma.opportunity.updateMany({ where: { id: { in: opps.map((o) => o.id) } }, data: { tenderItems: json } })
+      // Raw UPDATE of the one column: updateMany would also bump updatedAt.
+      const count = await runUnscoped('fix:tender-items apply', () =>
+        prisma.$executeRaw`UPDATE "opportunities" SET "tenderItems" = ${JSON.stringify(items)}::jsonb WHERE "id" = ANY(${opps.map((o) => o.id)}::text[])`
       )
-      stats.opportunitiesUpdated += result.count
+      stats.opportunitiesUpdated += count
     }
   }
 

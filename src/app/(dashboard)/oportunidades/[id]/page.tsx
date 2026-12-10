@@ -1,11 +1,13 @@
 import Link from 'next/link'
-import { itemSummaryLine } from '@/lib/market/format'
+import { characteristicsText } from '@/lib/market/format'
+import { loadOpportunityItems } from '@/lib/opportunities/load-items'
 import { isLegacyWordUrl } from '@/lib/pliego/document-text'
 import { UNKNOWN_CLOSING_LABEL } from '@/lib/opportunities/closing-evidence'
 import { notFound, redirect } from 'next/navigation'
-import type { OpportunityStatus, Prisma } from '@prisma/client'
+import type { OpportunityStatus } from '@prisma/client'
 import { prisma } from '@/lib/db/prisma'
-import { getPageContext, recordPageAccess } from '@/lib/authz/request-context'
+import { getActiveCompany, getPageContext, loadOrgAccessLevel, recordPageAccess } from '@/lib/authz/request-context'
+import { marketLaunchBlock } from '@/lib/market/launch'
 import { scopedWhere } from '@/lib/authz/guards'
 import { opportunityOwner } from '@/lib/authz/records'
 import { NoAccess } from '@/components/ui/no-access'
@@ -41,7 +43,7 @@ import { closingCellLabel, CLOSING_TONE_CLASS } from '@/lib/opportunities/closin
 import { cn } from '@/lib/cn'
 import { parseConditions } from '@/lib/conditions'
 import type { ProposalBranding } from '@/lib/export/proposal-docx'
-import type { TenderItem } from '@/lib/scraper/arce-parser'
+import { formatItemQuantity } from '@/lib/scraper/arce-parser'
 import type {
   AdjudicationRecord,
   CompetitorProfile,
@@ -61,13 +63,6 @@ function MetaItem({ label, value }: { label: string; value: string }) {
       <div className="mt-0.5 text-sm text-[#0c1e3c]">{value}</div>
     </div>
   )
-}
-
-function tenderItemsFromJson(value: Prisma.JsonValue | null): TenderItem[] {
-  if (!Array.isArray(value)) return []
-  return value.filter(
-    (item) => typeof item === 'object' && item !== null && !Array.isArray(item)
-  ) as unknown as TenderItem[]
 }
 
 function DateRow({ label, value }: { label: string; value: string }) {
@@ -176,6 +171,16 @@ export default async function OpportunityDetailPage({
     brandColorSecondary: companyProfile?.brandColorSecondary ?? null,
   }
 
+  // The market analysis can be launched in any state; only access blocks it
+  // (admin "ver como", read-only plan, read-only role).
+  const marketBlock = marketLaunchBlock({
+    canManage: access.canManage,
+    adminView: (await getActiveCompany(ctx))?.mode === 'ADMIN_VIEW',
+    planReadOnly: access.company
+      ? (await loadOrgAccessLevel(access.company.organizationId)) === 'READ_ONLY'
+      : false,
+  })
+
   // Per-item analyses (MKT1, v2 document) and older ones (v1 arrays).
   const marketDoc = marketRow ? readMarketDoc(marketRow.adjudications) : null
   const itemAnalysis: ItemAnalysisView | null =
@@ -213,7 +218,8 @@ export default async function OpportunityDetailPage({
     ['PROCESANDO', 'PENDIENTE_RESPUESTA', 'OFERTADA'] as OpportunityStatus[]
   ).includes(opportunity.status)
 
-  const items = tenderItemsFromJson(opportunity.tenderItems)
+  // Characteristics completed from global_tenders (source of truth).
+  const items = await loadOpportunityItems(opportunity)
   const businessDays = opportunity.closingDate
     ? getBusinessDaysUntilClosing(opportunity.closingDate)
     : null
@@ -437,20 +443,30 @@ export default async function OpportunityDetailPage({
                       <thead className="bg-[#f0f9ff]">
                         <tr className="text-left text-xs uppercase text-[#6b7280]">
                           <th className="px-4 py-2">Ítem #</th>
-                          <th className="px-4 py-2">Pedido</th>
+                          <th className="px-4 py-2">Nombre</th>
                           <th className="px-4 py-2">Cód. Artículo</th>
+                          <th className="px-4 py-2">Cantidad</th>
                         </tr>
                       </thead>
                       <tbody className="divide-y divide-[#e0f2fe]">
-                        {items.map((item, i) => (
-                          <tr key={`${item.itemNumber}-${i}`}>
-                            <td className="px-4 py-2 text-[#6b7280]">{item.itemNumber}</td>
-                            <td className="px-4 py-2 text-[#0c1e3c]" title={item.name}>
-                              {itemSummaryLine(item)}
-                            </td>
-                            <td className="px-4 py-2 text-[#6b7280]">{item.articleCode ?? '—'}</td>
-                          </tr>
-                        ))}
+                        {items.map((item, i) => {
+                          const chars = characteristicsText(item.characteristics)
+                          const currency = item.currency && item.currency !== 'UYU' ? `Moneda: ${item.currency}` : ''
+                          const detail = [chars, currency].filter(Boolean).join(' · ')
+                          return (
+                            <tr key={`${item.itemNumber}-${i}`}>
+                              <td className="px-4 py-2 align-top text-[#6b7280]">{item.itemNumber}</td>
+                              <td className="px-4 py-2 text-[#0c1e3c]">
+                                {item.name}
+                                {detail && <div className="mt-0.5 text-xs text-[#94a3b8]">{detail}</div>}
+                              </td>
+                              <td className="px-4 py-2 align-top text-[#6b7280]">{item.articleCode ?? '—'}</td>
+                              <td className="px-4 py-2 align-top text-[#6b7280]">
+                                {formatItemQuantity(item.quantity) ?? '—'}
+                              </td>
+                            </tr>
+                          )
+                        })}
                       </tbody>
                     </table>
                   </div>
@@ -571,6 +587,7 @@ export default async function OpportunityDetailPage({
             status={opportunity.status}
             itemAnalysis={itemAnalysis}
             analysis={marketAnalysis}
+            launchBlock={marketBlock}
           />
         )}
 
