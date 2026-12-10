@@ -121,6 +121,9 @@ function decodeEntities(str: string): string {
     .replace(/&uacute;/gi, 'ú')
     .replace(/&ntilde;/gi, 'ñ')
     .replace(/&#(\d+);/g, (_, code: string) => String.fromCharCode(Number(code)))
+    .replace(/&#x([0-9a-f]+);/gi, (_, hex: string) => String.fromCharCode(parseInt(hex, 16)))
+    // Non-breaking spaces ("Ítem Nº&nbsp;1") read as plain spaces everywhere.
+    .replace(/\u00a0/g, ' ')
 }
 
 function stripTags(html: string): string {
@@ -307,29 +310,66 @@ export function extractBuyObject(html: string): string | null {
  * end) rather than trusting the closing `</div>`. Shared by the active-tender
  * and adjudication item parsers, which read the same ARCE markup.
  */
-interface DescItemBlock {
-  /** From the block's opening tag to the next block (or the end of the page). */
-  slice: string
-  /** Only the block's own element (null when its tags are unbalanced). */
-  own: string | null
+/**
+ * One region per item of an ARCE page (tender call view or award page). On
+ * real pages the heading lives in `div.desc-item`, but the item's
+ * characteristics table (`table.features-table`) is a SIBLING of it, and on
+ * award pages the supplier, "Variación" and price lists sit in the same item
+ * container:
+ *
+ *   <div class="row item paginator-items">            ← item container
+ *     <div class="row"><div class="col-md-12">
+ *       <div class="desc-item"><h3>Ítem Nº&nbsp;1 … (Cód. Artículo 4472)</h3>
+ *         <ul class="list-inline"><li>Cantidad:</li>…</ul></div>
+ *       <table class="table features-table">…Potencia | 18000 BTU / H…</table>
+ *
+ * So the region is the closest item container of the heading (`.item` /
+ * `.paginator-items`, else its `.col-md-12` ancestor), never extending past the
+ * previous or next item heading; without a container, the document between one
+ * item heading and the next.
+ */
+interface ItemRegion {
+  /** Inner HTML of the item heading (h3/h4). */
+  heading: string
+  region: string
 }
 
-function descItemBlocks(html: string): DescItemBlock[] {
-  const starts: number[] = []
-  const descRegex = /class="[^"]*\bdesc-item\b[^"]*"/gi
-  let match: RegExpExecArray | null
-  while ((match = descRegex.exec(html)) !== null) {
-    // Back up to the "<" of the element that carries the class.
-    const lt = html.lastIndexOf('<', match.index)
-    starts.push(lt >= 0 ? lt : match.index)
+const ITEM_HEADING_RE = /<(h3|h4)\b[^>]*>([\s\S]*?)<\/\1>/gi
+
+function classTokens(openTag: string): string[] {
+  const m = openTag.match(/\bclass\s*=\s*["']([^"']*)["']/i)
+  return m ? m[1].split(/\s+/).filter(Boolean) : []
+}
+
+/** Start/end of the closest enclosing div at `at` whose classes satisfy `wanted` (looks back a few levels). */
+function enclosingDiv(html: string, at: number, wanted: (tokens: string[]) => boolean): { start: number; end: number } | null {
+  let cursor = at
+  for (let steps = 0; steps < 40; steps++) {
+    const start = html.lastIndexOf('<div', cursor - 1)
+    if (start < 0) return null
+    cursor = start
+    const tagEnd = html.indexOf('>', start)
+    if (tagEnd < 0) return null
+    if (!wanted(classTokens(html.slice(start, tagEnd + 1)))) continue
+    const end = elementEnd(html, start)
+    if (end !== null && end > at) return { start, end }
   }
-  return starts.map((start, i) => {
-    const next = i + 1 < starts.length ? starts[i + 1] : html.length
-    const ownEnd = elementEnd(html, start)
-    return {
-      slice: html.slice(start, next),
-      own: ownEnd !== null ? html.slice(start, Math.min(ownEnd, next)) : null,
-    }
+  return null
+}
+
+function itemRegions(html: string): ItemRegion[] {
+  const headings = Array.from(html.matchAll(ITEM_HEADING_RE))
+    .filter((m) => /buy-item-title-small|C[óo]d\.?\s*Art[íi]culo/i.test(m[2]))
+    .map((m) => ({ index: m.index ?? 0, end: (m.index ?? 0) + m[0].length, inner: m[2] }))
+  return headings.map((h, i) => {
+    const prevEnd = i > 0 ? headings[i - 1].end : 0
+    const nextStart = i + 1 < headings.length ? headings[i + 1].index : html.length
+    const container =
+      enclosingDiv(html, h.index, (t) => t.includes('item') || t.includes('paginator-items')) ??
+      enclosingDiv(html, h.index, (t) => t.includes('col-md-12'))
+    const start = container ? Math.max(container.start, prevEnd) : h.index
+    const end = container ? Math.min(container.end, nextStart) : nextStart
+    return { heading: h.inner, region: html.slice(start, end) }
   })
 }
 
@@ -365,106 +405,31 @@ function normLabel(label: string): string {
 }
 
 /**
- * The "Características" table of an item block as label → value ("Potencia" →
- * "18000 BTU / H"). Reads two-column rows of the tables inside the block,
- * skipping header rows. Labels keep their original spelling.
+ * The item's characteristics as label → value ("Potencia" → "18000 BTU / H"),
+ * from the `table.features-table` of its region (any table when none carries
+ * that class). Each row: label = td.col-md-3, value = td.col-md-9 (else the
+ * first two cells); header rows are skipped. The caption ("Características del
+ * Ítem Nº X") is a screen-reader label and is never used to match items.
  */
-export function extractCharacteristics(block: string): Record<string, string> {
+export function extractCharacteristics(region: string): Record<string, string> {
   const out: Record<string, string> = {}
-  for (const table of block.matchAll(/<table[^>]*>([\s\S]*?)<\/table>/gi)) {
-    for (const row of table[1].matchAll(/<tr[^>]*>([\s\S]*?)<\/tr>/gi)) {
-      const cells = Array.from(row[1].matchAll(/<t[hd][^>]*>([\s\S]*?)<\/t[hd]>/gi)).map((c) => stripTags(c[1]))
+  const tables = Array.from(region.matchAll(/<table\b([^>]*)>([\s\S]*?)<\/table>/gi))
+  const features = tables.filter((t) => /\bfeatures-table\b/i.test(t[1]))
+  for (const table of features.length > 0 ? features : tables) {
+    const body = table[2].replace(/<caption\b[\s\S]*?<\/caption>/gi, '').replace(/<thead\b[\s\S]*?<\/thead>/gi, '')
+    for (const row of body.matchAll(/<tr\b[^>]*>([\s\S]*?)<\/tr>/gi)) {
+      const cells = Array.from(row[1].matchAll(/<t([hd])\b([^>]*)>([\s\S]*?)<\/t[hd]>/gi))
       if (cells.length < 2) continue
-      const [label, value] = cells
+      const labelCell = cells.find((c) => /\bcol-md-3\b/.test(c[2])) ?? cells[0]
+      const valueCell = cells.find((c) => /\bcol-md-9\b/.test(c[2])) ?? cells[1]
+      const label = stripTags(labelCell[3])
+      const value = stripTags(valueCell[3])
       if (!label || !value) continue
       if (/^caracter[ií]sticas?$/i.test(label) || /^valor(es)?$/i.test(value)) continue
       out[label] = value
     }
   }
   return out
-}
-
-/**
- * A "Características del Ítem Nº X" modal: ARCE renders each item's
- * characteristics table in a Bootstrap-style modal that is NOT inside the item
- * block, and on award pages its number does not follow the block's item number
- * (block "Ítem Nº 5" opens "Características del Ítem Nº 2"). The block is tied
- * to its modal by the element that opens it (data-target / data-bs-target /
- * href / aria-controls → the modal's id).
- */
-interface CharacteristicsModal {
-  id: string
-  /** The "Ítem Nº X" of its title, when present. */
-  titleNumber: number | null
-  characteristics: Record<string, string>
-}
-
-const MODAL_TITLE_RE = /caracter[ií]sticas\s+del\s+[íi]tem\s*N(?:[ºo°]|ro\.?)?\s*(\d+)/i
-
-/** Every element with an id that holds a characteristics table, by id. */
-function characteristicsModals(html: string): Map<string, CharacteristicsModal> {
-  const out = new Map<string, CharacteristicsModal>()
-  for (const m of html.matchAll(/<([a-z][a-z0-9]*)\b[^>]*\bid\s*=\s*["']([^"']+)["'][^>]*>/gi)) {
-    const start = m.index ?? 0
-    // Cheap pre-check before measuring the element.
-    if (!/caracter[ií]sticas/i.test(html.slice(start, start + 6000))) continue
-    const end = elementEnd(html, start)
-    if (end === null) continue
-    const inner = html.slice(start, end)
-    if (!/caracter[ií]sticas/i.test(stripTags(inner))) continue
-    const characteristics = extractCharacteristics(inner)
-    if (Object.keys(characteristics).length === 0) continue
-    const title = stripTags(inner).match(MODAL_TITLE_RE)
-    out.set(m[2], { id: m[2], titleNumber: title ? Number(title[1]) : null, characteristics })
-  }
-  return out
-}
-
-/** Ids referenced by openers in `html` (data-target, data-bs-target, href="#…", aria-controls, data-modal). */
-function referencedIds(html: string): string[] {
-  const ids: string[] = []
-  const re = /\b(?:data-(?:bs-)?target|href|aria-controls|data-modal|data-id)\s*=\s*["']#?([A-Za-z][\w:.-]*)["']/gi
-  for (const m of html.matchAll(re)) ids.push(m[1])
-  return ids
-}
-
-/**
- * The characteristics of each item block, in order:
- *  1. the modal its opener points to (any page);
- *  2. on tender pages only, the modal titled with the same item number — and
- *     only when the page's modal numbers are unique and all belong to items;
- *  3. a characteristics table inside the block's own element that is not a
- *     modal of another item.
- * Otherwise {}: a table is never attached to the wrong item.
- */
-function blockCharacteristics(
-  html: string,
-  blocks: { block: DescItemBlock; itemNumber: number | null }[],
-  page: 'tender' | 'award'
-): Record<string, string>[] {
-  const modals = characteristicsModals(html)
-  const numbered = [...modals.values()].filter((m) => m.titleNumber !== null)
-  const itemNumbers = new Set(blocks.map((b) => b.itemNumber).filter((n): n is number => n !== null))
-  const titleNumbers = numbered.map((m) => m.titleNumber as number)
-  const numbersConsistent =
-    page === 'tender' &&
-    numbered.length > 0 &&
-    new Set(titleNumbers).size === titleNumbers.length &&
-    titleNumbers.every((n) => itemNumbers.has(n))
-
-  return blocks.map(({ block, itemNumber }) => {
-    for (const id of referencedIds(block.slice)) {
-      const modal = modals.get(id)
-      if (modal) return modal.characteristics
-    }
-    if (numbersConsistent && itemNumber !== null) {
-      const modal = numbered.find((m) => m.titleNumber === itemNumber)
-      if (modal) return modal.characteristics
-    }
-    const own = block.own ?? ''
-    if (own && !MODAL_TITLE_RE.test(stripTags(own))) return extractCharacteristics(own)
-    return {}
-  })
 }
 
 /** Every label/value pair of every `<ul class="list-inline">`, in document order. */
@@ -522,36 +487,13 @@ function extractItemName(headingHtml: string): string {
 function extractTenderItems(html: string): TenderItem[] {
   const items: TenderItem[] = []
 
-  // Primary: one entry per desc-item block (its heading + its own list-inline).
-  // Fallback: no desc-item wrappers — scan item headings directly, leaving the
-  // quantity null (there is no reliable block to read "Cantidad:" from).
-  const blocks = descItemBlocks(html)
-  const sources: { heading: string; block: string; desc: DescItemBlock | null }[] = []
-  if (blocks.length > 0) {
-    for (const desc of blocks) {
-      const block = desc.own ?? desc.slice
-      const h = block.match(/<(h3|h4)[^>]*>([\s\S]*?)<\/\1>/i)
-      if (h) sources.push({ heading: h[2], block, desc })
-    }
-  } else {
-    const headingRegex = /<(h3|h4)[^>]*>([\s\S]*?)<\/\1>/gi
-    let m: RegExpExecArray | null
-    while ((m = headingRegex.exec(html)) !== null) sources.push({ heading: m[2], block: '', desc: null })
-  }
-  // Characteristics live in modals outside the blocks (see blockCharacteristics).
+  // One region per item heading (see itemRegions): heading, lists and the
+  // features table of the same item.
+  const sources = itemRegions(html).map((r) => ({ heading: r.heading, block: r.region }))
   const itemNumberOf = (heading: string): number | null => {
     const n = stripTags(heading).match(/[íi]tem\s*N(?:[ºo°]|ro\.?)?\s*(\d+)/i)
     return n ? Number(n[1]) : null
   }
-  const withDesc = sources.filter((src): src is typeof src & { desc: DescItemBlock } => src.desc !== null)
-  const chars = blockCharacteristics(
-    html,
-    withDesc.map((src) => ({ block: src.desc, itemNumber: itemNumberOf(src.heading) })),
-    'tender'
-  )
-  const charsBySource = new Map<(typeof sources)[number], Record<string, string>>(
-    withDesc.map((src, i) => [src, chars[i]])
-  )
 
   let counter = 0
   for (const source of sources) {
@@ -580,7 +522,7 @@ function extractTenderItems(html: string): TenderItem[] {
       articleCode: codeMatch[1],
       quantity,
       unit,
-      characteristics: charsBySource.get(source) ?? {},
+      characteristics: block ? extractCharacteristics(block) : {},
       currency: currencyFromName(moneda),
     })
   }
@@ -736,30 +678,16 @@ const LINE_LABELS = new Set(['cantidad', PRICE_LABEL, ...TOTAL_LABELS, 'variacio
  */
 export function parseAwardLines(html: string, pageCurrency = 'UYU'): AwardLine[] {
   const lines: AwardLine[] = []
-  const blocks = descItemBlocks(html)
-  const numberOf = (desc: DescItemBlock): number | null => {
-    const h = (desc.own ?? desc.slice).match(/<h3[^>]*>([\s\S]*?)<\/h3>/i)
-    const n = h ? stripTags(h[1]).match(/[íi]tem\s*N(?:[ºo°]|ro\.?)?\s*(\d+)/i) : null
-    return n ? Number(n[1]) : null
-  }
-  // Linked through each block's opener only: on award pages the modal numbers
-  // do not follow the item numbers.
-  const charsPerBlock = blockCharacteristics(
-    html,
-    blocks.map((desc) => ({ block: desc, itemNumber: numberOf(desc) })),
-    'award'
-  )
-  blocks.forEach((desc, i) => {
-    const block = desc.own ?? desc.slice
-    const h3 = block.match(/<h3[^>]*>([\s\S]*?)<\/h3>/i)
-    const h3html = h3 ? h3[1] : ''
+  itemRegions(html).forEach(({ heading: h3html, region: block }, i) => {
     const h3text = stripTags(h3html)
     const codeMatch = h3text.match(/C[óo]d\.?\s*Art[íi]culo\s*(\d+)/i)
     const numberMatch = h3text.match(/[íi]tem\s*N(?:[ºo°]|ro\.?)?\s*(\d+)/i)
     const itemNumber = numberMatch ? Number(numberMatch[1]) : i + 1
     const name = extractItemName(h3html) || `Ítem ${itemNumber}`
     const articleCode = codeMatch ? codeMatch[1] : null
-    const characteristics = charsPerBlock[i]
+    // The features table of this item's container; on award pages its caption
+    // number can differ from the item number and is never used.
+    const characteristics = extractCharacteristics(block)
 
     const providers = providerHeadings(block)
     type Event = { index: number; provider?: { name: string; rut: string | null }; label?: string; value?: string }
