@@ -4,6 +4,8 @@ import type { ItemMarket } from '@/lib/market/analysis-doc'
 import { formatItemQuantity } from '@/lib/scraper/arce-parser'
 import type { CompetitorProfile } from '@/lib/scraper/market-intelligence'
 import { cn } from '@/lib/cn'
+import { priceBarModel } from '@/lib/market/price-bar'
+import { PriceBar } from './price-bar'
 
 // Mercado tab, per tender item (MKT1). Prices are unit prices WITHOUT IVA, as
 // ARCE publishes them ("Precio unitario sin impuestos"); the currency is always
@@ -119,8 +121,14 @@ const EXCLUSION_LABEL: Record<string, string> = {
   currency: 'otra moneda',
 }
 
-function ItemBlock({ market }: { market: ItemMarket }) {
+function ItemBlock({ market, yourPrice }: { market: ItemMarket; yourPrice?: number | null }) {
   const { item } = market
+  const outlierSet = new Set(market.outliers ?? [])
+  const bar = priceBarModel(
+    market.exact.filter((_, i) => !outlierSet.has(i)),
+    market.reference,
+    yourPrice
+  )
   const chars = characteristicsLabel(item.characteristics)
   const qty = formatItemQuantity(item.quantity)
   const outlierCount = market.outliers?.length ?? 0
@@ -153,9 +161,10 @@ function ItemBlock({ market }: { market: ItemMarket }) {
               ? referenceLine(market.reference)
               : 'Sin precios con las mismas características; mirá las de otras características abajo.'}
           </p>
+          {bar && <PriceBar model={bar} />}
           {market.exact.length > 0 && (
             <div className="mt-3">
-              <LinesTable lines={market.exact} outliers={new Set(market.outliers ?? [])} />
+              <LinesTable lines={market.exact} outliers={outlierSet} />
             </div>
           )}
         </>
