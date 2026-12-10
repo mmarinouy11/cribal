@@ -43,16 +43,41 @@ test('1–2 prices: no band nor marks, only the points; no prices: no bar', () =
   assert.equal(priceBarModel([], null), null)
 })
 
-test('"Tu precio" (for MKT2) is positioned and flagged when outside the scale', () => {
+test('"Tu precio" inside min–max: positioned on the plain scale', () => {
   const { kept } = withoutOutliers(block)
   const ref = referenceStats(kept)[0]
-  assert.deepEqual(priceBarModel(kept, ref, 19550)?.yourPrice, {
+  const model = priceBarModel(kept, ref, 19550)
+  assert.deepEqual(model?.yourPrice, {
     value: 19550,
     pct: ((19550 - 17614.75) / (22688.53 - 17614.75)) * 100,
     outside: null,
   })
-  assert.equal(priceBarModel(kept, ref, 15000)?.yourPrice?.outside, 'below')
-  assert.equal(priceBarModel(kept, ref, 25000)?.yourPrice?.pct, 100)
+  assert.deepEqual([model?.scaleMin, model?.scaleMax], [17614.75, 22688.53])
+  assert.deepEqual(model?.range, { lowPct: 0, highPct: 100 })
+})
+
+test('"Tu precio" outside min–max: the scale is extended (5 % margin) instead of sticking to the edge', () => {
+  const { kept } = withoutOutliers(block)
+  const ref = referenceStats(kept)[0]
+  const above = priceBarModel(kept, ref, 25000)
+  assert.ok(above?.yourPrice)
+  assert.equal(above.yourPrice.outside, 'above')
+  // Span 17.614,75 – 25.000 → margin 369,26; scale up to 25.369,26.
+  assert.equal(above.scaleMin, 17614.75)
+  assert.equal(above.scaleMax.toFixed(2), '25369.26')
+  assert.ok(above.yourPrice.pct > 90 && above.yourPrice.pct < 100)
+  assert.ok(above.range.highPct < above.yourPrice.pct) // the market max is left of it
+  assert.equal(above.min, 17614.75) // labels keep the market's min / max
+  assert.equal(above.max, 22688.53)
+
+  const below = priceBarModel(kept, ref, 15000)
+  assert.ok(below?.yourPrice)
+  assert.equal(below.yourPrice.outside, 'below')
+  assert.ok(below.scaleMin < 15000)
+  assert.ok(below.yourPrice.pct > 0 && below.yourPrice.pct < 10)
+  assert.ok(below.range.lowPct > below.yourPrice.pct)
+  // The market marks move with the scale.
+  assert.ok((below.median?.pct ?? 0) > 50)
 })
 
 test('percentile interpolation', () => {

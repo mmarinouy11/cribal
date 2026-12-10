@@ -10,6 +10,7 @@ import { getActiveCompany, getPageContext, loadOrgAccessLevel, recordPageAccess 
 import { marketLaunchBlock, QUOTE_READ_ONLY_TOOLTIP } from '@/lib/market/launch'
 import { QuoteSection } from '@/components/quote/quote-section'
 import { loadQuoteLines } from '@/lib/quote/load'
+import { quoteChangedAfterText } from '@/lib/proposal/stale'
 import { quoteReferenceOf, type QuoteReference } from '@/lib/quote/quote'
 import { scopedWhere } from '@/lib/authz/guards'
 import { opportunityOwner } from '@/lib/authz/records'
@@ -662,6 +663,7 @@ export default async function OpportunityDetailPage({
               savedProposal={savedProposal}
               initialMessages={proposalChatMessages}
               quoteLines={quoteLines.map(({ note: _note, ...line }) => line)}
+              quoteChangedAfterText={quoteChangedAfterText(proposalRow, quoteLines)}
               items={items}
             />
           </div>

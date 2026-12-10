@@ -200,7 +200,7 @@ export function QuoteSection({ opportunityId, items, lines, references, readOnly
                   ['Ítem', ''],
                   ['Descripción', ''],
                   ['Cant.', 'text-right'],
-                  ['Tu precio unit. (sin IVA)', 'min-w-[120px]'],
+                  ['Precio unit. sin IVA', 'min-w-[120px]'],
                   ['Moneda', ''],
                   ['IVA', ''],
                   ['Subtotal sin IVA', 'text-right'],
@@ -247,7 +247,7 @@ export function QuoteSection({ opportunityId, items, lines, references, readOnly
                           <button
                             type="button"
                             onClick={() => setOpen((o) => ({ ...o, [n]: !o[n] }))}
-                            className="mt-1 text-xs text-[#0e7490] hover:underline"
+                            className="mt-1 text-left text-xs text-[#0e7490] hover:underline"
                             aria-expanded={Boolean(open[n])}
                           >
                             {open[n] ? 'Ocultar marca, modelo y nota' : 'Marca, modelo y nota'}
@@ -315,10 +315,13 @@ export function QuoteSection({ opportunityId, items, lines, references, readOnly
                             <span className="text-[#94a3b8]">Sin análisis de mercado</span>
                           ) : ref ? (
                             <>
-                              <div>Mediana {formatPrice(ref.median, ref.currency)}</div>
+                              <div>
+                                Mediana <Money value={ref.median} currency={ref.currency} />
+                              </div>
                               <div className="text-[#94a3b8]">
-                                {ref.usualRange ? 'Rango habitual' : 'Rango'} {formatPrice(ref.low, ref.currency)} –{' '}
-                                {formatPrice(ref.high, ref.currency)}
+                                {ref.usualRange ? 'Rango habitual' : 'Rango'}{' '}
+                                <Money value={ref.low} currency={ref.currency} /> –{' '}
+                                <Money value={ref.high} currency={ref.currency} />
                               </div>
                             </>
                           ) : (
@@ -412,11 +415,18 @@ function SmallInput({
   )
 }
 
+/** An amount ("$ 19.605,90"): never split between the symbol and the number. */
+function Money({ value, currency }: { value: number; currency: string }) {
+  return <span className="whitespace-nowrap tabular-nums">{formatPrice(value, currency)}</span>
+}
+
 function Difference({ cmp, hasAnalysis }: { cmp: ReturnType<typeof quoteVsReference>; hasAnalysis: boolean }) {
   if (cmp.comparable && cmp.pctVsMedian !== null && cmp.position) {
     return (
       <div className={cmp.position === 'within' ? 'text-[#475569]' : 'text-[#b45309]'}>
-        <div className="font-medium tabular-nums">{formatPct(cmp.pctVsMedian)} vs mediana</div>
+        <div className="font-medium tabular-nums">
+          <span className="whitespace-nowrap">{formatPct(cmp.pctVsMedian)}</span> vs mediana
+        </div>
         <div>{POSITION_LABEL[cmp.position]}</div>
       </div>
     )
@@ -434,8 +444,11 @@ function QuoteSummary({ totals }: { totals: ReturnType<typeof quoteTotals> }) {
       </span>
       {totals.byCurrency.map((t) => (
         <span key={t.currency} className="tabular-nums">
-          Total sin IVA {formatPrice(t.subtotal, t.currency)} · IVA {formatPrice(t.iva, t.currency)} ·{' '}
-          <span className="font-semibold">Total con IVA {formatPrice(t.total, t.currency)}</span>
+          Total sin IVA <Money value={t.subtotal} currency={t.currency} /> · IVA{' '}
+          <Money value={t.iva} currency={t.currency} /> ·{' '}
+          <span className="font-semibold">
+            Total con IVA <Money value={t.total} currency={t.currency} />
+          </span>
         </span>
       ))}
       {totals.vsMedian && (

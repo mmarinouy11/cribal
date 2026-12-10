@@ -49,8 +49,9 @@ function text(value: string, max: number, label: string): string | null {
 }
 
 /**
- * Save the quote of one item (create or update). An empty line (no price,
- * brand, model nor note) is removed. Returns the saved line, or null when removed.
+ * Save the quote of one item (create or update). An emptied line is kept
+ * (with no price) rather than deleted, so every change leaves an updatedAt —
+ * the Propuesta tab uses it to warn when the text predates the quote.
  */
 export async function upsertQuoteLine(
   opportunityId: string,
@@ -73,11 +74,6 @@ export async function upsertQuoteLine(
     const note = text(input.note, MAX_NOTE, 'Nota')
 
     const key = { opportunityId_itemNumber: { opportunityId, itemNumber: item.itemNumber } }
-    if (unitPrice === null && !brand && !model && !note) {
-      await prisma.quoteLine.deleteMany({ where: scopedWhere(scope, { opportunityId, itemNumber: item.itemNumber }) })
-      revalidatePath(`/oportunidades/${opportunityId}`)
-      return null
-    }
     const data = {
       articleCode: item.articleCode,
       unitPrice,

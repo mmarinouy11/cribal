@@ -12,6 +12,7 @@ import {
 } from '@/lib/actions/proposals'
 import type { ProposalBranding } from '@/lib/export/proposal-docx'
 import { quoteDocument, unpricedItemCount, type QuoteExportLine } from '@/lib/quote/export'
+import { completionMarkers } from '@/lib/proposal/markers'
 import type { TenderItem } from '@/lib/scraper/arce-parser'
 import { AiMarkdown } from '@/components/ui/ai-markdown'
 
@@ -41,6 +42,8 @@ interface ProposalGeneratorProps {
   /** "Mi cotización" (MKT2): priced items go into the Word document as a table. */
   quoteLines?: QuoteExportLine[]
   items?: TenderItem[]
+  /** The quote was saved after the text was generated (lib/proposal/stale.ts). */
+  quoteChangedAfterText?: boolean
 }
 
 const EDIT_SUGGESTIONS = [
@@ -58,6 +61,7 @@ export function ProposalGenerator({
   initialMessages,
   quoteLines = [],
   items = [],
+  quoteChangedAfterText = false,
 }: ProposalGeneratorProps) {
   const [proposal, setProposal] = useState<string>(savedProposal ?? '')
   const [messages, setMessages] = useState<ChatMessage[]>(initialMessages)
@@ -78,6 +82,8 @@ export function ProposalGenerator({
   const quote = quoteDocument(quoteLines, items)
   const unpriced = quote ? unpricedItemCount(quoteLines, items) : 0
   const canExport = hasProposal || quote !== null
+  // Data the AI could not take from any source (lib/proposal/markers.ts).
+  const pendingData = completionMarkers(proposal)
 
   // Auto-resize the proposal editor to fit its content.
   useEffect(() => {
@@ -199,6 +205,23 @@ export function ProposalGenerator({
             </p>
           )}
 
+          {quoteChangedAfterText && hasProposal && (
+            <div
+              role="status"
+              className="flex flex-wrap items-center justify-between gap-2 rounded-lg border border-amber-200 bg-amber-50 px-3 py-2 text-sm text-[#92400e]"
+            >
+              <span>
+                La cotización cambió después de generar el texto: regeneralo para que la sección económica quede
+                coherente.
+              </span>
+              {canManage && (
+                <Button variant="secondary" onClick={() => void runGeneration()} disabled={isGenerating}>
+                  {isGenerating ? 'Generando…' : 'Regenerar'}
+                </Button>
+              )}
+            </div>
+          )}
+
           <textarea
             ref={editorRef}
             value={proposal}
@@ -236,6 +259,21 @@ export function ProposalGenerator({
               </Button>
             )}
           </div>
+          {pendingData.length > 0 && (
+            <div role="status" className="rounded-lg border border-amber-200 bg-amber-50 px-3 py-2 text-sm text-[#92400e]">
+              <p className="font-medium">
+                Hay {pendingData.length} {pendingData.length === 1 ? 'dato' : 'datos'} para completar antes de enviar
+              </p>
+              <ul className="mt-1 list-disc pl-5 text-xs">
+                {pendingData.map((label) => (
+                  <li key={label}>{label}</li>
+                ))}
+              </ul>
+              <p className="mt-1 text-xs">
+                Reemplazá cada [COMPLETAR: …] en el texto; en el Word quedan resaltados en amarillo.
+              </p>
+            </div>
+          )}
           {quote ? (
             <p className="text-xs text-[#6b7280]">
               El documento incluye la tabla de cotización ({quote.rows.length}{' '}
