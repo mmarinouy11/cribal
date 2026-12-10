@@ -8,6 +8,7 @@ import { priceBarModel } from '@/lib/market/price-bar'
 import { PriceBar } from './price-bar'
 import { ItemConditionsText } from './item-conditions'
 import { matchSummaryText, matchTooltip } from '@/lib/market/match-text'
+import { genericReferences, genericReferenceText, type GenericReference } from '@/lib/market/generic-reference'
 import { AnalyzeArticleButton } from './analyze-article-button'
 import { analysisSummaryLine, itemCoverageMessage, itemCoverageText } from '@/lib/market/coverage'
 import { articleJobState, type MarketDocV2 } from '@/lib/market/analysis-doc'
@@ -203,12 +204,15 @@ function ItemBlock({
   opportunityId,
   coverageDoc,
   launchBlock,
+  generic,
 }: {
   market: ItemMarket
   quote?: QuoteLineView
   opportunityId: string
   coverageDoc: CoverageDoc
   launchBlock: ReadOnlyReason | null
+  /** Same comparable awards as other items, without the conditions that tell them apart. */
+  generic?: GenericReference
 }) {
   const { item } = market
   // Why there are no comparable prices, from the per-code coverage (v3 documents).
@@ -269,6 +273,12 @@ function ItemBlock({
               ? referenceLine(market.reference)
               : 'Sin precios con las mismas características; mirá las de otras características abajo.'}
           </p>
+          {generic && (
+            <p className="mt-1 flex items-start gap-1.5 text-xs text-[#92400e]" role="note">
+              <i className="ti ti-info-circle mt-0.5 shrink-0" aria-hidden />
+              {genericReferenceText(generic)}
+            </p>
+          )}
           {bar && <PriceBar model={bar} />}
           <YourPriceLine quote={quote} comparison={comparison} opportunityId={opportunityId} />
           {market.exact.length > 0 && (
@@ -336,6 +346,8 @@ export function ItemMarketView({
   analyzedAt: string
   awardsAnalysed: number
 }) {
+  // Items sharing the same awards without the conditions that tell them apart.
+  const generic = genericReferences(items)
   return (
     <div className="space-y-5">
       <p className="text-xs text-[#6b7280]">
@@ -365,6 +377,7 @@ export function ItemMarketView({
             opportunityId={opportunityId}
             coverageDoc={coverageDoc}
             launchBlock={launchBlock}
+            generic={generic.get(market.item.itemNumber)}
           />
         ))
       )}
