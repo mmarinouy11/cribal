@@ -9,6 +9,8 @@ import { prisma } from '@/lib/db/prisma'
 import { getActiveCompany, getPageContext, loadOrgAccessLevel, recordPageAccess } from '@/lib/authz/request-context'
 import { marketLaunchBlock, QUOTE_READ_ONLY_TOOLTIP } from '@/lib/market/launch'
 import { QuoteSection } from '@/components/quote/quote-section'
+import { ComplianceChecklist } from '@/components/compliance/compliance-checklist'
+import { isCheckStatus } from '@/lib/compliance/checks'
 import { loadQuoteLines } from '@/lib/quote/load'
 import { quoteChangedAfterText } from '@/lib/proposal/stale'
 import { FRAMEWORK_NOTICE, isFrameworkAgreement } from '@/lib/opportunities/framework'
@@ -181,6 +183,21 @@ export default async function OpportunityDetailPage({
   const chatMessages = chatRow?.messages ?? []
 
   const savedProposal: string | null = proposalRow?.fullText ?? null
+
+  // The compliance checklist (Propuesta tab): the company's checks on the pliego's requirements.
+  const requirementChecks =
+    tab === 'propuesta'
+      ? (
+          await prisma.requirementCheck.findMany({
+            where: scopedWhere(scope, { opportunityId: opportunity.id }),
+            select: { requirementKey: true, status: true, note: true, updatedAt: true },
+          })
+        ).flatMap((c) =>
+          isCheckStatus(c.status)
+            ? [{ requirementKey: c.requirementKey, status: c.status, note: c.note, updatedAt: c.updatedAt.toISOString() }]
+            : []
+        )
+      : []
   const proposalChatMessages = (proposalChatRow?.messages ?? []).map((m) => ({
     id: m.id,
     role: m.role,
@@ -692,6 +709,17 @@ export default async function OpportunityDetailPage({
 
         {tab === 'propuesta' && (
           <div className="space-y-6">
+            <ComplianceChecklist
+              opportunityId={opportunity.id}
+              conditionsStatus={tenderConditions?.status ?? null}
+              conditions={tenderConditions?.conditions ?? null}
+              arceOpening={arceOpening ? wallIsoOf(arceOpening) : null}
+              checks={requirementChecks}
+              coveredKeys={null}
+              proposalText={savedProposal}
+              quoteIssues={[]}
+              readOnlyTooltip={marketBlock ? QUOTE_READ_ONLY_TOOLTIP[marketBlock] : null}
+            />
             <QuoteSection
               opportunityId={opportunity.id}
               items={items}
@@ -699,6 +727,7 @@ export default async function OpportunityDetailPage({
               references={quoteReferences}
               readOnlyTooltip={marketBlock ? QUOTE_READ_ONLY_TOOLTIP[marketBlock] : null}
             />
+            <div id="propuesta-texto" className="scroll-mt-24" />
             <ProposalGenerator
               opportunityId={opportunity.id}
               opportunity={{ title: opportunity.title, organismo: opportunity.organismo ?? '' }}
