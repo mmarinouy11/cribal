@@ -139,3 +139,34 @@ test('framework agreements: currencies come from the quoted items (there are no 
   assert.match(summary ?? '', /Monedas: UYU\./)
   assert.match(itemsPromptList(cm, []), /- Ítem 1: ANAFE A GAS — sin cantidad — no cotizado/)
 })
+
+// CD 126/2026 (aire acondicionado): the text named "Samsung, Philips, Dolce
+// Gusto y GT Bicycles" — every brand of the profile, related or not.
+test('CD 126/2026: only the profile brands related to the call (or none)', () => {
+  assert.match(
+    NO_INVENTION_RULES,
+    /Marcas: de las marcas que figuren en el perfil de la empresa, mencioná SOLO las relacionadas con el rubro y los artículos de este llamado \(mirá "Ítems del llamado"\); si ninguna se relaciona, no menciones marcas\. Nunca enumeres el portafolio completo de la empresa\./
+  )
+  for (const prompt of [proposalSystemPrompt(true), proposalSystemPrompt(false), proposalEditSystemPrompt(true)]) {
+    assert.ok(prompt.includes(NO_INVENTION_RULES))
+  }
+  // The model gets what it needs to decide: the profile and the call's articles side by side.
+  const aires: TenderItem[] = [
+    {
+      itemNumber: 1,
+      name: 'EQUIPO DE AIRE ACONDICIONADO SPLIT',
+      articleCode: '4472',
+      quantity: '4,00 UNIDAD',
+      unit: 'UNIDAD',
+      characteristics: { Potencia: '18000 BTU / H' },
+    },
+  ]
+  const message = proposalUserMessage(
+    'Empresa: Visuar Uruguay\nDiferenciadores: representantes de Samsung, Philips, Dolce Gusto y GT Bicycles',
+    null,
+    null,
+    itemsPromptList(aires, [])
+  )
+  assert.match(message, /Samsung, Philips, Dolce Gusto y GT Bicycles/)
+  assert.match(message, /- Ítem 1: EQUIPO DE AIRE ACONDICIONADO SPLIT — Potencia 18\.000 BTU\/h/)
+})
