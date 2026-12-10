@@ -101,17 +101,16 @@ async function main(): Promise<void> {
     }
 
     if (apply) {
-      const outcome = await generateTenderConditions(tenderId, { force: ids !== null })
+      const { outcome, inputTokens, outputTokens } = await generateTenderConditions(tenderId, { force: ids !== null })
       totals[outcome]++
+      // Every model call of this run, also failed and repair ones.
+      totals.inputTokens += inputTokens
+      totals.outputTokens += outputTokens
       const row = await prisma.tenderConditions.findUnique({
         where: { globalTenderId: tenderId },
-        select: { inputTokens: true, outputTokens: true, error: true },
+        select: { error: true },
       })
-      if (outcome === 'READY') {
-        totals.inputTokens += row?.inputTokens ?? 0
-        totals.outputTokens += row?.outputTokens ?? 0
-      }
-      console.log(`   → ${outcome}${outcome === 'FAILED' && row?.error ? `: ${row.error.slice(0, 300)}` : ''}`)
+      console.log(`   → ${outcome} (${inputTokens}+${outputTokens} tokens)${outcome === 'FAILED' && row?.error ? `: ${row.error.slice(0, 300)}` : ''}`)
       if (outcome === 'READY' && row?.error?.startsWith('warnings:')) {
         const warnings = row.error.slice('warnings:'.length).split(' | ').map((w) => w.trim())
         totals.warnings += warnings.length

@@ -6,7 +6,7 @@ import { conditionsSchema } from '../schema'
 import { MAX_QUOTE_CHARS, normalizeConditionsInput, truncateQuote } from '../normalize'
 import { quoteAppears } from '../verify'
 import type Anthropic from '@anthropic-ai/sdk'
-import { extractConditions, ExtractionError, warningsText, type ConditionsClient } from '../generate'
+import { carriedTokens, extractConditions, ExtractionError, warningsText, type ConditionsClient } from '../generate'
 
 // The shapes of the first real production run (12/2026): the zod errors that
 // made 3 of 4 extractions FAILED, rebuilt on the sample answer.
@@ -159,4 +159,11 @@ test('extraction: still invalid after the repair → ExtractionError carrying ev
     assert.match(error.message, /también tras reparar/)
     return true
   })
+})
+
+test('tokens: retries of a FAILED / PENDING row add up; a new cycle after READY starts at zero', () => {
+  assert.deepEqual(carriedTokens(null), { inputTokens: 0, outputTokens: 0 })
+  assert.deepEqual(carriedTokens({ status: 'FAILED', inputTokens: 5302, outputTokens: 1843 }), { inputTokens: 5302, outputTokens: 1843 })
+  assert.deepEqual(carriedTokens({ status: 'PENDING', inputTokens: null, outputTokens: null }), { inputTokens: 0, outputTokens: 0 })
+  assert.deepEqual(carriedTokens({ status: 'READY', inputTokens: 5302, outputTokens: 1843 }), { inputTokens: 0, outputTokens: 0 })
 })

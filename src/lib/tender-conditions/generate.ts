@@ -25,6 +25,27 @@ const DOCUMENT_PACE_MS = 500
 
 export type GenerationOutcome = 'READY' | 'NO_DOCUMENTS' | 'FAILED' | 'UNCHANGED'
 
+/** One generation run: its outcome and the tokens it spent (every model call, also failed ones). */
+export interface GenerationResult {
+  outcome: GenerationOutcome
+  inputTokens: number
+  outputTokens: number
+}
+
+/**
+ * Tokens already spent on this extraction by earlier attempts (retries of a
+ * PENDING / FAILED row add up; a new cycle after READY / NO_DOCUMENTS starts
+ * from zero). Pure.
+ */
+export function carriedTokens(
+  previous: { status: string; inputTokens: number | null; outputTokens: number | null } | null
+): { inputTokens: number; outputTokens: number } {
+  const retrying = previous !== null && (previous.status === 'FAILED' || previous.status === 'PENDING' || previous.status === 'RUNNING')
+  return retrying
+    ? { inputTokens: previous.inputTokens ?? 0, outputTokens: previous.outputTokens ?? 0 }
+    : { inputTokens: 0, outputTokens: 0 }
+}
+
 function delay(ms: number): Promise<void> {
   return new Promise((resolve) => setTimeout(resolve, ms))
 }
@@ -202,13 +223,16 @@ export function storedConditions(
  * READY row has the same sourceHash and schema version (unless `force`).
  * Never throws: the outcome is saved in the row (FAILED with the error).
  */
-export async function generateTenderConditions(tenderId: string, opts: { force?: boolean } = {}): Promise<GenerationOutcome> {
+export async function generateTenderConditions(tenderId: string, opts: { force?: boolean } = {}): Promise<GenerationResult> {
+  const spent = { inputTokens: 0, outputTokens: 0 }
+  const result = (outcome: GenerationOutcome): GenerationResult => ({ outcome, ...spent })
   const tender = await prisma.globalTender.findUnique({
     where: { tenderId },
     select: { tenderId: true, title: true, detailHtml: true, tenderItems: true, rssContent: true },
   })
-  if (!tender) return 'FAILED'
+  if (!tender) return result('FAILED')
   const previous = await prisma.tenderConditions.findUnique({ where: { globalTenderId: tenderId } })
+  const carried = carriedTokens(previous)
   await prisma.tenderConditions.upsert({
     where: { globalTenderId: tenderId },
     create: { globalTenderId: tenderId, status: 'RUNNING', schemaVersion: SCHEMA_VERSION, attempts: 1 },
@@ -223,7 +247,7 @@ export async function generateTenderConditions(tenderId: string, opts: { force?:
         where: { globalTenderId: tenderId },
         data: { status: 'NO_DOCUMENTS', sourceHash: hash, schemaVersion: SCHEMA_VERSION, generatedAt: new Date() },
       })
-      return 'NO_DOCUMENTS'
+      return result('NO_DOCUMENTS')
     }
     if (
       !opts.force &&
@@ -232,7 +256,7 @@ export async function generateTenderConditions(tenderId: string, opts: { force?:
       previous.schemaVersion === SCHEMA_VERSION
     ) {
       await prisma.tenderConditions.update({ where: { globalTenderId: tenderId }, data: { status: 'READY' } })
-      return 'UNCHANGED'
+      return result('UNCHANGED')
     }
     if (previous?.status === 'READY') {
       // No history in the database: the replaced version goes to the log.
@@ -242,10 +266,21 @@ export async function generateTenderConditions(tenderId: string, opts: { force?:
         ).slice(0, 4000)}`
       )
     }
-    const { data, inputTokens, outputTokens, warnings } = await extractConditions(
+    const extraction = await extractConditions(
       { title: tender.title ?? tenderId, organismo: null, items: tenderItemsFromJson(tender.tenderItems) },
       docs
-    )
+    ).catch((error: unknown) => {
+      if (error instanceof ExtractionError) {
+        spent.inputTokens = error.inputTokens
+        spent.outputTokens = error.outputTokens
+      }
+      throw error
+    })
+    const { data, warnings } = extraction
+    spent.inputTokens = extraction.inputTokens
+    spent.outputTokens = extraction.outputTokens
+    const inputTokens = carried.inputTokens + spent.inputTokens
+    const outputTokens = carried.outputTokens + spent.outputTokens
     const { stored, verification } = storedConditions(data, docs)
     await prisma.tenderConditions.update({
       where: { globalTenderId: tenderId },
@@ -265,13 +300,27 @@ export async function generateTenderConditions(tenderId: string, opts: { force?:
       `[CRIBAL][CONDICIONES] ${tenderId}: listo (${docs.length} documento(s), ${verification.verified}/${verification.total} citas verificadas, ${inputTokens}+${outputTokens} tokens)`
     )
     if (warnings.length) console.warn(`[CRIBAL][CONDICIONES] ${tenderId}: ${warnings.length} aviso(s): ${warnings.join(' | ')}`)
-    return 'READY'
+    return result('READY')
   } catch (error) {
     const message = error instanceof Error ? error.message : String(error)
-    console.error(`[CRIBAL][CONDICIONES] ${tenderId}: falló — ${message}`)
+    const tokens = spent.inputTokens + spent.outputTokens > 0 ? ` (${spent.inputTokens}+${spent.outputTokens} tokens gastados)` : ''
+    console.error(`[CRIBAL][CONDICIONES] ${tenderId}: falló — ${message}${tokens}`)
     await prisma.tenderConditions
-      .update({ where: { globalTenderId: tenderId }, data: { status: 'FAILED', error: message.slice(0, 2000) } })
+      .update({
+        where: { globalTenderId: tenderId },
+        data: {
+          status: 'FAILED',
+          error: message.slice(0, 2000),
+          // Failed attempts count too: the next retry adds onto these.
+          ...(spent.inputTokens + spent.outputTokens > 0
+            ? {
+                inputTokens: carried.inputTokens + spent.inputTokens,
+                outputTokens: carried.outputTokens + spent.outputTokens,
+              }
+            : {}),
+        },
+      })
       .catch(() => undefined)
-    return 'FAILED'
+    return result('FAILED')
   }
 }
