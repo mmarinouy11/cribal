@@ -71,7 +71,7 @@ test('quotes are found despite case, accents, spacing and line breaks; invented 
 test('sample pliego: every citation checked by code — 12 of 13 verified, the invented one is kept unverified', () => {
   const data = conditionsSchema.parse(answer)
   const { stored, verification } = storedConditions(data, [{ name: 'pliego.pdf', url: 'u', text: pliego, pages: null }])
-  assert.deepEqual(verification, { total: 13, verified: 12 })
+  assert.deepEqual(verification, { total: 13, verified: 12, valueMismatches: 0 })
   const iso = stored.requirements.find((r) => r.key === 'certificado-iso-9001')
   assert.equal(iso?.citation.verified, false) // the data stays, flagged
   assert.equal(stored.dates.opening?.citation.verified, true) // "PLIEGO.PDF": document names are case-insensitive

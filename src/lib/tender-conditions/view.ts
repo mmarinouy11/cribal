@@ -1,6 +1,7 @@
 import { formatClosingDateTime, formatWallDate } from '@/lib/dates'
 import { storedConditionsSchema, type StoredConditions } from './stored'
 import type { Requirement } from './schema'
+import { trustedValue } from './value-check'
 
 // Reading the stored conditions for the ficha and the AI consumers. Pure.
 
@@ -70,31 +71,48 @@ export const VAT_LABEL: Record<'SIN_IVA' | 'CON_IVA' | 'DESGLOSADO', string> = {
  * proposal): summary, how to quote, key dates and requirements. The only
  * source about this call's terms for those prompts.
  */
+const UNVERIFIED = 'el pliego lo menciona, pero el dato no figura en la cita (no lo afirmes)'
+
 export function conditionsPromptText(c: StoredConditions): string {
   const lines: string[] = ['Resumen:', c.summaryMd.trim()]
+  if (c.openingHeld) {
+    const o = c.openingHeld
+    lines.push(
+      `Apertura ya realizada (según ${o.citation.document})${o.date ? `: ${formatWallIso(o.date)}` : ''}${
+        o.offersCount !== null ? `, ${o.offersCount} oferta(s)` : ''
+      }.`
+    )
+  }
   const q = c.quoting
   const quoting = [
     q.currency && `Moneda: ${CURRENCY_LABEL[q.currency.value]}`,
     q.vatBasis && `IVA: ${VAT_LABEL[q.vatBasis.value]}`,
     q.partialItemsAllowed && `Cotización parcial: ${q.partialItemsAllowed.value ? 'permitida' : 'no permitida'}`,
-    q.maxPrice && `Precio máximo: ${q.maxPrice.value}`,
+    q.maxPrice && `Precio máximo: ${trustedValue(q.maxPrice) ? q.maxPrice.value : UNVERIFIED}`,
     q.priceAdjustment && `Ajuste de precios: ${q.priceAdjustment.value}`,
   ].filter(Boolean)
   if (quoting.length) lines.push('Cómo cotizar:', ...quoting.map((l) => `- ${l}`))
   const d = c.dates
+  // A date / number not written in its own citation is not passed on as a fact.
   const dates = [
-    d.siteVisit && `Visita: ${formatWallIso(d.siteVisit.value)}`,
-    d.questionsDeadline && `Consultas hasta: ${formatWallIso(d.questionsDeadline.value)}`,
-    d.opening && `Apertura: ${formatWallIso(d.opening.value)}`,
-    d.deliveryMaxDays && `Plazo máximo de entrega: ${d.deliveryMaxDays.value} días`,
-    d.offerValidityDays && `Mantenimiento de oferta: ${d.offerValidityDays.value} días`,
+    d.siteVisit && `Visita: ${trustedValue(d.siteVisit) ? formatWallIso(d.siteVisit.value) : UNVERIFIED}`,
+    d.questionsDeadline &&
+      `Consultas hasta: ${trustedValue(d.questionsDeadline) ? formatWallIso(d.questionsDeadline.value) : UNVERIFIED}`,
+    d.opening && `Apertura: ${trustedValue(d.opening) ? formatWallIso(d.opening.value) : UNVERIFIED}`,
+    d.deliveryMaxDays &&
+      `Plazo máximo de entrega: ${trustedValue(d.deliveryMaxDays) ? `${d.deliveryMaxDays.value} días` : UNVERIFIED}`,
+    d.offerValidityDays &&
+      `Mantenimiento de oferta: ${trustedValue(d.offerValidityDays) ? `${d.offerValidityDays.value} días` : UNVERIFIED}`,
   ].filter(Boolean)
   if (dates.length) lines.push('Fechas clave:', ...dates.map((l) => `- ${l}`))
-  if (c.requirements.length) {
+  if (c.requirementsMissing) {
+    lines.push('Requisitos: no se pudieron extraer; no afirmes qué requisitos pide el pliego.')
+  } else if (c.requirements.length) {
     lines.push('Requisitos:')
     for (const r of c.requirements) {
       const flags = [r.exclusionary ? 'excluyente' : null, r.mandatory ? 'obligatorio' : 'opcional'].filter(Boolean)
-      lines.push(`- ${r.title} (${flags.join(', ')})${r.detail ? `: ${r.detail}` : ''}`)
+      const due = r.dueAt && r.citation.valueVerified !== false ? `, hasta ${formatWallIso(r.dueAt)}` : ''
+      lines.push(`- ${r.title} (${flags.join(', ')}${due})${r.detail ? `: ${r.detail}` : ''}`)
     }
   }
   if (c.evaluationCriteria.length) {

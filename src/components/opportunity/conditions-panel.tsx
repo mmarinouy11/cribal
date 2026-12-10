@@ -11,6 +11,7 @@ import { regenerateConditions, retryConditions } from '@/lib/actions/opportuniti
 import type { ConditionsAnalysis } from '@/lib/conditions'
 import type { Citation } from '@/lib/tender-conditions/schema'
 import type { StoredConditions } from '@/lib/tender-conditions/stored'
+import { DOCUMENT_KIND_LABEL } from '@/lib/tender-conditions/document-kind'
 import {
   CATEGORY_LABEL,
   CURRENCY_LABEL,
@@ -63,12 +64,26 @@ function CitationDetails({ citation }: { citation: Citation }) {
   )
 }
 
+function ValueNotInQuote() {
+  return (
+    <span
+      className="rounded bg-amber-100 px-1.5 py-0.5 text-[11px] font-medium text-amber-800"
+      title="La cita existe, pero no contiene este dato: no se usa para alertas ni para el checklist."
+    >
+      Valor no encontrado en la cita
+    </span>
+  )
+}
+
 function Fact({ label, value, citation }: { label: string; value: ReactNode; citation: Citation | null }) {
   return (
     <div className="py-1.5">
-      <div className="flex flex-col gap-0.5 sm:flex-row sm:gap-2">
+      <div className="flex flex-col gap-0.5 sm:flex-row sm:items-center sm:gap-2">
         <span className="shrink-0 text-sm font-semibold text-[#0c1e3c]">{label}:</span>
-        <span className="text-sm text-[#334155]">{value}</span>
+        <span className={`text-sm ${citation?.valueVerified === false ? 'text-[#94a3b8] line-through' : 'text-[#334155]'}`}>
+          {value}
+        </span>
+        {citation?.valueVerified === false && <ValueNotInQuote />}
       </div>
       {citation && <CitationDetails citation={citation} />}
     </div>
@@ -135,10 +150,27 @@ function StructuredConditions({ c }: { c: StoredConditions }) {
 
   return (
     <div className="space-y-5">
+      {c.openingHeld && (
+        <div className="rounded-md border border-blue-200 bg-blue-50 p-2.5 text-sm text-[#0c1e3c]">
+          <span className="font-medium">El llamado ya tuvo su apertura</span>
+          {c.openingHeld.date && ` el ${formatWallIso(c.openingHeld.date)}`}
+          {c.openingHeld.offersCount !== null && ` · ${c.openingHeld.offersCount} oferta(s)`}
+          <CitationDetails citation={c.openingHeld.citation} />
+        </div>
+      )}
+
       <AiMarkdown className="text-[#334155]">{c.summaryMd}</AiMarkdown>
 
       {quoting.length > 0 && <Section title="Cómo cotizar">{quoting}</Section>}
       {dates.length > 0 && <Section title="Fechas clave">{dates}</Section>}
+
+      {c.requirementsMissing && (
+        <Section title="Requisitos">
+          <p className="rounded-md border border-amber-200 bg-amber-50 p-2.5 text-sm text-amber-900">
+            No pudimos extraer los requisitos; probá Regenerar.
+          </p>
+        </Section>
+      )}
 
       {groups.length > 0 && (
         <Section title="Requisitos">
@@ -164,6 +196,7 @@ function StructuredConditions({ c }: { c: StoredConditions }) {
                           {r.mandatory ? 'Obligatorio' : 'Opcional'}
                         </span>
                         {r.dueAt && <span className="text-xs text-[#64748b]">hasta {formatWallIso(r.dueAt)}</span>}
+                        {r.dueAt && r.citation.valueVerified === false && <ValueNotInQuote />}
                       </div>
                       {r.detail && <p className="mt-1 text-sm text-[#475569]">{r.detail}</p>}
                       <CitationDetails citation={r.citation} />
@@ -193,10 +226,12 @@ function StructuredConditions({ c }: { c: StoredConditions }) {
               <a href={doc.url} target="_blank" rel="noreferrer" className="text-[#0891b2] hover:underline">
                 {doc.name}
               </a>
+              {doc.kind && ` (${DOCUMENT_KIND_LABEL[doc.kind]})`}
             </span>
           ))}
           {' · '}
-          {c.verification.verified} de {c.verification.total} citas verificadas en el texto del documento.
+          {c.verification.verified} de {c.verification.total} citas verificadas en el texto del documento
+          {c.verification.valueMismatches ? ` · ${c.verification.valueMismatches} dato(s) que no figuran en su cita` : ''}.
         </p>
       )}
     </div>

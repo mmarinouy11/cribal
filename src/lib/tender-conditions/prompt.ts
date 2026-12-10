@@ -1,5 +1,6 @@
 import { characteristicsLabel } from '@/lib/market/award-matching'
 import type { TenderItem } from '@/lib/scraper/arce-parser'
+import { DOCUMENT_KIND_LABEL, type DocumentKind } from './document-kind'
 
 // The prompt of the structured extraction (pure, tested). It asks only for the
 // OBJECTIVE conditions of the call: nothing about any company's fit or risks
@@ -7,6 +8,8 @@ import type { TenderItem } from '@/lib/scraper/arce-parser'
 // documents do not say is null.
 
 export const CONDITIONS_TOOL_NAME = 'registrar_condiciones'
+/** Second call: only the requirements (their own minimal schema). */
+export const REQUIREMENTS_TOOL_NAME = 'report_requirements'
 
 /** Characters of document text sent to the model, in total (pliego first). */
 export const DOCUMENTS_BUDGET = 120_000
@@ -17,27 +20,36 @@ export interface SourceDocument {
   text: string
   /** Text per page (PDF), for citations with a page number; null otherwise. */
   pages: string[] | null
+  /** What the document is (by name, corrected by content); absent = unknown. */
+  kind?: DocumentKind
 }
 
-export const CONDITIONS_SYSTEM = `Extraés las condiciones OBJETIVAS de un llamado de compras del Estado uruguayo a partir de sus documentos (pliego, anexos, aclaraciones). Registrá el resultado con la herramienta "${CONDITIONS_TOOL_NAME}".
+export const CONDITIONS_SYSTEM = `Extraés las condiciones OBJETIVAS de un llamado de compras del Estado uruguayo a partir de sus documentos (pliego, anexos, aclaraciones). Se registran en dos pasos: "${CONDITIONS_TOOL_NAME}" (resumen, cómo cotizar, fechas clave, criterios de evaluación) y "${REQUIREMENTS_TOOL_NAME}" (la lista de requisitos para presentarse). Cada mensaje indica cuál usar.
 
 REGLAS (obligatorias):
 - Solo lo que dicen los documentos. Todo dato desconocido va null; nunca inventes ni completes con lo "habitual".
-- Formato de la herramienta: "requirements" y "evaluationCriteria" son arrays JSON (nunca un texto con JSON adentro). Un campo de "quoting" o "dates" sin dato es null entero, nunca { "value": null, … }.
+- Formato de las herramientas: "requirements" y "evaluationCriteria" son arrays JSON (nunca un texto con JSON adentro). Un campo de "quoting" o "dates" sin dato es null entero, nunca { "value": null, … }.
 - Cada dato lleva una cita: "document" es el nombre EXACTO del documento (tal como aparece en "=== DOCUMENTO: … ==="), "page" el número de "[Página N]" donde está (null si el documento no tiene páginas marcadas) y "quote" un fragmento LITERAL copiado del documento, corto (máximo 300 caracteres), sin parafrasear.
 - No evalúes a ninguna empresa: nada de encaje, riesgos ni recomendaciones para un oferente.
 - "exclusionary" es true solo si el documento dice expresamente que no cumplir el requisito descalifica la oferta (ej.: "será causal de rechazo", "no será considerada"). "mandatory" indica si es obligatorio u opcional.
 - Fechas y horas en hora de pared de Montevideo: "YYYY-MM-DDTHH:mm" (o "YYYY-MM-DD" si no hay hora).
+- Si el documento no indica una fecha concreta, el valor es null; no la deduzcas de otra fecha. La cita de una fecha o de un número debe contener ese mismo dato.
 - "key" de cada requisito: un slug estable en minúsculas con guiones que describa el requisito (ej. "garantia-mantenimiento-oferta", "certificado-rupe").
 - quoting.currency: "UYU", "USD" o "ANY" (si admite cualquiera); vatBasis: "SIN_IVA", "CON_IVA" o "DESGLOSADO" (precio e IVA por separado).
 - summaryMd: resumen legible en markdown GFM, sin título inicial ("#"/"##"), con lo esencial para preparar la oferta.`
+
+function kindLine(kind: DocumentKind | undefined): string {
+  if (!kind) return ''
+  if (kind === 'ACTA_APERTURA') return '[Tipo: Acta de apertura — registra la apertura ya realizada; no fija condiciones del llamado]\n'
+  return `[Tipo: ${DOCUMENT_KIND_LABEL[kind]}]\n`
+}
 
 function documentBlock(doc: SourceDocument, budget: number): { text: string; used: number; truncated: boolean } {
   const body = doc.pages ? doc.pages.map((p, i) => `[Página ${i + 1}]\n${p}`).join('\n') : doc.text
   const truncated = body.length > budget
   const text = truncated ? body.slice(0, Math.max(0, budget)) : body
   return {
-    text: `=== DOCUMENTO: ${doc.name} ===\n${text}${truncated ? '\n[… documento recortado por longitud …]' : ''}`,
+    text: `=== DOCUMENTO: ${doc.name} ===\n${kindLine(doc.kind)}${text}${truncated ? '\n[… documento recortado por longitud …]' : ''}`,
     used: text.length,
     truncated,
   }
@@ -77,3 +89,9 @@ ${items}
 Documentos:
 ${blocks.join('\n\n')}`
 }
+
+/** The user turn of the first call. */
+export const CONDITIONS_INSTRUCTION = `Registrá con "${CONDITIONS_TOOL_NAME}" el resumen, cómo cotizar, las fechas clave y los criterios de evaluación de este llamado.`
+
+/** The user turn of the second call. */
+export const REQUIREMENTS_INSTRUCTION = `Registrá con "${REQUIREMENTS_TOOL_NAME}" TODOS los requisitos para presentar oferta (documentación, garantías, visitas, muestras, requisitos técnicos, normas, trámites administrativos). "requirements" es un array JSON de objetos; [] solo si los documentos no piden nada.`
