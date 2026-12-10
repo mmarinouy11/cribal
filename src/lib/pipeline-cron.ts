@@ -1,6 +1,7 @@
 import cron from 'node-cron'
 import { runPipelineAllCompanies } from '@/lib/pipeline'
-import { RUN_CRON, RUN_TIME_LABEL, SUBSCRIPTION_JOB_CRON, TIME_ZONE } from '@/lib/schedule'
+import { CONDITIONS_JOB_CRON, RUN_CRON, RUN_TIME_LABEL, SUBSCRIPTION_JOB_CRON, TIME_ZONE } from '@/lib/schedule'
+import { kickConditionsWorker, runDailyConditionsJob } from '@/lib/tender-conditions/queue'
 import { runSubscriptionLifecycle } from '@/lib/subscriptions/lifecycle-job'
 
 let cronStarted = false
@@ -45,7 +46,14 @@ export function startPipelineCron() {
     { timezone: TIME_ZONE }
   )
 
+  // Every day at 06:40 Montevideo: pliego conditions of open calls whose
+  // documents changed are regenerated, and the day's token summary is logged.
+  cron.schedule(CONDITIONS_JOB_CRON, () => runDailyConditionsJob(), { timezone: TIME_ZONE })
+
+  // Resume whatever the queue held when the server restarted.
+  kickConditionsWorker()
+
   console.log(
-    `[CRIBAL][CRON] Scheduler iniciado — criba L-V ${RUN_TIME_LABEL}, suscripciones todos los días 09:00 ${TIME_ZONE}`
+    `[CRIBAL][CRON] Scheduler iniciado — criba L-V ${RUN_TIME_LABEL}, suscripciones todos los días 09:00, condiciones de pliego 06:40 ${TIME_ZONE}`
   )
 }
