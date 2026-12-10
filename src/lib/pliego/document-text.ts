@@ -153,10 +153,46 @@ export function legacyDocToText(buffer: Buffer): string | null {
   return text.length >= MIN_TOTAL ? text : null
 }
 
-async function pdfToText(buffer: Buffer): Promise<string> {
+/**
+ * pdf-parse, with pdf.js told to print errors only: by default it logs every
+ * font-program warning ("Warning: TT: undefined function: 21", "invalid
+ * function id: 136"…) of PDFs that still read fine. Two module copies hold
+ * the level: pdf.js (pdf-parse loads this same build) and pdf.worker.js, which
+ * in Node runs in-process as a "fake worker" that never gets the main level —
+ * so it is set through the worker's own "configure" message handler.
+ */
+let pdfjsQuiet = false
+async function loadPdfParse() {
   // Dynamic import inside the function so Next never loads pdf-parse during the
   // build's page-data collection (its pdfjs dependency touches browser-only APIs).
   const pdfParse = (await import('pdf-parse/lib/pdf-parse.js')).default
+  if (!pdfjsQuiet) {
+    pdfjsQuiet = true
+    try {
+      const main = await import('pdf-parse/lib/pdf.js/v1.10.100/build/pdf.js')
+      const lib = main.default ?? main
+      const errorsOnly = lib.VERBOSITY_LEVELS?.errors ?? 0
+      lib.verbosity = errorsOnly
+      const worker = await import('pdf-parse/lib/pdf.js/v1.10.100/build/pdf.worker.js')
+      const handler = worker.default?.WorkerMessageHandler ?? worker.WorkerMessageHandler
+      handler?.setup(
+        {
+          on: (name: string, callback: (data: unknown) => unknown) => {
+            if (name === 'configure') callback({ verbosity: errorsOnly })
+          },
+          send: () => undefined,
+        },
+        null
+      )
+    } catch {
+      // Only log noise is at stake.
+    }
+  }
+  return pdfParse
+}
+
+async function pdfToText(buffer: Buffer): Promise<string> {
+  const pdfParse = await loadPdfParse()
   const result = await pdfParse(buffer)
   return (result.text ?? '').trim()
 }
@@ -176,7 +212,7 @@ interface PdfPageData {
 export async function pdfPages(buffer: Buffer): Promise<string[] | null> {
   if (!looksLikePdf(buffer)) return null
   try {
-    const pdfParse = (await import('pdf-parse/lib/pdf-parse.js')).default
+    const pdfParse = await loadPdfParse()
     const pages: string[] = []
     await pdfParse(buffer, {
       pagerender: async (page: PdfPageData) => {

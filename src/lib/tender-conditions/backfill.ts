@@ -1,5 +1,6 @@
 import { DOCUMENTS_BUDGET } from './prompt'
 import { SCHEMA_VERSION } from './schema'
+import { MAX_ATTEMPTS } from './queue'
 
 // Pure planning of `npm run conditions:backfill` (the script does the I/O).
 
@@ -28,18 +29,21 @@ export function parseLimit(value: string | undefined): number {
 
 /**
  * The calls to process: the candidates (in order) that are in global_tenders
- * and have no READY conditions of the current schema version — unless named
- * in IDS, which are always taken — capped at `limit`.
+ * and still need conditions — no READY of the current schema version, and
+ * neither NO_DOCUMENTS nor a FAILED row out of attempts unless `force` —
+ * capped at `limit`. Calls named in IDS are always taken.
  */
 export function planConditionsBackfill(input: {
   candidates: readonly string[]
   known: ReadonlySet<string>
-  existing: ReadonlyMap<string, { status: string; schemaVersion: number }>
+  existing: ReadonlyMap<string, { status: string; schemaVersion: number; attempts: number }>
   ids: readonly string[] | null
   limit: number
-}): { take: string[]; skippedReady: number; unknown: number } {
+  force?: boolean
+}): { take: string[]; skippedReady: number; skippedSettled: number; unknown: number } {
   const pool = input.ids ?? [...new Set(input.candidates)]
   let skippedReady = 0
+  let skippedSettled = 0
   let unknown = 0
   const take: string[] = []
   for (const id of pool) {
@@ -48,14 +52,22 @@ export function planConditionsBackfill(input: {
       continue
     }
     const row = input.existing.get(id)
-    const current = row && (row.status === 'READY' || row.status === 'NO_DOCUMENTS') && row.schemaVersion === SCHEMA_VERSION
-    if (current && !input.ids) {
-      skippedReady++
-      continue
+    if (row && !input.ids) {
+      if (row.status === 'READY' && row.schemaVersion === SCHEMA_VERSION) {
+        skippedReady++
+        continue
+      }
+      const settled =
+        (row.status === 'NO_DOCUMENTS' && row.schemaVersion === SCHEMA_VERSION) ||
+        (row.status === 'FAILED' && row.attempts >= MAX_ATTEMPTS)
+      if (settled && !input.force) {
+        skippedSettled++
+        continue
+      }
     }
     if (take.length < input.limit) take.push(id)
   }
-  return { take, skippedReady, unknown }
+  return { take, skippedReady, skippedSettled, unknown }
 }
 
 /** Input tokens of one extraction with `chars` of document text (null = unknown: the budget). */

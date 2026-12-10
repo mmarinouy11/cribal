@@ -14,3 +14,23 @@ declare module 'pdf-parse/lib/pdf-parse.js' {
   function pdfParse(dataBuffer: Buffer, options?: Record<string, unknown>): Promise<PdfParseResult>
   export default pdfParse
 }
+
+// The pdf.js build pdf-parse uses (only its verbosity setting is touched).
+declare module 'pdf-parse/lib/pdf.js/v1.10.100/build/pdf.js' {
+  const pdfjs: {
+    verbosity: number
+    VERBOSITY_LEVELS?: { errors: number; warnings: number; infos: number }
+  }
+  export default pdfjs
+}
+
+// Its worker (run in-process in Node); only the message-handler setup is used.
+declare module 'pdf-parse/lib/pdf.js/v1.10.100/build/pdf.worker.js' {
+  interface WorkerHandler {
+    on(name: string, callback: (data: unknown) => unknown): void
+    send(...args: unknown[]): unknown
+  }
+  export const WorkerMessageHandler: { setup(handler: WorkerHandler, port: unknown): void } | undefined
+  const worker: { WorkerMessageHandler?: { setup(handler: WorkerHandler, port: unknown): void } }
+  export default worker
+}

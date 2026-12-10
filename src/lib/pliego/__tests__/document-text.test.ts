@@ -156,3 +156,20 @@ test('extension helpers', () => {
   assert.equal(isLegacyWordUrl('/Pliegos/x.docx'), false)
   assert.equal(isLegacyWordUrl(null), false)
 })
+
+test('pdf.js warnings are silenced (production printed "Warning: TT: undefined function…")', { skip: !existsSync(SAMPLE_PDF) }, async () => {
+  // A broken startxref makes pdf.js (its in-process worker) warn "Indexing all PDF objects".
+  const broken = Buffer.from(readFileSync(SAMPLE_PDF).toString('latin1').replace(/startxref\s+\d+/, 'startxref\n999'), 'latin1')
+  const logged: string[] = []
+  const original = console.log
+  console.log = (...args: unknown[]) => {
+    logged.push(args.map(String).join(' '))
+  }
+  try {
+    const result = await extractDocumentText(broken, 'pliego.pdf')
+    assert.ok((result.text?.length ?? 0) > 0)
+  } finally {
+    console.log = original
+  }
+  assert.deepEqual(logged.filter((l) => l.startsWith('Warning:')), [])
+})

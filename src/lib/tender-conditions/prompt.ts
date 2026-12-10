@@ -23,6 +23,7 @@ export const CONDITIONS_SYSTEM = `Extraés las condiciones OBJETIVAS de un llama
 
 REGLAS (obligatorias):
 - Solo lo que dicen los documentos. Todo dato desconocido va null; nunca inventes ni completes con lo "habitual".
+- Formato de la herramienta: "requirements" y "evaluationCriteria" son arrays JSON (nunca un texto con JSON adentro). Un campo de "quoting" o "dates" sin dato es null entero, nunca { "value": null, … }.
 - Cada dato lleva una cita: "document" es el nombre EXACTO del documento (tal como aparece en "=== DOCUMENTO: … ==="), "page" el número de "[Página N]" donde está (null si el documento no tiene páginas marcadas) y "quote" un fragmento LITERAL copiado del documento, corto (máximo 300 caracteres), sin parafrasear.
 - No evalúes a ninguna empresa: nada de encaje, riesgos ni recomendaciones para un oferente.
 - "exclusionary" es true solo si el documento dice expresamente que no cumplir el requisito descalifica la oferta (ej.: "será causal de rechazo", "no será considerada"). "mandatory" indica si es obligatorio u opcional.

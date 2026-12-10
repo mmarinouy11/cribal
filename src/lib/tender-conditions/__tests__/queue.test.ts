@@ -94,14 +94,15 @@ test('needsRegeneration: new document links or another schema version', () => {
 test('backfill plan: skips READY of this version unless named in IDS; LIMIT; unknown calls', () => {
   const known = new Set(['a', 'b', 'c', 'd'])
   const existing = new Map([
-    ['a', { status: 'READY', schemaVersion: SCHEMA_VERSION }],
-    ['b', { status: 'READY', schemaVersion: SCHEMA_VERSION - 1 }],
-    ['c', { status: 'FAILED', schemaVersion: SCHEMA_VERSION }],
+    ['a', { status: 'READY', schemaVersion: SCHEMA_VERSION, attempts: 1 }],
+    ['b', { status: 'READY', schemaVersion: SCHEMA_VERSION - 1, attempts: 1 }],
+    ['c', { status: 'FAILED', schemaVersion: SCHEMA_VERSION, attempts: 1 }],
   ])
   const base = { known, existing, ids: null, limit: 20 }
   assert.deepEqual(planConditionsBackfill({ ...base, candidates: ['a', 'b', 'c', 'd', 'x', 'd'] }), {
     take: ['b', 'c', 'd'],
     skippedReady: 1,
+    skippedSettled: 0,
     unknown: 1,
   })
   assert.deepEqual(planConditionsBackfill({ ...base, candidates: ['a', 'b', 'c', 'd'], limit: 2 }).take, ['b', 'c'])
@@ -112,4 +113,18 @@ test('backfill plan: skips READY of this version unless named in IDS; LIMIT; unk
   assert.equal(parseLimit('5'), 5)
   assert.equal(estimateInputTokens(35_000), 2500 + 10_000)
   assert.equal(estimateInputTokens(null), estimateInputTokens(1_000_000))
+})
+
+test('backfill FORCE: NO_DOCUMENTS and FAILED rows out of attempts only with FORCE=1', () => {
+  const known = new Set(['nodocs', 'spent', 'retrying'])
+  const existing = new Map([
+    ['nodocs', { status: 'NO_DOCUMENTS', schemaVersion: SCHEMA_VERSION, attempts: 1 }],
+    ['spent', { status: 'FAILED', schemaVersion: SCHEMA_VERSION, attempts: MAX_ATTEMPTS }],
+    ['retrying', { status: 'FAILED', schemaVersion: SCHEMA_VERSION, attempts: 1 }],
+  ])
+  const base = { candidates: ['nodocs', 'spent', 'retrying'], known, existing, ids: null, limit: 20 }
+  const plain = planConditionsBackfill(base)
+  assert.deepEqual(plain.take, ['retrying'])
+  assert.equal(plain.skippedSettled, 2)
+  assert.deepEqual(planConditionsBackfill({ ...base, force: true }).take, ['nodocs', 'spent', 'retrying'])
 })
