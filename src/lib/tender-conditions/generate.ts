@@ -344,6 +344,19 @@ export function warningsText(warnings: readonly string[]): string | null {
   return warnings.length ? `warnings: ${warnings.join(' | ')}`.slice(0, 2000) : null
 }
 
+/**
+ * The log line of a READY version being replaced: hash, size and how many
+ * requirements it had — not its content. Pure.
+ */
+export function replacedVersionLine(previous: { sourceHash: string | null; schemaVersion: number; data: unknown }): string {
+  const size = previous.data === null || previous.data === undefined ? 0 : JSON.stringify(previous.data).length
+  const requirements =
+    typeof previous.data === 'object' && previous.data !== null && Array.isArray((previous.data as { requirements?: unknown }).requirements)
+      ? (previous.data as { requirements: unknown[] }).requirements.length
+      : 0
+  return `versión anterior reemplazada (hash ${previous.sourceHash?.slice(0, 12) ?? '—'}, esquema v${previous.schemaVersion}, ${size} bytes, ${requirements} requisito(s))`
+}
+
 /** Provenance + verification, as stored (pure). */
 export function storedConditions(
   data: TenderConditionsData,
@@ -415,14 +428,7 @@ export async function generateTenderConditions(tenderId: string, opts: { force?:
       await prisma.tenderConditions.update({ where: { globalTenderId: tenderId }, data: { status: 'READY' } })
       return result('UNCHANGED')
     }
-    if (previous?.status === 'READY') {
-      // No history in the database: the replaced version goes to the log.
-      console.log(
-        `[CRIBAL][CONDICIONES] ${tenderId}: versión anterior reemplazada (hash ${previous.sourceHash ?? '—'}): ${JSON.stringify(
-          { summaryMd: previous.summaryMd, data: previous.data }
-        ).slice(0, 4000)}`
-      )
-    }
+    if (previous?.status === 'READY') console.log(`[CRIBAL][CONDICIONES] ${tenderId}: ${replacedVersionLine(previous)}`)
     const extraction = await extractConditions(
       { title: tender.title ?? tenderId, organismo: null, items: tenderItemsFromJson(tender.tenderItems) },
       docs

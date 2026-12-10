@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict'
 import test from 'node:test'
-import { classifyDocumentReads, networkErrorText, type DocumentRead } from '../generate'
+import { classifyDocumentReads, networkErrorText, replacedVersionLine, type DocumentRead } from '../generate'
 
 const ok = (name: string): DocumentRead => ({
   kind: 'ok',
@@ -47,4 +47,15 @@ test('readable documents go on; unreadable ones beside them are left out', () =>
   const r = classifyDocumentReads(2, [ok('pliego.pdf'), { kind: 'unreadable', name: 'planos.dwg', reason: 'unsupported' }])
   assert.equal(r.kind, 'ok')
   assert.deepEqual(r.kind === 'ok' ? r.docs.map((d) => d.name) : [], ['pliego.pdf'])
+})
+
+test('replaced version: only hash, schema, size and requirement count are logged, never the content', () => {
+  const data = { summaryMd: 'Resumen secreto', requirements: [{ key: 'a' }, { key: 'b' }] }
+  const line = replacedVersionLine({ sourceHash: 'abcdef0123456789ffff', schemaVersion: 1, data })
+  assert.equal(
+    line,
+    `versión anterior reemplazada (hash abcdef012345, esquema v1, ${JSON.stringify(data).length} bytes, 2 requisito(s))`
+  )
+  assert.doesNotMatch(line, /Resumen secreto/)
+  assert.match(replacedVersionLine({ sourceHash: null, schemaVersion: 2, data: null }), /hash —, esquema v2, 0 bytes, 0 requisito/)
 })
