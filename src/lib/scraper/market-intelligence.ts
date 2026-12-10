@@ -15,7 +15,19 @@ import {
 } from '@/lib/market/award-matching'
 import { buildMarketSummaryPrompt, SUMMARY_SYSTEM, type SummaryPromptInput } from '@/lib/market/summary-prompt'
 import { parseConditions } from '@/lib/conditions'
+import {
+  awardBudget,
+  budgetCeiling,
+  codeCoverage,
+  codesDone,
+  pickLeads,
+  type AwardLead,
+  type CodeFeed,
+} from '@/lib/market/lead-quota'
 import { jobState, readMarketDoc, refineItemMarket, runningDoc, type ItemMarket, type MarketDocV2 } from '@/lib/market/analysis-doc'
+
+// The award quota lives in lib/market/lead-quota.ts (pure, tested).
+export { pickLeads, type AwardLead } from '@/lib/market/lead-quota'
 
 // Market analysis per tender item (MKT1). For each article code of the
 // opportunity it reads the ARCE award (ADJ) feed, fetches the award pages
@@ -28,9 +40,6 @@ import { jobState, readMarketDoc, refineItemMarket, runningDoc, type ItemMarket,
 const RSS_BASE = 'https://www.comprasestatales.gub.uy/consultas/rss/tipo-pub/ADJ'
 const DETAIL_BASE = 'https://www.comprasestatales.gub.uy/consultas/detalle/id'
 const MODEL = 'claude-sonnet-4-6'
-/** Award pages per article code, and in total, per analysis. */
-export const MAX_AWARDS_PER_CODE = 10
-export const MAX_AWARDS_TOTAL = 40
 const ARCE_PACE_MS = 300
 
 // --- v1 shapes (before MKT1), still rendered for old analyses ----------------
@@ -179,41 +188,9 @@ export function buildCompetitorMap(
 
 // --- Leads --------------------------------------------------------------------
 
-export interface AwardLead {
-  tenderId: string
-  url: string
-  feedTitle: string
-}
-
 /** ARCE's award feed filtered by article code (newest first). */
 function articleFeedUrl(code: string): string {
   return `${RSS_BASE}/tipo-doc/C/tipo-fecha/PUB/filtro-cat/CAT/cod-articulo/${encodeURIComponent(code)}/tipo-orden/DESC`
-}
-
-/**
- * Pick the award pages to analyse: per article code at most `perCode`, in
- * total at most `total`, newest first, each award once, never the
- * opportunity's own tender. Pure (the feeds are already read).
- */
-export function pickLeads(
-  feeds: { code: string; leads: AwardLead[] }[],
-  ownTenderId: string,
-  perCode = MAX_AWARDS_PER_CODE,
-  total = MAX_AWARDS_TOTAL
-): AwardLead[] {
-  const picked: AwardLead[] = []
-  const seen = new Set<string>([ownTenderId])
-  for (const feed of feeds) {
-    let fromThisCode = 0
-    for (const lead of feed.leads) {
-      if (picked.length >= total || fromThisCode >= perCode) break
-      if (seen.has(lead.tenderId)) continue
-      seen.add(lead.tenderId)
-      picked.push(lead)
-      fromThisCode++
-    }
-  }
-  return picked
 }
 
 async function readArticleFeed(code: string): Promise<AwardLead[]> {
@@ -367,13 +344,17 @@ export async function runMarketAnalysisJob(scope: CompanyScope, opportunityId: s
   }
 
   // Leads: the award feed of each article code.
-  const feeds: { code: string; leads: AwardLead[] }[] = []
+  const feeds: CodeFeed[] = []
   for (const code of codes) {
     await delay(ARCE_PACE_MS)
     feeds.push({ code, leads: await readArticleFeed(code) })
   }
-  const leads = pickLeads(feeds, ownTenderId)
-  doc.progress = { done: 0, total: leads.length }
+  // Fair share among every article code of the call (round-robin), within a
+  // budget that grows with the number of codes (max(40, 4 × codes), ceiling 200).
+  const leads = pickLeads(feeds, ownTenderId, { total: awardBudget(codes.length, budgetCeiling()) })
+  const doneIds = new Set<string>()
+  const analysedIds = new Set<string>()
+  doc.progress = { done: 0, total: leads.length, codesDone: codesDone(feeds, leads, doneIds), codesTotal: codes.length }
   await beat()
 
   const lines: MarketLine[] = []
@@ -402,12 +383,16 @@ export async function runMarketAnalysisJob(scope: CompanyScope, opportunityId: s
         },
       })
     }
+    if (html) analysedIds.add(lead.tenderId)
+    doneIds.add(lead.tenderId)
     doc.progress.done++
+    doc.progress.codesDone = codesDone(feeds, leads, doneIds)
     await beat()
   }
 
   doc.items = buildItemMarkets(items, lines)
   doc.awardsAnalysed = parsed.length
+  doc.codes = codeCoverage(feeds, ownTenderId, analysedIds)
   const competitors = buildCompetitorMap(parsed, codes)
   const summary = await generateSummary({
     title: opportunity.title,

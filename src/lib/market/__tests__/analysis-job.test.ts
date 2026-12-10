@@ -10,20 +10,13 @@ import type { TenderItem } from '../../scraper/arce-parser'
 const leads = (prefix: string, n: number): AwardLead[] =>
   Array.from({ length: n }, (_, i) => ({ tenderId: `${prefix}${i}`, url: `u${prefix}${i}`, feedTitle: '' }))
 
-test('leads: at most 10 per article code and 40 in total, newest first per feed', () => {
-  const feeds = ['a', 'b', 'c', 'd', 'e'].map((code) => ({ code, leads: leads(code, 15) }))
-  const picked = pickLeads(feeds, 'own')
-  assert.equal(picked.length, 40)
-  assert.deepEqual(picked.slice(0, 10).map((l) => l.tenderId), leads('a', 10).map((l) => l.tenderId))
-  assert.equal(picked.filter((l) => l.tenderId.startsWith('e')).length, 0) // the 5th code got nothing left
-})
-
 test('leads: the opportunity\'s own tender is never a comparable; awards shared by codes count once', () => {
   const feeds = [
     { code: '1', leads: [{ tenderId: '1380406', url: '', feedTitle: '' }, ...leads('x', 3)] },
     { code: '2', leads: [...leads('x', 2), ...leads('y', 2)] },
   ]
   const picked = pickLeads(feeds, '1380406')
+  // Round-robin (code 1, code 2, code 1…); x0 / x1 are taken once.
   assert.deepEqual(picked.map((l) => l.tenderId), ['x0', 'x1', 'x2', 'y0', 'y1'])
 })
 

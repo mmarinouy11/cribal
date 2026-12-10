@@ -62,3 +62,21 @@ export function marketPanelMode(
 export function pendingSettled(startedId: string | null, current: AnalysisSnapshot | null): boolean {
   return startedId !== null && current?.id === startedId
 }
+
+/**
+ * "Analizando adjudicaciones: 57 de 120 · 18 de 31 artículos" ('' before the
+ * awards are known; the articles part only for v3 documents).
+ */
+export function marketProgressText(progress: {
+  done: number
+  total: number
+  codesDone?: number
+  codesTotal?: number
+}): string {
+  if (progress.total <= 0) return ''
+  const articles =
+    progress.codesTotal !== undefined && progress.codesTotal > 0
+      ? ` · ${progress.codesDone ?? 0} de ${progress.codesTotal} ${progress.codesTotal === 1 ? 'artículo' : 'artículos'}`
+      : ''
+  return `Analizando adjudicaciones: ${progress.done} de ${progress.total}${articles}`
+}
