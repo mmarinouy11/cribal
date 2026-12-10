@@ -176,7 +176,12 @@ export function ComplianceChecklist(props: ComplianceChecklistProps) {
                 <div className="text-sm font-medium text-[#0c1e3c]">Forma de cotizar</div>
                 <ul className="mt-1 space-y-0.5">
                   {list.quoteIssues.map((issue, i) => (
-                    <li key={i} className={`text-xs ${issue.level === 'error' ? 'text-red-700' : 'text-amber-700'}`}>
+                    <li
+                      key={i}
+                      className={`text-xs ${
+                        issue.level === 'error' ? 'text-red-700' : issue.level === 'warning' ? 'text-amber-700' : 'text-[#475569]'
+                      }`}
+                    >
                       {issue.message}
                     </li>
                   ))}

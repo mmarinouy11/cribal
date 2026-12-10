@@ -11,6 +11,7 @@ import { marketLaunchBlock, QUOTE_READ_ONLY_TOOLTIP } from '@/lib/market/launch'
 import { QuoteSection } from '@/components/quote/quote-section'
 import { ComplianceChecklist } from '@/components/compliance/compliance-checklist'
 import { isCheckStatus } from '@/lib/compliance/checks'
+import { validateQuoteAgainstConditions } from '@/lib/compliance/quote-validation'
 import { loadQuoteLines } from '@/lib/quote/load'
 import { quoteChangedAfterText } from '@/lib/proposal/stale'
 import { FRAMEWORK_NOTICE, isFrameworkAgreement } from '@/lib/opportunities/framework'
@@ -306,6 +307,10 @@ export default async function OpportunityDetailPage({
   const demotePrimaryCta = shouldDemotePrimaryCta(openState)
   const hasContact =
     opportunity.contactEmail || opportunity.contactPhone || opportunity.contactName || opportunity.pliegoUrl
+
+  // "Mi cotización" against the pliego (READY conditions, trusted values only).
+  const readyConditions = tenderConditions?.status === 'READY' ? tenderConditions.conditions : null
+  const quoteValidation = validateQuoteAgainstConditions(readyConditions?.quoting ?? null, quoteLines, items)
 
   return (
     <CanManageProvider value={access.canManage}>
@@ -717,7 +722,7 @@ export default async function OpportunityDetailPage({
               checks={requirementChecks}
               coveredKeys={null}
               proposalText={savedProposal}
-              quoteIssues={[]}
+              quoteIssues={quoteValidation.issues}
               readOnlyTooltip={marketBlock ? QUOTE_READ_ONLY_TOOLTIP[marketBlock] : null}
             />
             <QuoteSection
@@ -726,6 +731,7 @@ export default async function OpportunityDetailPage({
               lines={quoteLines}
               references={quoteReferences}
               readOnlyTooltip={marketBlock ? QUOTE_READ_ONLY_TOOLTIP[marketBlock] : null}
+              quoting={readyConditions?.quoting ?? null}
             />
             <div id="propuesta-texto" className="scroll-mt-24" />
             <ProposalGenerator
@@ -737,6 +743,8 @@ export default async function OpportunityDetailPage({
               quoteLines={quoteLines.map(({ note: _note, ...line }) => line)}
               quoteChangedAfterText={quoteChangedAfterText(proposalRow, quoteLines)}
               items={items}
+              vatIncluded={quoteValidation.vatIncluded}
+              exportWarnings={quoteValidation.issues.filter((i) => i.level === 'error').map((i) => i.message)}
             />
           </div>
         )}

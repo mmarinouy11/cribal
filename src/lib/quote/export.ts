@@ -8,6 +8,16 @@ import { itemQuantity, quoteTotals, type CurrencyTotals } from './quote'
 // references, medians, differences, outliers and the internal note are never
 // read here, so they cannot leak into the document. Pure, unit-tested.
 
+/** A priced line with VAT (cents): unit and, with a quantity, the line total. */
+function lineWithVat(line: { unitPrice: number; ivaRate: number }, item: Pick<TenderItem, 'quantity'>) {
+  const unitPriceWithVat = Math.round(line.unitPrice * (1 + line.ivaRate / 100) * 100) / 100
+  const qty = itemQuantity(item)
+  return {
+    unitPriceWithVat,
+    totalWithVat: qty === null ? null : Math.round(line.unitPrice * qty * (1 + line.ivaRate / 100) * 100) / 100,
+  }
+}
+
 /** The quote fields the document may use (deliberately no `note`). */
 export interface QuoteExportLine {
   itemNumber: number
@@ -30,6 +40,10 @@ export interface QuoteDocRow {
   ivaRate: number
   /** Null without quantity. */
   subtotal: number | null
+  /** Unit price with this row's IVA (shown when the pliego asks for prices with VAT). */
+  unitPriceWithVat: number
+  /** Subtotal with IVA; null without quantity. */
+  totalWithVat: number | null
 }
 
 export interface QuoteDocument {
@@ -46,6 +60,11 @@ export interface QuoteDocument {
   hasQuantities: boolean
   /** Priced rows without quantity, left out of the totals (mixed calls). */
   rowsWithoutQuantity: number
+  /**
+   * The pliego asks for prices WITH VAT included (quoting.vatBasis CON_IVA):
+   * the table shows "Precio unitario con IVA" and "Total con IVA" per line.
+   */
+  vatIncluded: boolean
 }
 
 /** Items of the call that have no unit price (they are left out of the document). */
@@ -55,7 +74,11 @@ export function unpricedItemCount(lines: readonly QuoteExportLine[], items: read
 }
 
 /** The quote table for the document; null when no item has a price. */
-export function quoteDocument(lines: readonly QuoteExportLine[], items: readonly TenderItem[]): QuoteDocument | null {
+export function quoteDocument(
+  lines: readonly QuoteExportLine[],
+  items: readonly TenderItem[],
+  opts: { vatIncluded?: boolean } = {}
+): QuoteDocument | null {
   const byNumber = new Map(lines.map((l) => [l.itemNumber, l]))
   const rows: QuoteDocRow[] = []
   for (const item of items) {
@@ -73,6 +96,7 @@ export function quoteDocument(lines: readonly QuoteExportLine[], items: readonly
       currency: line.currency,
       ivaRate: line.ivaRate,
       subtotal: qty === null ? null : Math.round(line.unitPrice * qty * 100) / 100,
+      ...lineWithVat({ unitPrice: line.unitPrice, ivaRate: line.ivaRate }, item),
     })
   }
   if (rows.length === 0) return null
@@ -87,5 +111,6 @@ export function quoteDocument(lines: readonly QuoteExportLine[], items: readonly
     showBrandModel: rows.some((r) => r.brandModel !== null),
     hasQuantities: withQuantity > 0,
     rowsWithoutQuantity: rows.length - withQuantity,
+    vatIncluded: opts.vatIncluded === true,
   }
 }

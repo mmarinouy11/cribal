@@ -226,17 +226,22 @@ function cell(text: string, opts: { bold?: boolean; right?: boolean; color?: str
 function quoteSection(quote: QuoteDocument, primary: string): (Paragraph | Table)[] {
   // Convenio marco (no quantities): unit prices only, with each item's IVA rate
   // and no totals. Otherwise quantity, subtotal and totals per currency.
+  // When the pliego asks for prices WITH VAT (CD 126/2026: "PRECIO UNITARIO … con
+  // IMPUESTOS INCLUIDOS, y precio TOTAL CON IMPUESTOS") the table shows them so.
   const q = quote.hasQuantities
+  const vat = quote.vatIncluded
+  const unitHeader = vat ? 'Precio unitario con IVA' : 'Precio unitario sin IVA'
+  const lineHeader = vat ? 'Total con IVA' : 'Subtotal'
   const headers = [
     'Ítem',
     'Descripción',
     ...(quote.showBrandModel ? ['Marca / Modelo'] : []),
     ...(q ? ['Cantidad'] : []),
-    'Precio unitario sin IVA',
+    unitHeader,
     'Moneda',
-    ...(q ? ['Subtotal'] : ['IVA']),
+    ...(q ? [lineHeader] : ['IVA']),
   ]
-  const numeric = new Set(['Cantidad', 'Precio unitario sin IVA', 'Subtotal'])
+  const numeric = new Set(['Cantidad', unitHeader, lineHeader])
   const amount = (n: number) => n.toLocaleString('es-UY', { minimumFractionDigits: 2, maximumFractionDigits: 2 })
   const table = new Table({
     width: { size: 100, type: WidthType.PERCENTAGE },
@@ -253,10 +258,13 @@ function quoteSection(quote: QuoteDocument, primary: string): (Paragraph | Table
               cell(r.description),
               ...(quote.showBrandModel ? [cell(r.brandModel ?? '—')] : []),
               ...(q ? [cell(r.quantity ?? '—', { right: true })] : []),
-              cell(amount(r.unitPrice), { right: true }),
+              cell(amount(vat ? r.unitPriceWithVat : r.unitPrice), { right: true }),
               cell(r.currency),
               q
-                ? cell(r.subtotal === null ? '—' : amount(r.subtotal), { right: true })
+                ? cell(
+                    (vat ? r.totalWithVat : r.subtotal) === null ? '—' : amount((vat ? r.totalWithVat : r.subtotal) ?? 0),
+                    { right: true }
+                  )
                 : cell(isIvaRate(r.ivaRate) ? IVA_LABEL[r.ivaRate] : `${r.ivaRate} %`),
             ],
           })
@@ -288,7 +296,9 @@ function quoteSection(quote: QuoteDocument, primary: string): (Paragraph | Table
       spacing: { before: 120 },
       children: [
         new TextRun({
-          text: `Subtotal sin IVA: ${formatPrice(t.subtotal, t.currency)}  ·  IVA: ${formatPrice(t.iva, t.currency)}`,
+          text: vat
+            ? `IVA incluido: ${formatPrice(t.iva, t.currency)}`
+            : `Subtotal sin IVA: ${formatPrice(t.subtotal, t.currency)}  ·  IVA: ${formatPrice(t.iva, t.currency)}`,
           font: FONT,
           color: BODY_COLOR,
           size: BODY_SIZE,

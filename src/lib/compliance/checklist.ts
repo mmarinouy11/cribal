@@ -14,6 +14,7 @@ import { formatWallIso, wallIsoToDate } from '@/lib/tender-conditions/view'
 import { trustedValue } from '@/lib/tender-conditions/value-check'
 import { completionMarkers } from '@/lib/proposal/markers'
 import type { CheckStatus } from './checks'
+import type { QuoteIssue } from './quote-validation'
 
 // The compliance checklist of the Propuesta tab (PROP1), built from the call's
 // READY conditions — trusted values only — plus the company's checks, the
@@ -50,10 +51,7 @@ export interface CoverageInfo {
   covered: ReadonlySet<string>
 }
 
-export interface QuoteIssue {
-  level: 'error' | 'warning'
-  message: string
-}
+export type { QuoteIssue } from './quote-validation'
 
 export interface ChecklistInput {
   conditions: StoredConditions
