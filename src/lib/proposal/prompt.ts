@@ -4,6 +4,7 @@ import { IVA_LABEL, isIvaRate } from '@/lib/quote/quote'
 import { quoteDocument, type QuoteExportLine } from '@/lib/quote/export'
 import { formatItemQuantity, type TenderItem } from '@/lib/scraper/arce-parser'
 import { itemConditions } from '@/lib/market/constraints'
+import { COVERAGE_RULES, PROPOSAL_TOOL_NAME } from '@/lib/compliance/coverage'
 
 // Prompts of the AI proposal (generation and chat edits). Pure, unit-tested.
 // The economic section is written to match "Mi cotización": the Word document
@@ -39,19 +40,30 @@ export const NO_INVENTION_RULES = `REGLAS SOBRE COMPROMISOS Y CIFRAS (obligatori
 - Marcas: de las marcas que figuren en el perfil de la empresa, mencioná SOLO las relacionadas con el rubro y los artículos de este llamado (mirá "Ítems del llamado"); si ninguna se relaciona, no menciones marcas. Nunca enumeres el portafolio completo de la empresa.
 - Nunca pidas en un marcador características de un ítem (capacidad, potencia, medidas, BTU…): ya están en "Ítems del llamado". Para un ítem cotizado sin marca y modelo, el único marcador posible es exactamente [COMPLETAR: marca y modelo del ítem N — cargalos en Mi cotización] (con su número). Si el ítem ya tiene marca y modelo cargados, usalos tal cual.`
 
-/** The economic-section instructions, coherent with the quote (or its absence). */
-function economicInstructions(hasQuote: boolean): string {
+/** Options of the prompts that depend on the pliego. */
+export interface ProposalPromptOptions {
+  /** The pliego asks for prices WITH VAT included (the Word table shows them so). */
+  vatIncluded?: boolean
+  /** The message lists IN_PROPOSAL requirements the text must cover (lib/compliance/coverage.ts). */
+  requirements?: boolean
+}
+
+/** The economic-section instructions, coherent with the quote (or its absence) and the pliego's VAT basis. */
+function economicInstructions(hasQuote: boolean, vatIncluded = false): string {
   if (hasQuote) {
+    const vat = vatIncluded
+      ? '- Debe ser coherente con la cotización y con el pliego: los precios unitarios y totales se expresan con impuestos (IVA) incluidos, como lo exige el pliego. Mencioná las monedas de la cotización.\n- No digas que los precios se expresan sin IVA ni que el IVA se agrega aparte.'
+      : '- Debe ser coherente con la cotización: los precios unitarios se expresan sin IVA y el IVA se detalla por separado (usá las tasas de IVA indicadas). Mencioná las monedas de la cotización.\n- No digas que los precios incluyen IVA.'
     return `SECCIÓN ECONÓMICA: titulala exactamente "${ECONOMIC_SECTION}:". Escribí solo un párrafo introductorio corto (2 o 3 oraciones): el documento inserta la tabla de cotización y sus totales justo después de ese párrafo.
-- Debe ser coherente con la cotización: los precios unitarios se expresan sin IVA y el IVA se detalla por separado (usá las tasas de IVA indicadas). Mencioná las monedas de la cotización.
+${vat}
 - NO repitas montos, precios ni totales: ya están en la tabla.
-- No digas que la propuesta económica se presentará más adelante ni que los precios incluyen IVA.`
+- No digas que la propuesta económica se presentará más adelante.`
   }
   return `SECCIÓN ECONÓMICA: titulala "${ECONOMIC_SECTION_REFERENCE}:". Todavía no hay precios cotizados: no inventes montos ni condiciones; si hacen falta, usá marcadores [COMPLETAR: …].`
 }
 
 /** The system prompt of the proposal generation. */
-export function proposalSystemPrompt(hasQuote: boolean): string {
+export function proposalSystemPrompt(hasQuote: boolean, opts: ProposalPromptOptions = {}): string {
   return `Sos un experto en propuestas comerciales para licitaciones del Estado uruguayo.
 
 Generá una propuesta comercial completa y profesional para esta licitación.
@@ -59,17 +71,21 @@ La propuesta debe incluir: presentación de la empresa, propuesta de valor espec
 para este llamado, descripción de la solución ofrecida, equipo y metodología,
 experiencia relevante, la sección económica y una conclusión.
 
-${economicInstructions(hasQuote)}
+${economicInstructions(hasQuote, opts.vatIncluded)}
 
 ${NO_INVENTION_RULES}
-
+${opts.requirements ? `\n${COVERAGE_RULES}\n` : ''}
 ${FORMAT}
 
-Retorná el texto completo como string, listo para incluir en un documento Word.`
+${
+  opts.requirements
+    ? `El texto completo va en "proposal" de la herramienta "${PROPOSAL_TOOL_NAME}", listo para incluir en un documento Word.`
+    : 'Retorná el texto completo como string, listo para incluir en un documento Word.'
+}`
 }
 
 /** The system prompt of the chat edits (same rules on commitments and the economic section). */
-export function proposalEditSystemPrompt(hasQuote: boolean): string {
+export function proposalEditSystemPrompt(hasQuote: boolean, opts: ProposalPromptOptions = {}): string {
   return `Sos un asistente especializado en propuestas comerciales para licitaciones.
 Tenés acceso al texto actual de la propuesta y al contexto de la licitación.
 Cuando el usuario pida un cambio, modificá la propuesta según la instrucción
@@ -77,7 +93,7 @@ y retorná:
 1. El texto completo de la propuesta actualizada
 2. Un mensaje breve explicando qué cambiaste
 
-${economicInstructions(hasQuote)}
+${economicInstructions(hasQuote, opts.vatIncluded)}
 
 ${NO_INVENTION_RULES}
 Si el usuario te da en la instrucción un dato que reemplaza un marcador [COMPLETAR: …], usalo.
@@ -95,8 +111,12 @@ Respondé SOLO con JSON: { "updatedProposal": string, "message": string }`
  * lets the text be coherent with the table (which the Word inserts) without
  * repeating it line by line.
  */
-export function quotePromptSummary(lines: readonly QuoteExportLine[], items: readonly TenderItem[]): string | null {
-  const doc = quoteDocument(lines, items)
+export function quotePromptSummary(
+  lines: readonly QuoteExportLine[],
+  items: readonly TenderItem[],
+  opts: { vatIncluded?: boolean } = {}
+): string | null {
+  const doc = quoteDocument(lines, items, opts)
   if (!doc) return null
   const priced = new Set(doc.rows.map((r) => r.itemNumber))
   const rates = [...new Set(lines.filter((l) => priced.has(l.itemNumber)).map((l) => l.ivaRate))]
@@ -111,7 +131,9 @@ export function quotePromptSummary(lines: readonly QuoteExportLine[], items: rea
     `Ítems cotizados: ${doc.rows.length} de ${items.length}.`,
     ...(brands.length ? [`Marcas y modelos cotizados: ${brands.join('; ')}.`] : []),
     `Monedas: ${[...new Set(doc.rows.map((r) => r.currency))].join(', ')}.`,
-    'Precios unitarios SIN IVA; el IVA se detalla por separado.',
+    doc.vatIncluded
+      ? 'Precios unitarios y totales CON IVA incluido, como lo exige el pliego (la tabla los muestra así).'
+      : 'Precios unitarios SIN IVA; el IVA se detalla por separado.',
     `Tasas de IVA usadas: ${rates.join(', ')}.`,
     doc.hasQuantities
       ? `Totales (solo para que el texto sea coherente; NO los repitas, ya están en la tabla): ${totals.join('; ')}.`
@@ -152,13 +174,14 @@ export function proposalUserMessage(
   context: string,
   conditions: ConditionsAnalysis | string | null,
   quoteSummary: string | null,
-  itemsList?: string
+  itemsList?: string,
+  requirementsBlock?: string
 ): string {
   return `${context}
 ${itemsList ? `\nÍtems del llamado (características tomadas del pliego; no las pidas):\n${itemsList}\n` : ''}
 Análisis del pliego de este llamado:
 ${conditionsBlock(conditions)}
-
+${requirementsBlock ? `\n${requirementsBlock}\n` : ''}
 Cotización cargada por el usuario:
 ${quoteSummary ?? 'Todavía no hay ítems cotizados.'}`
 }

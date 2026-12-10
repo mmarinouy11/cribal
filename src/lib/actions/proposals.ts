@@ -13,7 +13,18 @@ import {
   runAction,
   type ActionResult,
 } from '@/lib/authz/action-result'
-import { conditionsForPrompt } from '@/lib/tender-conditions/load'
+import { conditionsForPrompt, loadTenderConditions } from '@/lib/tender-conditions/load'
+import { trustedValue } from '@/lib/tender-conditions/value-check'
+import type { Requirement } from '@/lib/tender-conditions/schema'
+import {
+  PROPOSAL_TOOL_NAME,
+  PROPOSAL_TOOL_SCHEMA,
+  proposalRequirements,
+  readProposalTool,
+  requirementsPromptBlock,
+  verifiedCoverage,
+  type CoverageEntry,
+} from '@/lib/compliance/coverage'
 import { loadOpportunityItems } from '@/lib/opportunities/load-items'
 import { loadQuoteLines } from '@/lib/quote/load'
 import {
@@ -63,6 +74,10 @@ async function buildProposalContext(opportunityId: string): Promise<{
   scope: CompanyScope
   context: string
   hasQuote: boolean
+  /** The pliego asks for prices with VAT included (READY conditions, trusted value). */
+  vatIncluded: boolean
+  /** The IN_PROPOSAL requirements of the pliego the text must cover (READY conditions). */
+  requirements: Requirement[]
 }> {
   const scope = await opportunityScope(await getRequestContext(), opportunityId, 'MANAGE_COMPANY')
   if (!scope) throw new NotFoundError(OPPORTUNITY_NOT_FOUND)
@@ -98,21 +113,29 @@ Licitación:
 - Resumen IA: ${opportunity.summary ?? ''}
 - Ángulo comercial sugerido: ${opportunity.recommendedPlay ?? ''}`
 
-  const [quoteLines, items, conditions] = await Promise.all([
+  const [quoteLines, items, conditions, shared] = await Promise.all([
     loadQuoteLines(scope, opportunityId),
     loadOpportunityItems(opportunity),
     conditionsForPrompt(opportunity),
+    loadTenderConditions(opportunity).catch(() => null),
   ])
-  const quoteSummary = quotePromptSummary(quoteLines, items)
+  const ready = shared?.status === 'READY' ? shared.conditions : null
+  const quoting = ready?.quoting ?? null
+  const vatIncluded = trustedValue(quoting?.vatBasis ?? null)?.value === 'CON_IVA'
+  const requirements = ready ? proposalRequirements(ready.requirements) : []
+  const quoteSummary = quotePromptSummary(quoteLines, items, { vatIncluded })
   return {
     scope,
     context: proposalUserMessage(
       context,
       conditions,
       quoteSummary,
-      itemsPromptList(items, quoteLines)
+      itemsPromptList(items, quoteLines),
+      ready ? requirementsPromptBlock(requirements, quoting) : undefined
     ),
     hasQuote: quoteSummary !== null,
+    vatIncluded,
+    requirements,
   }
 }
 
@@ -141,33 +164,81 @@ async function saveFullText(
 }
 
 /**
+ * Keep what the generated text covers: per IN_PROPOSAL requirement, a DONE
+ * requirement_checks row whose note is the literal excerpt (the checklist
+ * re-verifies it against the current text); uncovered ones have no row.
+ */
+async function saveCoverage(
+  opportunityId: string,
+  scope: CompanyScope,
+  requirements: readonly Requirement[],
+  covered: ReadonlyMap<string, CoverageEntry>
+): Promise<void> {
+  const { userId } = await getRequestContext()
+  const keys = requirements.map((r) => r.key)
+  await prisma.requirementCheck.deleteMany({
+    where: scopedWhere(scope, { opportunityId, requirementKey: { in: keys.filter((k) => !covered.has(k)) } }),
+  })
+  for (const [requirementKey, entry] of covered) {
+    const data = { status: 'DONE', note: entry.excerpt, updatedById: userId }
+    await prisma.requirementCheck.upsert({
+      where: { opportunityId_requirementKey: { opportunityId, requirementKey } },
+      create: { ...data, companyId: scope.companyId, opportunityId, requirementKey },
+      update: data,
+    })
+  }
+  const missing = requirements.filter((r) => !covered.has(r.key)).map((r) => r.title)
+  if (missing.length) console.warn(`[CRIBAL][PROPUESTA] ${opportunityId}: no cubre ${missing.length} requisito(s): ${missing.join('; ')}`)
+}
+
+/**
  * Generate a complete proposal as a single text string (not structured JSON),
  * persist it on the opportunity's proposal draft, and return it. Company-scoped.
  */
 export async function generateProposal(opportunityId: string): Promise<ActionResult<string>> {
   return runAction(async () => {
-    const { scope, context, hasQuote } = await buildProposalContext(opportunityId)
+    const { scope, context, hasQuote, vatIncluded, requirements } = await buildProposalContext(opportunityId)
+    const withRequirements = requirements.length > 0
 
-    const callModel = async (): Promise<string> => {
+    // With pliego requirements the model answers through a tool: the text plus
+    // which requirement it covered where (verified by code below).
+    const callModel = async (): Promise<{ text: string; coverage: CoverageEntry[] }> => {
       try {
         const response = await getClient().messages.create({
           model: MODEL,
-          max_tokens: 4096,
-          system: proposalSystemPrompt(hasQuote),
+          max_tokens: withRequirements ? 8000 : 4096,
+          system: proposalSystemPrompt(hasQuote, { vatIncluded, requirements: withRequirements }),
           messages: [{ role: 'user', content: context }],
+          ...(withRequirements
+            ? {
+                tools: [
+                  {
+                    name: PROPOSAL_TOOL_NAME,
+                    description: 'Registra la propuesta completa y qué requisitos del pliego cubre, con un fragmento literal.',
+                    input_schema: PROPOSAL_TOOL_SCHEMA as unknown as Anthropic.Tool.InputSchema,
+                  },
+                ],
+                tool_choice: { type: 'tool' as const, name: PROPOSAL_TOOL_NAME },
+              }
+            : {}),
         })
-        return textFromResponse(response)
+        if (!withRequirements) return { text: textFromResponse(response), coverage: [] }
+        const block = response.content.find((b): b is Anthropic.ToolUseBlock => b.type === 'tool_use')
+        const read = block ? readProposalTool(block.input) : null
+        return read ? { text: read.proposal, coverage: read.coverage } : { text: textFromResponse(response), coverage: [] }
       } catch (error) {
         logAiError('generación de propuesta', error)
         throw new ActionError('FAILED', 'No se pudo generar la propuesta. Intentá nuevamente.')
       }
     }
 
-    let fullText = await callModel()
-    if (!fullText) fullText = await callModel()
+    let result = await callModel()
+    if (!result.text) result = await callModel()
+    const fullText = result.text
     if (!fullText) throw new ActionError('FAILED', 'La IA no devolvió una propuesta')
 
     await saveFullText(opportunityId, scope, fullText, true)
+    if (withRequirements) await saveCoverage(opportunityId, scope, requirements, verifiedCoverage(result.coverage, requirements, fullText))
     revalidatePath(`/oportunidades/${opportunityId}`)
 
     return fullText
@@ -213,7 +284,7 @@ export async function editProposalWithChat(
     const instruction = userInstruction.trim()
     if (!instruction) throw new ActionError('INVALID', 'La instrucción no puede estar vacía')
 
-    const { scope, context, hasQuote } = await buildProposalContext(opportunityId)
+    const { scope, context, hasQuote, vatIncluded } = await buildProposalContext(opportunityId)
     const companyId = scope.companyId
 
     const userMessage = `=== CONTEXTO DE LA LICITACIÓN ===
@@ -242,7 +313,7 @@ export async function editProposalWithChat(
         const response = await getClient().messages.create({
           model: MODEL,
           max_tokens: 4096,
-          system: proposalEditSystemPrompt(hasQuote),
+          system: proposalEditSystemPrompt(hasQuote, { vatIncluded }),
           messages: claudeMessages,
         })
         return textFromResponse(response)

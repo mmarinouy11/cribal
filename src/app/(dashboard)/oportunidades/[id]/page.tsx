@@ -12,6 +12,8 @@ import { QuoteSection } from '@/components/quote/quote-section'
 import { ComplianceChecklist } from '@/components/compliance/compliance-checklist'
 import { isCheckStatus } from '@/lib/compliance/checks'
 import { validateQuoteAgainstConditions } from '@/lib/compliance/quote-validation'
+import { coveredKeys } from '@/lib/compliance/coverage'
+import { buildChecklist } from '@/lib/compliance/checklist'
 import { loadQuoteLines } from '@/lib/quote/load'
 import { quoteChangedAfterText } from '@/lib/proposal/stale'
 import { FRAMEWORK_NOTICE, isFrameworkAgreement } from '@/lib/opportunities/framework'
@@ -311,6 +313,23 @@ export default async function OpportunityDetailPage({
   // "Mi cotización" against the pliego (READY conditions, trusted values only).
   const readyConditions = tenderConditions?.status === 'READY' ? tenderConditions.conditions : null
   const quoteValidation = validateQuoteAgainstConditions(readyConditions?.quoting ?? null, quoteLines, items)
+  // IN_PROPOSAL requirements the current text covers (the generator's excerpts, re-verified).
+  const proposalCoverage = readyConditions ? coveredKeys(readyConditions.requirements, requirementChecks, savedProposal) : null
+  // Before exporting: quote errors and excluyentes still pending.
+  const exportWarnings = [
+    ...quoteValidation.issues.filter((i) => i.level === 'error').map((i) => i.message),
+    ...(readyConditions && tab === 'propuesta'
+      ? buildChecklist({
+          conditions: readyConditions,
+          arceOpening: arceOpening ? wallIsoOf(arceOpening) : null,
+          checks: new Map(requirementChecks.map((c) => [c.requirementKey, { status: c.status, note: c.note }])),
+          coverage: proposalCoverage ? { covered: new Set(proposalCoverage) } : null,
+          proposalText: savedProposal,
+        }).blockingExclusionary.map((r) =>
+          r.handling === 'EXTERNAL' ? `Excluyente sin marcar: ${r.title}` : `Excluyente que la propuesta no cubre: ${r.title}`
+        )
+      : []),
+  ]
 
   return (
     <CanManageProvider value={access.canManage}>
@@ -720,7 +739,8 @@ export default async function OpportunityDetailPage({
               conditions={tenderConditions?.conditions ?? null}
               arceOpening={arceOpening ? wallIsoOf(arceOpening) : null}
               checks={requirementChecks}
-              coveredKeys={null}
+              coveredKeys={proposalCoverage}
+              onRegenerateHref="#propuesta-texto"
               proposalText={savedProposal}
               quoteIssues={quoteValidation.issues}
               readOnlyTooltip={marketBlock ? QUOTE_READ_ONLY_TOOLTIP[marketBlock] : null}
@@ -744,7 +764,7 @@ export default async function OpportunityDetailPage({
               quoteChangedAfterText={quoteChangedAfterText(proposalRow, quoteLines)}
               items={items}
               vatIncluded={quoteValidation.vatIncluded}
-              exportWarnings={quoteValidation.issues.filter((i) => i.level === 'error').map((i) => i.message)}
+              exportWarnings={exportWarnings}
             />
           </div>
         )}
