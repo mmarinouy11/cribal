@@ -5,10 +5,12 @@ import { cn } from '@/lib/cn'
 
 export type DetailTab = 'detalle' | 'mercado' | 'chat' | 'propuesta'
 
-const TABS: { key: DetailTab; label: string }[] = [
+// Display order: read the call, ask the pliego, look at the market, then quote
+// and write the proposal. The keys (?tab=…) are the URLs and never change.
+export const TABS: { key: DetailTab; label: string }[] = [
   { key: 'detalle', label: 'Detalle' },
-  { key: 'mercado', label: 'Mercado' },
   { key: 'chat', label: 'Consultar pliego' },
+  { key: 'mercado', label: 'Mercado' },
   { key: 'propuesta', label: 'Propuesta' },
 ]
 
