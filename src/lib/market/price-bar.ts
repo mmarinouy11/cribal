@@ -18,8 +18,17 @@ export interface BarMark {
 export interface PriceBarModel {
   currency: string
   unit: string
+  /** Lowest / highest market price (without outliers). */
   min: number
   max: number
+  /**
+   * The drawn scale: min–max, extended (with a small margin) to include "Tu
+   * precio" when it falls outside, so its mark never sticks to an edge.
+   */
+  scaleMin: number
+  scaleMax: number
+  /** Where min–max sits on the (possibly extended) scale. */
+  range: { lowPct: number; highPct: number }
   band: { low: number; high: number; lowPct: number; highPct: number } | null
   median: BarMark | null
   last: BarMark | null
@@ -39,6 +48,9 @@ export function percentile(sorted: readonly number[], p: number): number {
 }
 
 const round2 = (n: number) => Math.round(n * 100) / 100
+
+/** Extra room, as a share of the extended span, beyond a "Tu precio" outside min–max. */
+export const SCALE_MARGIN = 0.05
 
 /**
  * The bar for an item block: `kept` are the exact lines without outliers and
@@ -62,13 +74,16 @@ export function priceBarModel(
   const prices = lines.map((l) => l.unitPriceNoTax as number).sort((a, b) => a - b)
   const min = prices[0]
   const max = prices[prices.length - 1]
-  const pct = (v: number) => (max === min ? 50 : Math.min(100, Math.max(0, ((v - min) / (max - min)) * 100)))
+  const mine = typeof yourPrice === 'number' && Number.isFinite(yourPrice) && yourPrice > 0 ? yourPrice : null
+  const outside: 'below' | 'above' | null = mine === null ? null : mine < min ? 'below' : mine > max ? 'above' : null
+  const margin = mine === null || outside === null ? 0 : (Math.max(max, mine) - Math.min(min, mine)) * SCALE_MARGIN
+  const scaleMin = outside === 'below' && mine !== null ? mine - margin : min
+  const scaleMax = outside === 'above' && mine !== null ? mine + margin : max
+  const pct = (v: number) =>
+    scaleMax === scaleMin ? 50 : Math.min(100, Math.max(0, ((v - scaleMin) / (scaleMax - scaleMin)) * 100))
   const withBand = prices.length >= 3
-
-  let your: PriceBarModel['yourPrice'] = null
-  if (typeof yourPrice === 'number' && Number.isFinite(yourPrice)) {
-    your = { value: yourPrice, pct: pct(yourPrice), outside: yourPrice < min ? 'below' : yourPrice > max ? 'above' : null }
-  }
+  const scale = { scaleMin, scaleMax, range: { lowPct: pct(min), highPct: pct(max) } }
+  const your: PriceBarModel['yourPrice'] = mine === null ? null : { value: mine, pct: pct(mine), outside }
 
   if (!withBand) {
     return {
@@ -76,6 +91,7 @@ export function priceBarModel(
       unit: reference.unit,
       min,
       max,
+      ...scale,
       band: null,
       median: null,
       last: null,
@@ -90,6 +106,7 @@ export function priceBarModel(
     unit: reference.unit,
     min,
     max,
+    ...scale,
     band: { low, high, lowPct: pct(low), highPct: pct(high) },
     median: { value: reference.median, pct: pct(reference.median) },
     last: { value: reference.last.price, pct: pct(reference.last.price), date: reference.last.date },
