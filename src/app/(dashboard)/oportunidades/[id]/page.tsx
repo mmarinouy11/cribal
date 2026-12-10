@@ -26,7 +26,7 @@ import { ProposalGenerator } from '@/components/proposal/proposal-generator'
 import { DetailTabs, type DetailTab } from '@/components/opportunity/detail-tabs'
 import { EnrichButton } from '@/components/opportunity/enrich-button'
 import { MarketPanel, type ItemAnalysisView, type MarketAnalysisView } from '@/components/opportunity/market-panel'
-import { jobState, readMarketDoc } from '@/lib/market/analysis-doc'
+import { jobState, readMarketDoc, refineItemMarket } from '@/lib/market/analysis-doc'
 import { PliegoChat } from '@/components/opportunity/pliego-chat'
 import { scoreColorClass } from '@/components/ui/score-badge'
 import { getBusinessDaysUntilClosing, urgencyLevel, URGENCY_META } from '@/lib/urgency-utils'
@@ -186,7 +186,9 @@ export default async function OpportunityDetailPage({
   const itemAnalysis: ItemAnalysisView | null =
     marketRow && marketDoc
       ? {
-          doc: marketDoc,
+          // Outliers flagged and references recomputed when reading, so analyses
+          // stored before the rule benefit without re-analysing.
+          doc: { ...marketDoc, items: marketDoc.items.map(refineItemMarket) },
           state: jobState(marketDoc, new Date()),
           competitors: Array.isArray(marketRow.competitors)
             ? (marketRow.competitors as unknown as CompetitorProfile[])

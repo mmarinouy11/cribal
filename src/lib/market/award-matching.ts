@@ -258,3 +258,49 @@ export function characteristicsLabel(characteristics: Record<string, string> | u
     .map(([label, value]) => `${label} ${displayCharacteristicValue(value)}`)
     .join(' · ')
 }
+
+// --- Outliers -------------------------------------------------------------------
+
+/** Below this many prices in a block nothing is flagged (too few to judge). */
+export const OUTLIER_MIN_N = 4
+/** A price under LOW × median or over HIGH × median of its block is an outlier. */
+export const OUTLIER_LOW = 0.5
+export const OUTLIER_HIGH = 2
+
+function medianOf(values: number[]): number {
+  const sorted = [...values].sort((a, b) => a - b)
+  const mid = Math.floor(sorted.length / 2)
+  return sorted.length % 2 ? sorted[mid] : (sorted[mid - 1] + sorted[mid]) / 2
+}
+
+/**
+ * Indexes (into `lines`) of the atypical prices of an exact block: per unit +
+ * currency, when it has at least OUTLIER_MIN_N article prices, every price
+ * below 0.5 × or above 2 × the median of ALL of them. Generic: no rule depends
+ * on the article.
+ */
+export function outlierIndexes(lines: readonly MarketLine[]): number[] {
+  const buckets = new Map<string, number[]>()
+  lines.forEach((line, i) => {
+    if (line.kind !== 'article' || line.unitPriceNoTax === null) return
+    const key = `${line.currency}|${normalizeUnit(line.unit) ?? 'SIN UNIDAD'}`
+    buckets.set(key, [...(buckets.get(key) ?? []), i])
+  })
+  const out: number[] = []
+  for (const indexes of buckets.values()) {
+    if (indexes.length < OUTLIER_MIN_N) continue
+    const median = medianOf(indexes.map((i) => lines[i].unitPriceNoTax as number))
+    for (const i of indexes) {
+      const price = lines[i].unitPriceNoTax as number
+      if (price < OUTLIER_LOW * median || price > OUTLIER_HIGH * median) out.push(i)
+    }
+  }
+  return out.sort((a, b) => a - b)
+}
+
+/** The exact block without its outliers, and which ones were dropped. */
+export function withoutOutliers(lines: readonly MarketLine[]): { kept: MarketLine[]; outliers: number[] } {
+  const outliers = outlierIndexes(lines)
+  const dropped = new Set(outliers)
+  return { kept: lines.filter((_, i) => !dropped.has(i)), outliers }
+}

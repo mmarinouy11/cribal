@@ -14,7 +14,7 @@ import {
   characteristicsLabel,
   type MarketLine,
 } from '@/lib/market/award-matching'
-import { jobState, readMarketDoc, runningDoc, type ItemMarket, type MarketDocV2 } from '@/lib/market/analysis-doc'
+import { jobState, readMarketDoc, refineItemMarket, runningDoc, type ItemMarket, type MarketDocV2 } from '@/lib/market/analysis-doc'
 
 // Market analysis per tender item (MKT1). For each article code of the
 // opportunity it reads the ARCE award (ADJ) feed, fetches the award pages
@@ -242,12 +242,13 @@ function marketLines(tenderId: string, detail: ReturnType<typeof parseAdjudicati
 export function buildItemMarkets(items: TenderItem[], lines: MarketLine[]): ItemMarket[] {
   return items.map((item) => {
     const groups = groupAwardLines(item, lines)
-    return {
+    // Outliers flagged and excluded from the reference (refineItemMarket).
+    return refineItemMarket({
       item,
       ...groups,
-      reference: referenceStats(groups.exact)[0] ?? null,
+      reference: null,
       sameArticleReference: referenceStats(groups.sameArticle)[0] ?? null,
-    }
+    })
   })
 }
 
