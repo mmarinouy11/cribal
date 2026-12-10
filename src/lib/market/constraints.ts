@@ -231,3 +231,141 @@ export function itemConditions(characteristics: Record<string, string> | undefin
     hidden: hidden.map((e) => conditionText(e.label, e.c)),
   }
 }
+
+// --- Matching award values against the item's conditions (MKT: convenios marco) ---
+
+/** Simple unit families: factor to the family's base unit. */
+const UNIT_FAMILIES: Record<string, { family: string; factor: number }> = {
+  W: { family: 'power', factor: 1 },
+  KW: { family: 'power', factor: 1000 },
+  L: { family: 'volume', factor: 1 },
+  ML: { family: 'volume', factor: 0.001 },
+  CM: { family: 'length', factor: 1 },
+  M: { family: 'length', factor: 100 },
+  MM: { family: 'length', factor: 0.1 },
+  MES: { family: 'time', factor: 1 },
+  AÑO: { family: 'time', factor: 12 },
+  KG: { family: 'mass', factor: 1 },
+  G: { family: 'mass', factor: 0.001 },
+}
+
+/**
+ * `value` (in `from` units) expressed in `to` units; null when the units cannot
+ * be compared (different families). A missing unit on either side compares the
+ * bare numbers ("Menor o igual a 2" hornallas vs "2").
+ */
+export function convertUnit(value: number, from: string | null, to: string | null): number | null {
+  if (!from || !to || from === to) return value
+  const a = UNIT_FAMILIES[from]
+  const b = UNIT_FAMILIES[to]
+  if (!a || !b || a.family !== b.family) return null
+  return (value * a.factor) / b.factor
+}
+
+export type ConditionCheck = 'met' | 'failed' | 'unknown'
+
+/** Values compared as text: case and accents ignored, units glued ("18000 BTU / H" = "18000 btu/h"). */
+function textKey(text: string): string {
+  return plainText(text).replace(/\s*\/\s*/g, '/')
+}
+
+/**
+ * Whether an awarded value meets a condition of the pliego. EQ and ONE_OF
+ * compare text without case or accents (a numeric EQ compares number and unit);
+ * GTE / LTE / GT / LT / RANGE convert simple units (W/KW, L/ML, CM/M, MES/AÑO).
+ * 'unknown' when the awarded value cannot be read as what the condition needs.
+ */
+export function checkCondition(c: Constraint, awardedValue: string): ConditionCheck {
+  const got = parseConstraint(awardedValue)
+  if (got.kind === 'EMPTY') return 'unknown'
+  switch (c.kind) {
+    case 'ANY':
+    case 'EMPTY':
+      return 'met'
+    case 'EQ': {
+      if (c.value !== undefined && got.kind === 'EQ' && got.value !== undefined) {
+        const v = convertUnit(got.value, got.unit, c.unit)
+        return v === null ? 'failed' : Math.abs(v - c.value) < 1e-9 ? 'met' : 'failed'
+      }
+      return textKey(awardedValue) === textKey(c.raw) ? 'met' : 'failed'
+    }
+    case 'ONE_OF':
+      return (c.options ?? []).some((o) => textKey(o) === textKey(awardedValue)) ? 'met' : 'failed'
+    default: {
+      if (got.kind !== 'EQ' || got.value === undefined) return 'unknown'
+      const v = convertUnit(got.value, got.unit, c.unit)
+      if (v === null) return 'unknown'
+      const ok =
+        c.kind === 'GTE'
+          ? v >= (c.value ?? 0)
+          : c.kind === 'LTE'
+            ? v <= (c.value ?? 0)
+            : c.kind === 'GT'
+              ? v > (c.value ?? 0)
+              : c.kind === 'LT'
+                ? v < (c.value ?? 0)
+                : v >= (c.min ?? 0) && v <= (c.max ?? 0)
+      return ok ? 'met' : 'failed'
+    }
+  }
+}
+
+/** The condition (or value) alone, for reasons: "≥ 1.200 W", "20–32 L", "900 W", "cuarzo o halogena". */
+export function conditionOnly(label: string, c: Constraint): string {
+  const full = conditionText(label, c)
+  return full.slice(cleanLabel(label).length).replace(/^:\s*/, '').trim()
+}
+
+export interface ItemCondition {
+  label: string
+  /** plainText(label): the key award characteristics are matched by. */
+  key: string
+  constraint: Constraint
+}
+
+/** The item's conditions used for matching: informative ones, brand / model / colour aside. */
+export function matchingConditions(characteristics: Record<string, string> | undefined): ItemCondition[] {
+  return Object.entries(normalizeCharacteristics(characteristics))
+    .map(([label, value]) => ({ label, key: plainText(label), constraint: parseConstraint(value) }))
+    .filter((c) => isInformative(c.constraint) && !LOW_PRIORITY.has(c.key))
+}
+
+export interface LineMatch {
+  /** Conditions the award reports and meets. */
+  met: number
+  /** Conditions of the item (informative). */
+  total: number
+  /** Why it is not comparable ("Potencia 900 W no cumple ≥ 1.200 W"); empty when comparable. */
+  failures: string[]
+}
+
+/**
+ * An award line against the item's conditions. A condition the award does not
+ * report does not disqualify it (it only lowers `met`) — except when EVERY
+ * condition of the item is an exact value (EQ, e.g. "18000 BTU / H"): then a
+ * missing value disqualifies, as exact matching always did.
+ */
+export function matchAwardCharacteristics(
+  conditions: readonly ItemCondition[],
+  awardCharacteristics: Record<string, string> | undefined
+): LineMatch {
+  const award = new Map(
+    Object.entries(normalizeCharacteristics(awardCharacteristics)).map(([label, value]) => [plainText(label), value])
+  )
+  const exactOnly = conditions.length > 0 && conditions.every((c) => c.constraint.kind === 'EQ')
+  const failures: string[] = []
+  let met = 0
+  for (const c of conditions) {
+    const value = award.get(c.key)
+    if (value === undefined || !value.trim()) {
+      if (exactOnly) failures.push(`${c.label}: no informada`)
+      continue
+    }
+    const check = checkCondition(c.constraint, value)
+    if (check === 'met') met++
+    else if (check === 'failed' || exactOnly) {
+      failures.push(`${c.label} ${conditionOnly(c.label, parseConstraint(value))} no cumple ${conditionOnly(c.label, c.constraint)}`)
+    }
+  }
+  return { met, total: conditions.length, failures }
+}

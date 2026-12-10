@@ -18,6 +18,9 @@ import {
 } from '../award-matching'
 
 let seq = 0
+/** Grouped lines without the `match` details groupAwardLines adds (compared apart). */
+const bare = (lines: MarketLine[]): MarketLine[] => lines.map(({ match: _match, ...l }) => l)
+
 function line(over: Partial<MarketLine> = {}): MarketLine {
   seq++
   const base: AwardLine = {
@@ -92,7 +95,7 @@ test('units are compared through aliases', () => {
 test('exact = same code and same key characteristics; colour differences do not matter', () => {
   const a = line({ characteristics: { Potencia: '18.000 BTU/h', Color: 'GRIS' } })
   const g = groupAwardLines(item, [a])
-  assert.deepEqual(g.exact, [a])
+  assert.deepEqual(bare(g.exact), [a])
   assert.equal(g.sameArticle.length, 0)
 })
 
@@ -101,16 +104,16 @@ test('sameArticle = same code with different or unknown characteristics', () => 
   const unknown = line({ characteristics: {} })
   const g = groupAwardLines(item, [other, unknown])
   assert.equal(g.exact.length, 0)
-  assert.deepEqual(new Set(g.sameArticle), new Set([other, unknown]))
+  assert.deepEqual(new Set(bare(g.sameArticle)), new Set([other, unknown]))
 })
 
 test('a tender item without key characteristics matches every priced line of its code exactly', () => {
   const plainItem: TenderItem = { ...item, characteristics: { Color: 'BLANCO' } }
   const a = line({ characteristics: { Potencia: '9000 BTU / H' } })
-  assert.deepEqual(groupAwardLines(plainItem, [a]).exact, [a])
+  assert.deepEqual(bare(groupAwardLines(plainItem, [a]).exact), [a])
   // Old-shape item (no characteristics field at all) behaves the same.
   const oldShape: TenderItem = { itemNumber: 1, name: 'X', articleCode: '17384', quantity: null, unit: null }
-  assert.deepEqual(groupAwardLines(oldShape, [a]).exact, [a])
+  assert.deepEqual(bare(groupAwardLines(oldShape, [a]).exact), [a])
 })
 
 test('other article codes are dropped; no code on the tender item → nothing', () => {
@@ -150,7 +153,7 @@ test('each group is newest first, undated last', () => {
   const recent = line({ date: '2026-11-20T00:00:00.000Z' })
   const undated = line({ date: null })
   const mid = line({ date: '2026-03-01T00:00:00.000Z' })
-  assert.deepEqual(groupAwardLines(item, [old, undated, recent, mid]).exact, [recent, mid, old, undated])
+  assert.deepEqual(bare(groupAwardLines(item, [old, undated, recent, mid]).exact), [recent, mid, old, undated])
 })
 
 test('stats: median, last (newest), min–max and n, per unit + currency', () => {

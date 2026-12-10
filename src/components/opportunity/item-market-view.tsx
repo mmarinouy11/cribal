@@ -18,6 +18,27 @@ import { AiMarkdown } from '@/components/ui/ai-markdown'
 
 const OUTLIER_TOOLTIP = 'Muy lejos de la mediana del resto; no se usa en la referencia.'
 
+/**
+ * How an award line matched the item's conditions: "coincide en 3 de 4
+ * condiciones informadas" for a comparable line that does not report all of
+ * them, or why it is not comparable ("Potencia 900 W no cumple ≥ 1.200 W").
+ */
+function MatchNote({ line }: { line: MarketLine }) {
+  const m = line.match
+  if (!m) return null
+  if (m.failures.length > 0) {
+    return <div className="mt-0.5 text-[#b45309]">{m.failures.join(' · ')}</div>
+  }
+  if (m.total > 0 && m.met < m.total) {
+    return (
+      <div className="mt-0.5 text-[#94a3b8]">
+        coincide en {m.met} de {m.total} {m.total === 1 ? 'condición informada' : 'condiciones informadas'}
+      </div>
+    )
+  }
+  return null
+}
+
 function LinesTable({
   lines,
   muted = false,
@@ -70,6 +91,7 @@ function LinesTable({
                 </td>
                 <td className="max-w-[200px] py-2 pr-3 text-xs text-[#475569]">
                   {characteristicsLabel(line.characteristics) || '—'}
+                  <MatchNote line={line} />
                 </td>
                 <td className="max-w-[220px] py-2 pr-3 text-xs text-[#475569]">
                   {line.variation ? (
