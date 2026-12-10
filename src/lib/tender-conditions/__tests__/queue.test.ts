@@ -11,6 +11,7 @@ import {
   type QueueRow,
 } from '../queue'
 import { SCHEMA_VERSION } from '../schema'
+import { estimateInputTokens, parseIdList, parseLimit, planConditionsBackfill } from '../backfill'
 
 const NOW = new Date('2026-12-10T15:00:00Z')
 const MIN = 60 * 1000
@@ -88,4 +89,27 @@ test('needsRegeneration: new document links or another schema version', () => {
   assert.equal(needsRegeneration(ready, annex), true)
   assert.equal(needsRegeneration({ ...ready, schemaVersion: SCHEMA_VERSION - 1 }, same), true)
   assert.equal(needsRegeneration({ ...ready, status: 'FAILED' }, annex), false)
+})
+
+test('backfill plan: skips READY of this version unless named in IDS; LIMIT; unknown calls', () => {
+  const known = new Set(['a', 'b', 'c', 'd'])
+  const existing = new Map([
+    ['a', { status: 'READY', schemaVersion: SCHEMA_VERSION }],
+    ['b', { status: 'READY', schemaVersion: SCHEMA_VERSION - 1 }],
+    ['c', { status: 'FAILED', schemaVersion: SCHEMA_VERSION }],
+  ])
+  const base = { known, existing, ids: null, limit: 20 }
+  assert.deepEqual(planConditionsBackfill({ ...base, candidates: ['a', 'b', 'c', 'd', 'x', 'd'] }), {
+    take: ['b', 'c', 'd'],
+    skippedReady: 1,
+    unknown: 1,
+  })
+  assert.deepEqual(planConditionsBackfill({ ...base, candidates: ['a', 'b', 'c', 'd'], limit: 2 }).take, ['b', 'c'])
+  assert.deepEqual(planConditionsBackfill({ ...base, candidates: [], ids: ['a'] }).take, ['a'])
+  assert.deepEqual(parseIdList(' 1389707, 1383180 ,'), ['1389707', '1383180'])
+  assert.equal(parseIdList(''), null)
+  assert.equal(parseLimit(undefined), 20)
+  assert.equal(parseLimit('5'), 5)
+  assert.equal(estimateInputTokens(35_000), 2500 + 10_000)
+  assert.equal(estimateInputTokens(null), estimateInputTokens(1_000_000))
 })

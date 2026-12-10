@@ -22,6 +22,7 @@
     "fix:stale-open": "ts-node src/lib/scripts/fix-stale-open.ts",
     "market:sample": "ts-node src/lib/scripts/market-sample.ts",
     "fix:tender-items": "ts-node src/lib/scripts/fix-tender-items.ts",
+    "conditions:backfill": "ts-node src/lib/scripts/conditions-backfill.ts",
     "audit:tenant-fks": "ts-node src/lib/scripts/audit-tenant-fks.ts",
     "subs:run": "ts-node src/lib/scripts/run-subscriptions.ts",
     "fix:feeds": "ts-node src/lib/scripts/fix-feeds.ts",
