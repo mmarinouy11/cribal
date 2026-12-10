@@ -4,13 +4,20 @@ import type { Prisma } from '@prisma/client'
 import { prisma } from '../db/prisma'
 import { runUnscoped } from '../db/unscoped'
 import { fetchArceHtml, delay } from '../scraper/fetch-arce'
-import { parseAdjudicationDetail } from '../scraper/arce-parser'
+import { mkdirSync, writeFileSync } from 'node:fs'
+import { join, resolve } from 'node:path'
+import { parseAdjudicationDetail, parseAwardLines, parseTenderDetail } from '../scraper/arce-parser'
 
 /**
  * MKT0 diagnostic (read-only on the DB): what an opportunity's market analysis
  * would see, item by item.
  *
- *   npm run market:sample -- <opportunity id | arce|NNN | NNN>
+ *   npm run market:sample -- <opportunity id | arce|NNN | NNN> [--save-html <dir>]
+ *
+ * --save-html <dir> also writes the raw pages it fetches — the tender's call
+ * view and detail page and every award page — as tender-<id>-llamado.html,
+ * tender-<id>-detalle.html and award-<id>.html, so test fixtures can be taken
+ * from real HTML.
  *
  * Prints
  *  1. the opportunity's tender items exactly as stored (Opportunity.tenderItems
@@ -130,10 +137,29 @@ function storedItems(value: Prisma.JsonValue | null): Prisma.JsonValue[] {
   return Array.isArray(value) ? value : []
 }
 
+/** `--save-html <dir>`: where to write the raw pages (null when not asked). */
+function saveDir(argv: string[]): string | null {
+  const i = argv.indexOf('--save-html')
+  if (i === -1) return null
+  const dir = argv[i + 1]
+  if (!dir || dir.startsWith('--')) throw new Error('--save-html necesita un directorio')
+  return resolve(dir)
+}
+
+function saveHtml(dir: string | null, name: string, html: string): void {
+  if (!dir) return
+  mkdirSync(dir, { recursive: true })
+  const path = join(dir, name)
+  writeFileSync(path, html, 'utf8')
+  console.log(`    (HTML guardado en ${path}, ${html.length} caracteres)`)
+}
+
 async function main(): Promise<void> {
-  const arg = process.argv[2]?.trim()
+  const argv = process.argv.slice(2)
+  const dir = saveDir(argv)
+  const arg = argv.find((a, i) => !a.startsWith('--') && argv[i - 1] !== '--save-html')?.trim()
   if (!arg) {
-    console.error('Uso: npm run market:sample -- <id de oportunidad | arce|NNN | NNN>')
+    console.error('Uso: npm run market:sample -- <id de oportunidad | arce|NNN | NNN> [--save-html <dir>]')
     process.exitCode = 1
     return
   }
@@ -185,8 +211,21 @@ async function main(): Promise<void> {
 
   console.log(`\n--- 2. Bloques de ítems del llamado en ARCE (${DETAIL_BASE}/${tenderId}/mostrar-llamado/1):`)
   const callHtml = await fetchArceHtml(`${DETAIL_BASE}/${tenderId}/mostrar-llamado/1`)
-  if (callHtml) printBlocks(callHtml)
-  else console.log('    (ARCE no devolvió la página)')
+  if (callHtml) {
+    saveHtml(dir, `tender-${tenderId}-llamado.html`, callHtml)
+    printBlocks(callHtml)
+    console.log('    Lo que extrae el parser (ítems con sus características):')
+    for (const it of parseTenderDetail(callHtml).items) {
+      console.log(
+        `      ítem ${it.itemNumber} cod=${it.articleCode ?? '—'} "${trim(it.name, 60)}" cant=${it.quantity ?? '—'} moneda=${it.currency ?? '—'} características=${JSON.stringify(it.characteristics ?? {})}`
+      )
+    }
+  } else console.log('    (ARCE no devolvió la página)')
+  if (dir) {
+    await delay(PACE_MS)
+    const detailHtml = await fetchArceHtml(`${DETAIL_BASE}/${tenderId}`)
+    if (detailHtml) saveHtml(dir, `tender-${tenderId}-detalle.html`, detailHtml)
+  }
 
   console.log(`\n--- 3. Adjudicaciones que usaría el análisis (códigos: ${articleCodes.join(', ') || 'ninguno'})`)
   if (articleCodes.length === 0) {
@@ -231,6 +270,7 @@ async function main(): Promise<void> {
       console.log('      (ARCE no devolvió la página)')
       continue
     }
+    saveHtml(dir, `award-${lead.tenderId}.html`, html)
     const pageText = text(html)
     const pageLabels = currencyIvaLabels(
       [/Monto Total de la Compra[^.]{0,80}/i, /Moneda[^.]{0,60}/i, /[^.]{0,60}\bIVA\b[^.]{0,60}/i]
@@ -242,9 +282,9 @@ async function main(): Promise<void> {
     printBlocks(html, '      ')
     const parsed = parseAdjudicationDetail(html)
     console.log(`      Lo que extrae parseAdjudicationDetail (resolución=${parsed.resolution ?? '—'}, total=${parsed.totalAmount ?? '—'} ${parsed.currency}, fecha=${parsed.purchaseDate?.toISOString().slice(0, 10) ?? '—'}):`)
-    for (const it of parsed.adjudicatedItems) {
+    for (const it of parseAwardLines(html, parsed.currency)) {
       console.log(
-        `        ítem ${it.itemNumber} cod=${it.articleCode ?? '—'} "${trim(it.name, 70)}" cant=${it.quantity ?? '—'} ${it.unit ?? ''} unit_sin_imp=${it.unitPriceNoTax ?? '—'} total_con_imp=${it.totalWithTax ?? '—'} ${it.currency} prov=${trim(it.providerName, 40) || '—'}`
+        `        ítem ${it.itemNumber} cod=${it.articleCode ?? '—'} "${trim(it.name, 60)}" [${it.kind}] cant=${it.quantity ?? '—'} ${it.unit ?? ''} unit_sin_imp=${it.unitPriceNoTax ?? '—'} ${it.currency} prov=${trim(it.supplier.name, 40) || '—'} variación=${trim(it.variation ?? '—', 60)} características=${JSON.stringify(it.characteristics)}`
       )
     }
   }
