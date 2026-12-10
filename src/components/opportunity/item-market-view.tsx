@@ -6,6 +6,7 @@ import type { CompetitorProfile } from '@/lib/scraper/market-intelligence'
 import { cn } from '@/lib/cn'
 import { priceBarModel } from '@/lib/market/price-bar'
 import { PriceBar } from './price-bar'
+import { ItemConditionsText } from './item-conditions'
 import Link from 'next/link'
 import type { QuoteLineView } from '@/lib/quote/load'
 import { formatPct, POSITION_LABEL, quoteReferenceOf, quoteVsReference, type QuoteComparison } from '@/lib/quote/quote'
@@ -181,13 +182,11 @@ function ItemBlock({
     market.reference,
     comparison?.comparable ? price : null
   )
-  const chars = characteristicsLabel(item.characteristics)
   const qty = formatItemQuantity(item.quantity)
   const outlierCount = market.outliers?.length ?? 0
   const header = [
     `Ítem ${item.itemNumber}`,
     item.name,
-    chars,
     qty,
     outlierCount > 0 ? `${outlierCount} ${outlierCount === 1 ? 'atípico excluido' : 'atípicos excluidos'}` : '',
   ]
@@ -200,6 +199,7 @@ function ItemBlock({
       aria-label={`Ítem ${item.itemNumber}`}
     >
       <h3 className="font-semibold text-[#0c1e3c]">{header}</h3>
+      <ItemConditionsText characteristics={item.characteristics} className="mt-0.5 text-sm text-[#475569]" />
       {item.currency && item.currency !== 'UYU' && (
         <p className="mt-0.5 text-xs text-[#6b7280]">Moneda del ítem: {item.currency}</p>
       )}

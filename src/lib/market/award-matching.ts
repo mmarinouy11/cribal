@@ -1,4 +1,5 @@
 import type { AwardLine, TenderItem } from '@/lib/scraper/arce-parser'
+import { itemConditions } from './constraints'
 
 // Matching past award lines to a tender item, and the price references shown
 // per item in the Mercado tab. Pure: no Prisma, no network.
@@ -243,20 +244,13 @@ export function displayCharacteristicValue(value: string): string {
 }
 
 /**
- * "Potencia 18.000 BTU/h · Tipo SPLIT": the key characteristics of an item
- * (colour and other ignored labels last), for headers and the Detalle list.
+ * "Potencia 18.000 BTU/h · Tipo: split", "Potencia ≥ 1.200 W · Capacidad del
+ * deposito 20–32 L": the informative conditions of an item, readable (" (*)"
+ * stripped; "Sin restricciones" and empty values left out; brand/colour last).
+ * For headers, descriptions and award lines; see lib/market/constraints.ts.
  */
 export function characteristicsLabel(characteristics: Record<string, string> | undefined, max = 3): string {
-  const entries = Object.entries(characteristics ?? {}).filter(([, v]) => v.trim())
-  // Stored as jsonb, the table order is lost (keys come back sorted), so rank:
-  // measured values first ("Potencia 18.000 BTU/h"), then text, colour/brand last.
-  const rank = ([label, value]: [string, string]) =>
-    IGNORED_LABELS.has(plain(label)) ? 2 : /\d/.test(value) ? 0 : 1
-  entries.sort((a, b) => rank(a) - rank(b))
-  return entries
-    .slice(0, max)
-    .map(([label, value]) => `${label} ${displayCharacteristicValue(value)}`)
-    .join(' · ')
+  return itemConditions(characteristics).shown.slice(0, max).join(' · ')
 }
 
 // --- Outliers -------------------------------------------------------------------

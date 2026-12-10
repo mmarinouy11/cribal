@@ -195,10 +195,10 @@ test('display helpers', () => {
   assert.equal(displayCharacteristicValue('20 KG'), '20 KG')
   assert.equal(displayCharacteristicValue('60 X 60 CM X CM'), '60 X 60 CM X CM')
   assert.equal(displayCharacteristicValue('NOGAL'), 'NOGAL')
-  assert.equal(characteristicsLabel({ Color: 'BLANCO', Potencia: '18000 BTU / H' }), 'Potencia 18.000 BTU/h · Color BLANCO')
+  assert.equal(characteristicsLabel({ Color: 'BLANCO', Potencia: '18000 BTU / H' }), 'Potencia 18.000 BTU/h · Color: blanco')
   assert.equal(characteristicsLabel(undefined), '')
   // jsonb returns keys sorted: measured values still come first.
-  assert.equal(characteristicsLabel({ Tipo: 'SPLIT', Potencia: '18000 BTU / H' }), 'Potencia 18.000 BTU/h · Tipo SPLIT')
+  assert.equal(characteristicsLabel({ Tipo: 'SPLIT', Potencia: '18000 BTU / H' }), 'Potencia 18.000 BTU/h · Tipo: split')
 })
 
 test('end to end on the BICLIMA fixture: 9000 vs 12000 BTU are told apart', () => {

@@ -1,0 +1,233 @@
+// Item characteristics as CONDITIONS. ARCE writes, per characteristic of an
+// item, either an exact value ("18000 BTU / H", "Si") or a condition ("Mayor o
+// igual a 1200 W", "Rango de 20 a 32 L", "Valores posibles: CUARZO, HALOGENA",
+// "Sin restricciones"). Convenios marco also suffix every label with " (*)"
+// ("Características obligatorias"). Pure: parsing, normalisation, display.
+
+export type ConstraintKind = 'ANY' | 'EMPTY' | 'EQ' | 'GTE' | 'LTE' | 'GT' | 'LT' | 'RANGE' | 'ONE_OF'
+
+export interface Constraint {
+  kind: ConstraintKind
+  /** The value as published. */
+  raw: string
+  /** GTE / LTE / GT / LT and a numeric EQ. */
+  value?: number
+  /** RANGE bounds. */
+  min?: number
+  max?: number
+  /** Normalised unit ("W", "L", "MES", "AÑO", "BTU/H"…); null without one. */
+  unit: string | null
+  /** A textual EQ ("Si", "POLVO Y LIQUIDOS"). */
+  text?: string
+  /** ONE_OF options. */
+  options?: string[]
+}
+
+/** Labels end in " (*)" when the characteristic is mandatory. */
+const MANDATORY_SUFFIX = /\s*\(\*\)\s*$/
+
+export function cleanLabel(label: string): string {
+  return label.replace(MANDATORY_SUFFIX, '').replace(/\s+/g, ' ').trim()
+}
+
+/** Characteristics with clean labels (" (*)" removed); values kept as published. */
+export function normalizeCharacteristics(characteristics: Record<string, string> | undefined): Record<string, string> {
+  const out: Record<string, string> = {}
+  for (const [label, value] of Object.entries(characteristics ?? {})) {
+    const clean = cleanLabel(label)
+    if (clean) out[clean] = value.trim()
+  }
+  return out
+}
+
+/** Lower-case, no accents, single spaces. */
+export function plainText(text: string): string {
+  return text
+    .normalize('NFD')
+    .replace(/[̀-ͯ]/g, '')
+    .toLowerCase()
+    .replace(/\s+/g, ' ')
+    .trim()
+}
+
+/**
+ * A number as ARCE writes it: "18000", "1.200" (thousands), "1,5" / "0,75"
+ * (decimal comma), "1.234,5", "2.5" (decimal point when not a thousands group).
+ */
+export function parseArceNumber(raw: string): number | null {
+  const t = raw.trim()
+  if (!/^\d[\d.,]*$/.test(t)) return null
+  let n: number
+  if (t.includes(',')) n = Number(t.replace(/\./g, '').replace(',', '.'))
+  else if (/^\d{1,3}(\.\d{3})+$/.test(t)) n = Number(t.replace(/\./g, ''))
+  else n = Number(t)
+  return Number.isFinite(n) ? n : null
+}
+
+const UNIT_ALIASES: Record<string, string> = {
+  w: 'W',
+  watt: 'W',
+  watts: 'W',
+  kw: 'KW',
+  l: 'L',
+  lt: 'L',
+  lts: 'L',
+  litro: 'L',
+  litros: 'L',
+  ml: 'ML',
+  cm: 'CM',
+  m: 'M',
+  mm: 'MM',
+  mes: 'MES',
+  meses: 'MES',
+  ano: 'AÑO',
+  anos: 'AÑO',
+  pascal: 'PA',
+  pa: 'PA',
+  kg: 'KG',
+  g: 'G',
+}
+
+/** "AÑOS" → "AÑO", "Litros" → "L", "BTU / H" → "BTU/H"; null for none. */
+export function normalizeConstraintUnit(unit: string | null | undefined): string | null {
+  if (!unit || !unit.trim()) return null
+  const p = plainText(unit).replace(/\s*\/\s*/g, '/')
+  return UNIT_ALIASES[p] ?? p.toUpperCase()
+}
+
+const NUM = String.raw`(\d[\d.,]*)`
+const UNIT = String.raw`(?:\s+(.+))?`
+
+function numberAndUnit(rest: string): { value: number; unit: string | null } | null {
+  const m = new RegExp(String.raw`^${NUM}${UNIT}$`).exec(rest.trim())
+  if (!m) return null
+  // "60 X 60 CM X CM" is a dimension, not a number with a unit.
+  if (m[2] && /^x\b/i.test(m[2].trim())) return null
+  const value = parseArceNumber(m[1])
+  return value === null ? null : { value, unit: normalizeConstraintUnit(m[2]) }
+}
+
+/** The condition a published characteristic value expresses. */
+export function parseConstraint(rawValue: string | null | undefined): Constraint {
+  const raw = (rawValue ?? '').trim()
+  if (!raw) return { kind: 'EMPTY', raw, unit: null }
+  const p = plainText(raw)
+
+  const any = /^sin restricciones?(?:\s+(.+))?$/.exec(p)
+  if (any) return { kind: 'ANY', raw, unit: normalizeConstraintUnit(any[1]) }
+
+  const comparisons: [RegExp, ConstraintKind][] = [
+    [/^mayor o igual (?:a|que)\s+(.+)$/, 'GTE'],
+    [/^menor o igual (?:a|que)\s+(.+)$/, 'LTE'],
+    [/^mayor (?:a|que)\s+(.+)$/, 'GT'],
+    [/^menor (?:a|que)\s+(.+)$/, 'LT'],
+  ]
+  for (const [re, kind] of comparisons) {
+    const m = re.exec(p)
+    const nu = m ? numberAndUnit(m[1]) : null
+    if (nu) return { kind, raw, value: nu.value, unit: nu.unit }
+  }
+
+  const range = new RegExp(String.raw`^(?:rango )?de ${NUM} a ${NUM}${UNIT}$`).exec(p)
+  if (range) {
+    const min = parseArceNumber(range[1])
+    const max = parseArceNumber(range[2])
+    if (min !== null && max !== null) return { kind: 'RANGE', raw, min, max, unit: normalizeConstraintUnit(range[3]) }
+  }
+
+  const oneOf = /^valores posibles:?\s*(.+)$/i.exec(raw.replace(/\s+/g, ' '))
+  if (oneOf) {
+    const options = oneOf[1]
+      .split(/\s*,\s*/)
+      .map((o) => o.trim())
+      .filter(Boolean)
+    return { kind: 'ONE_OF', raw, options, unit: null }
+  }
+
+  const numeric = numberAndUnit(raw)
+  if (numeric) return { kind: 'EQ', raw, value: numeric.value, unit: numeric.unit }
+  return { kind: 'EQ', raw, text: raw, unit: null }
+}
+
+/** ANY and EMPTY say nothing about the item: hidden by default. */
+export function isInformative(c: Constraint): boolean {
+  return c.kind !== 'ANY' && c.kind !== 'EMPTY'
+}
+
+function num(n: number): string {
+  return n.toLocaleString('es-UY', { maximumFractionDigits: 2 })
+}
+
+/** "BTU/H" → "BTU/h"; others as normalised. */
+function unitText(unit: string | null): string {
+  if (!unit) return ''
+  return ` ${unit.replace(/\/([A-Z])$/, (_, c: string) => `/${c.toLowerCase()}`)}`
+}
+
+function lowerText(text: string): string {
+  const t = text.trim()
+  if (/^s[ií]$/i.test(t)) return 'sí'
+  if (/^no$/i.test(t)) return 'no'
+  // All-caps values read better in lower case ("POLVO Y LIQUIDOS" → "polvo y liquidos").
+  return t === t.toUpperCase() ? t.toLowerCase() : t
+}
+
+/**
+ * One characteristic, readable: "Potencia ≥ 1.200 W", "Capacidad del deposito
+ * 20–32 L", "Tipo: polvo y liquidos", "Tipo: cuarzo o halogena", "Potencia
+ * 18.000 BTU/h", "A supergas: sí"; ANY → "Ancho: sin restricciones", EMPTY → the
+ * label alone.
+ */
+export function conditionText(label: string, c: Constraint): string {
+  const l = cleanLabel(label)
+  switch (c.kind) {
+    case 'GTE':
+      return `${l} ≥ ${num(c.value ?? 0)}${unitText(c.unit)}`
+    case 'LTE':
+      return `${l} ≤ ${num(c.value ?? 0)}${unitText(c.unit)}`
+    case 'GT':
+      return `${l} > ${num(c.value ?? 0)}${unitText(c.unit)}`
+    case 'LT':
+      return `${l} < ${num(c.value ?? 0)}${unitText(c.unit)}`
+    case 'RANGE':
+      return `${l} ${num(c.min ?? 0)}–${num(c.max ?? 0)}${unitText(c.unit)}`
+    case 'ONE_OF': {
+      const opts = (c.options ?? []).map(lowerText)
+      const list = opts.length > 1 ? `${opts.slice(0, -1).join(', ')} o ${opts[opts.length - 1]}` : (opts[0] ?? '')
+      return `${l}: ${list}`
+    }
+    case 'EQ':
+      return c.text !== undefined ? `${l}: ${lowerText(c.text)}` : `${l} ${num(c.value ?? 0)}${unitText(c.unit)}`
+    case 'ANY':
+      return `${l}: sin restricciones`
+    case 'EMPTY':
+      return l
+  }
+}
+
+export interface ItemConditions {
+  /** Informative conditions, ranked (measured first), readable. */
+  shown: string[]
+  /** ANY / EMPTY ones ("ver todas (N)"). */
+  hidden: string[]
+}
+
+// Shown but never used to tell items apart; also ranked last.
+const LOW_PRIORITY = new Set(['color', 'colour', 'marca', 'modelo', 'resumen'])
+
+/** The item's characteristics as conditions to show, ANY / EMPTY apart. */
+export function itemConditions(characteristics: Record<string, string> | undefined): ItemConditions {
+  const entries = Object.entries(normalizeCharacteristics(characteristics)).map(([label, value]) => ({
+    label,
+    c: parseConstraint(value),
+  }))
+  // Stored as jsonb the table order is lost: measured conditions first, then text, brand/colour last.
+  const rank = (e: { label: string; c: Constraint }) =>
+    LOW_PRIORITY.has(plainText(e.label)) ? 2 : e.c.value !== undefined || e.c.min !== undefined ? 0 : 1
+  const shown = entries.filter((e) => isInformative(e.c)).sort((a, b) => rank(a) - rank(b))
+  const hidden = entries.filter((e) => !isInformative(e.c))
+  return {
+    shown: shown.map((e) => conditionText(e.label, e.c)),
+    hidden: hidden.map((e) => conditionText(e.label, e.c)),
+  }
+}

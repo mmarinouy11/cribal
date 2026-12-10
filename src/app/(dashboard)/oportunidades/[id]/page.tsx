@@ -1,5 +1,5 @@
 import Link from 'next/link'
-import { characteristicsText } from '@/lib/market/format'
+import { ItemConditionsText } from '@/components/opportunity/item-conditions'
 import { loadOpportunityItems } from '@/lib/opportunities/load-items'
 import { isLegacyWordUrl } from '@/lib/pliego/document-text'
 import { UNKNOWN_CLOSING_LABEL } from '@/lib/opportunities/closing-evidence'
@@ -499,15 +499,14 @@ export default async function OpportunityDetailPage({
                       </thead>
                       <tbody className="divide-y divide-[#e0f2fe]">
                         {items.map((item, i) => {
-                          const chars = characteristicsText(item.characteristics)
                           const currency = item.currency && item.currency !== 'UYU' ? `Moneda: ${item.currency}` : ''
-                          const detail = [chars, currency].filter(Boolean).join(' · ')
                           return (
                             <tr key={`${item.itemNumber}-${i}`}>
                               <td className="px-4 py-2 align-top text-[#6b7280]">{item.itemNumber}</td>
                               <td className="px-4 py-2 text-[#0c1e3c]">
                                 {item.name}
-                                {detail && <div className="mt-0.5 text-xs text-[#94a3b8]">{detail}</div>}
+                                <ItemConditionsText characteristics={item.characteristics} className="mt-0.5" />
+                                {currency && <div className="mt-0.5 text-xs text-[#94a3b8]">{currency}</div>}
                               </td>
                               <td className="px-4 py-2 align-top text-[#6b7280]">{item.articleCode ?? '—'}</td>
                               <td className="px-4 py-2 align-top text-[#6b7280]">

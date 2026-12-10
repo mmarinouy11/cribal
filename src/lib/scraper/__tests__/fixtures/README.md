@@ -17,3 +17,9 @@ and MTOP pages, are modelled from market:sample outputs, not raw captures.
 Replace them with real pages saved by
 
     npm run market:sample -- <opportunity id> --save-html <dir>
+
+- `tender-cm-7-2026-items.html`: items 1, 4 and 23 of Convenio Marco 7/2026 UACM - ARCE
+  ("Adquisición de Electrodomésticos"), rebuilt from the page text in the markup of
+  `tender-1389707-llamado.html` ("Moneda:" instead of "Cantidad:", labels with " (*)",
+  "Características obligatorias"). Empty value cells are deliberately empty: the real
+  markup of those rows (likely a yes/no icon) is pending.

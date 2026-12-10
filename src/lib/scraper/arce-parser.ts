@@ -17,6 +17,11 @@ export interface TenderItem {
    * / H"). Absent in rows stored before MKT1 (old shape, still readable).
    */
   characteristics?: Record<string, string>
+  /**
+   * The table says "Características obligatorias" (convenios marco): every
+   * characteristic is a mandatory condition. Labels are stored without " (*)".
+   */
+  characteristicsMandatory?: boolean
   /** Item currency from "Moneda: Pesos Uruguayos" → "UYU"; absent/null when not shown. */
   currency?: string | null
 }
@@ -405,13 +410,47 @@ function normLabel(label: string): string {
 }
 
 /**
+ * Text of an icon-only value cell (e.g. a yes/no icon instead of "Si"/"No").
+ * Reads only explicit text attributes (alt / title / aria-label) and the icon
+ * classes listed in ICON_CLASS_VALUES. The real markup of those rows is not
+ * known yet, so the map is empty and such values stay empty (EMPTY condition)
+ * until it is filled from a real page — never guessed.
+ */
+export const ICON_CLASS_VALUES: Readonly<Record<string, string>> = {}
+
+export function iconCellValue(cellHtml: string): string | null {
+  for (const tag of cellHtml.matchAll(/<(?:i|img|span|svg)\b([^>]*)>/gi)) {
+    const attrs = tag[1]
+    for (const name of ['alt', 'title', 'aria-label']) {
+      const v = new RegExp(`\\b${name}\\s*=\\s*"([^"]*)"`, 'i').exec(attrs)?.[1]?.trim()
+      if (v) return v
+    }
+    const classes = /\bclass\s*=\s*"([^"]*)"/i.exec(attrs)?.[1]?.split(/\s+/) ?? []
+    for (const c of classes) if (ICON_CLASS_VALUES[c]) return ICON_CLASS_VALUES[c]
+  }
+  return null
+}
+
+/** " (*)" marks a mandatory characteristic; the label is stored without it. */
+function cleanCharacteristicLabel(label: string): string {
+  return label.replace(/\s*\(\*\)\s*$/, '').trim()
+}
+
+/** The region's characteristics table is titled "Características obligatorias". */
+export function hasMandatoryCharacteristics(region: string): boolean {
+  return /caracter[ií]sticas\s+obligatorias/i.test(stripTags(region))
+}
+
+/**
  * The item's characteristics as label → value ("Potencia" → "18000 BTU / H"),
  * from the `table.features-table` of its region (any table when none carries
  * that class). Each row: label = td.col-md-3, value = td.col-md-9 (else the
  * first two cells); header rows are skipped. The caption ("Características del
  * Ítem Nº X") is a screen-reader label and is never used to match items.
+ * Labels lose their " (*)" suffix. `keepEmpty` keeps characteristics without a
+ * readable value as "" (tender items: they are conditions too, shown as such).
  */
-export function extractCharacteristics(region: string): Record<string, string> {
+export function extractCharacteristics(region: string, opts: { keepEmpty?: boolean } = {}): Record<string, string> {
   const out: Record<string, string> = {}
   const tables = Array.from(region.matchAll(/<table\b([^>]*)>([\s\S]*?)<\/table>/gi))
   const features = tables.filter((t) => /\bfeatures-table\b/i.test(t[1]))
@@ -422,10 +461,12 @@ export function extractCharacteristics(region: string): Record<string, string> {
       if (cells.length < 2) continue
       const labelCell = cells.find((c) => /\bcol-md-3\b/.test(c[2])) ?? cells[0]
       const valueCell = cells.find((c) => /\bcol-md-9\b/.test(c[2])) ?? cells[1]
-      const label = stripTags(labelCell[3])
-      const value = stripTags(valueCell[3])
-      if (!label || !value) continue
-      if (/^caracter[ií]sticas?$/i.test(label) || /^valor(es)?$/i.test(value)) continue
+      const label = cleanCharacteristicLabel(stripTags(labelCell[3]))
+      const value = stripTags(valueCell[3]) || iconCellValue(valueCell[3]) || ''
+      if (!label) continue
+      // Header rows ("Características", "Características(*) Características obligatorias" / "Valor").
+      if (/^caracter[ií]sticas?\b/i.test(label) || /^valor(es)?$/i.test(value)) continue
+      if (!value && !opts.keepEmpty) continue
       out[label] = value
     }
   }
@@ -522,7 +563,8 @@ function extractTenderItems(html: string): TenderItem[] {
       articleCode: codeMatch[1],
       quantity,
       unit,
-      characteristics: block ? extractCharacteristics(block) : {},
+      characteristics: block ? extractCharacteristics(block, { keepEmpty: true }) : {},
+      ...(block && hasMandatoryCharacteristics(block) ? { characteristicsMandatory: true } : {}),
       currency: currencyFromName(moneda),
     })
   }

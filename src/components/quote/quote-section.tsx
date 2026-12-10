@@ -5,7 +5,7 @@ import { useMemo, useRef, useState, type ReactNode } from 'react'
 import { Card, CardBody, CardHeader } from '@/components/ui/card'
 import { cn } from '@/lib/cn'
 import { upsertQuoteLine } from '@/lib/actions/quotes'
-import { characteristicsLabel } from '@/lib/market/award-matching'
+import { ItemConditionsText } from '@/components/opportunity/item-conditions'
 import { formatPrice } from '@/lib/market/format'
 import { formatItemQuantity, type TenderItem } from '@/lib/scraper/arce-parser'
 import { toDisplayCase } from '@/lib/text/display-case'
@@ -228,7 +228,6 @@ export function QuoteSection({ opportunityId, items, lines, references, readOnly
                 const price = parseUyAmount(d.price)
                 const ref = references ? (references[n] ?? null) : null
                 const cmp = quoteVsReference(price, d.currency, ref)
-                const chars = characteristicsLabel(item.characteristics)
                 const state = states[n]
                 const disabledProps = { disabled: readOnly, title: readOnlyTooltip ?? undefined }
                 const commit = (patch: Partial<Draft>) => {
@@ -245,7 +244,7 @@ export function QuoteSection({ opportunityId, items, lines, references, readOnly
                         <td className="whitespace-nowrap px-2 py-2 align-top text-[#6b7280]">{n}</td>
                         <td className="min-w-[170px] px-2 py-2 align-top">
                           <div className="text-[#0c1e3c]">{toDisplayCase(item.name)}</div>
-                          {chars && <div className="text-xs text-[#94a3b8]">{chars}</div>}
+                          <ItemConditionsText characteristics={item.characteristics} />
                           <button
                             type="button"
                             onClick={() => setOpen((o) => ({ ...o, [n]: !o[n] }))}
