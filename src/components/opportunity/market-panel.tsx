@@ -5,13 +5,13 @@ import { useRouter } from 'next/navigation'
 import { Button } from '@/components/ui/button'
 import { Toast, type ToastType } from '@/components/ui/toast'
 import { processAndAnalyzeMarket, triggerMarketAnalysis } from '@/lib/actions/market'
-import type { MarketDocV2, MarketJobState } from '@/lib/market/analysis-doc'
+import { articleJobState, type MarketDocV2, type MarketJobState } from '@/lib/market/analysis-doc'
 import { marketLaunchLabel, READ_ONLY_TOOLTIP, type ReadOnlyReason } from '@/lib/market/launch'
 import type { CompetitorProfile } from '@/lib/scraper/market-intelligence'
 import { ItemMarketView } from './item-market-view'
 import type { QuoteLineView } from '@/lib/quote/load'
 import { LegacyMarketView, type MarketAnalysisView } from './legacy-market-view'
-import { marketPanelMode, pendingSettled } from '@/lib/market/panel-mode'
+import { marketPanelMode, marketProgressText, pendingSettled } from '@/lib/market/panel-mode'
 import { cn } from '@/lib/cn'
 
 export type { MarketAnalysisView }
@@ -97,7 +97,11 @@ export function MarketPanel({
 
   const current = itemAnalysis ? { id: itemAnalysis.id, state: itemAnalysis.state } : null
   const mode = marketPanelMode(current, previousAnalysis !== null, pending)
-  const busy = mode.kind === 'progress' || (mode.kind === 'results' && mode.refreshing)
+  // An "Analizar este artículo" run also needs the refresh until it ends.
+  const articleRunning = Object.values(itemAnalysis?.doc.articleJobs ?? {}).some(
+    (job) => articleJobState(job, new Date()) === 'running'
+  )
+  const busy = mode.kind === 'progress' || (mode.kind === 'results' && mode.refreshing) || articleRunning
   // The market analysis runs in any state; only access can block it.
   const canRun = launchBlock === null
   // "Procesar" (AI pliego processing) keeps its own rule: from NUEVA.
@@ -141,7 +145,7 @@ export function MarketPanel({
 
   const toastNode = toast && <Toast message={toast.message} type={toast.type} onClose={() => setToast(null)} />
   const progress = itemAnalysis?.state === 'running' ? itemAnalysis.doc.progress : null
-  const progressText = progress && progress.total > 0 ? ` (${progress.done} de ${progress.total} adjudicaciones)` : ''
+  const progressText = progress ? marketProgressText(progress) : ''
 
   if (mode.kind === 'progress') {
     return (
@@ -149,8 +153,7 @@ export function MarketPanel({
         <div className="flex items-center gap-3" role="status" aria-live="polite">
           <div className="h-5 w-5 animate-spin rounded-full border-2 border-[#06b6d4] border-t-transparent" />
           <span className="text-sm text-[#0c1e3c]">
-            Analizando mercado…
-            {progressText}
+            {progressText || 'Analizando mercado…'}
           </span>
         </div>
         <p className="mt-2 text-xs text-[#6b7280]">Podés seguir usando Cribal; esta pestaña se actualiza sola.</p>
@@ -193,7 +196,7 @@ export function MarketPanel({
               <div className="h-4 w-4 animate-spin rounded-full border-2 border-[#06b6d4] border-t-transparent" />
               <span className="text-sm text-[#0c1e3c]">
                 Reanalizando el mercado… los datos se actualizan al terminar.
-                {progressText && <span className="text-[#6b7280]">{progressText}</span>}
+                {progressText && <span className="text-[#6b7280]"> {progressText}</span>}
               </span>
             </div>
           )}
@@ -216,6 +219,12 @@ export function MarketPanel({
               awardsAnalysed={shown.doc.awardsAnalysed}
               quotes={quotes}
               opportunityId={opportunityId}
+              coverageDoc={{
+                codes: shown.doc.codes,
+                awardsAvailable: shown.doc.awardsAvailable,
+                articleJobs: shown.doc.articleJobs,
+              }}
+              launchBlock={launchBlock}
             />
           </div>
           <div>

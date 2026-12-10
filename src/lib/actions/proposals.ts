@@ -17,6 +17,7 @@ import { parseConditions } from '@/lib/conditions'
 import { loadOpportunityItems } from '@/lib/opportunities/load-items'
 import { loadQuoteLines } from '@/lib/quote/load'
 import {
+  itemsPromptList,
   proposalEditSystemPrompt,
   proposalSystemPrompt,
   proposalUserMessage,
@@ -104,7 +105,12 @@ Licitación:
   const quoteSummary = quotePromptSummary(quoteLines, items)
   return {
     scope,
-    context: proposalUserMessage(context, parseConditions(opportunity.conditionsAnalysis), quoteSummary),
+    context: proposalUserMessage(
+      context,
+      parseConditions(opportunity.conditionsAnalysis),
+      quoteSummary,
+      itemsPromptList(items, quoteLines)
+    ),
     hasQuote: quoteSummary !== null,
   }
 }

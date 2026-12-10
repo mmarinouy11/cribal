@@ -7,6 +7,12 @@ import { cn } from '@/lib/cn'
 import { priceBarModel } from '@/lib/market/price-bar'
 import { PriceBar } from './price-bar'
 import { ItemConditionsText } from './item-conditions'
+import { AnalyzeArticleButton } from './analyze-article-button'
+import { analysisSummaryLine, itemCoverageMessage, itemCoverageText } from '@/lib/market/coverage'
+import { articleJobState, type MarketDocV2 } from '@/lib/market/analysis-doc'
+import type { ReadOnlyReason } from '@/lib/market/launch'
+
+type CoverageDoc = Partial<Pick<MarketDocV2, 'codes' | 'awardsAvailable' | 'articleJobs'>>
 import Link from 'next/link'
 import type { QuoteLineView } from '@/lib/quote/load'
 import { formatPct, POSITION_LABEL, quoteReferenceOf, quoteVsReference, type QuoteComparison } from '@/lib/quote/quote'
@@ -189,12 +195,21 @@ function ItemBlock({
   market,
   quote,
   opportunityId,
+  coverageDoc,
+  launchBlock,
 }: {
   market: ItemMarket
   quote?: QuoteLineView
   opportunityId: string
+  coverageDoc: CoverageDoc
+  launchBlock: ReadOnlyReason | null
 }) {
   const { item } = market
+  // Why there are no comparable prices, from the per-code coverage (v3 documents).
+  const coverage = itemCoverageMessage(market, coverageDoc)
+  const coverageText = itemCoverageText(coverage)
+  const articleJob = item.articleCode ? coverageDoc.articleJobs?.[item.articleCode] : undefined
+  const articleState = articleJobState(articleJob, new Date())
   const outlierSet = new Set(market.outliers ?? [])
   const price = quote?.unitPrice ?? null
   const comparison = quote ? quoteVsReference(price, quote.currency, quoteReferenceOf(market)) : null
@@ -226,8 +241,21 @@ function ItemBlock({
         <p className="mt-0.5 text-xs text-[#6b7280]">Moneda del ítem: {item.currency}</p>
       )}
 
-      {empty ? (
-        <p className="mt-3 text-sm text-[#6b7280]">No encontramos adjudicaciones recientes de este artículo.</p>
+      {coverage.kind !== 'ok' && coverage.kind !== 'unknown' ? (
+        <>
+          <p className="mt-3 text-sm text-[#6b7280]">{coverageText}</p>
+          {(coverage.kind === 'not-analysed' || coverage.kind === 'feed-error') && item.articleCode && (
+            <AnalyzeArticleButton
+              opportunityId={opportunityId}
+              articleCode={item.articleCode}
+              running={articleState === 'running'}
+              failed={articleState === 'error' ? (articleJob?.error ?? 'No se pudo analizar este artículo.') : null}
+              block={launchBlock}
+            />
+          )}
+        </>
+      ) : empty ? (
+        <p className="mt-3 text-sm text-[#6b7280]">{coverageText}</p>
       ) : (
         <>
           <p className="mt-2 text-sm font-medium text-[#0e7490]">
@@ -246,7 +274,11 @@ function ItemBlock({
       )}
 
       {market.sameArticle.length > 0 && (
-        <details className="mt-4 rounded-lg border border-[#e0f2fe] bg-[#f8fafc] px-3 py-2">
+        <details
+          className="mt-4 rounded-lg border border-[#e0f2fe] bg-[#f8fafc] px-3 py-2"
+          // Open when none of the analysed awards meets the item's conditions.
+          open={coverage.kind === 'none-meet'}
+        >
           <summary className="cursor-pointer text-sm font-medium text-[#0c1e3c]">
             Mismo artículo, otras características ({market.sameArticle.length})
           </summary>
@@ -283,9 +315,14 @@ export function ItemMarketView({
   awardsAnalysed,
   quotes = [],
   opportunityId,
+  coverageDoc = {},
+  launchBlock = null,
 }: {
   quotes?: QuoteLineView[]
   opportunityId: string
+  /** Per-code coverage and article jobs (v3 documents). */
+  coverageDoc?: CoverageDoc
+  launchBlock?: ReadOnlyReason | null
   items: ItemMarket[]
   ownResult: MarketLine[] | null
   competitors: CompetitorProfile[]
@@ -296,7 +333,7 @@ export function ItemMarketView({
   return (
     <div className="space-y-5">
       <p className="text-xs text-[#6b7280]">
-        {awardsAnalysed} adjudicaciones recientes analizadas · {dateLabel(analyzedAt)} · precios unitarios sin IVA
+        {analysisSummaryLine({ ...coverageDoc, awardsAnalysed })} · {dateLabel(analyzedAt)} · precios unitarios sin IVA
       </p>
 
       {ownResult && ownResult.length > 0 && (
@@ -320,6 +357,8 @@ export function ItemMarketView({
             market={market}
             quote={quotes.find((q) => q.itemNumber === market.item.itemNumber)}
             opportunityId={opportunityId}
+            coverageDoc={coverageDoc}
+            launchBlock={launchBlock}
           />
         ))
       )}

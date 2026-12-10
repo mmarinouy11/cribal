@@ -12,7 +12,7 @@ import {
   type ActionResult,
 } from '@/lib/authz/action-result'
 import { canTransition } from '@/lib/opportunities/opportunity-status'
-import { startMarketAnalysis } from '@/lib/scraper/market-intelligence'
+import { startArticleAnalysis, startMarketAnalysis } from '@/lib/scraper/market-intelligence'
 
 const ANALYSABLE = ['PROCESANDO', 'PENDIENTE_RESPUESTA'] as const
 
@@ -78,5 +78,29 @@ export async function processAndAnalyzeMarket(
       throw new ActionError('INVALID', 'El análisis de mercado requiere estado Procesando o Pendiente respuesta')
     }
     return start(scope, opportunityId)
+  })
+}
+
+/**
+ * "Analizar este artículo": analyse one more article code (up to 10 awards not
+ * analysed yet) and add it to the latest analysis without touching the rest.
+ * Same access rule as the full analysis; runs in the background.
+ */
+export async function analyzeMarketArticle(
+  opportunityId: string,
+  articleCode: string
+): Promise<ActionResult<{ analysisId: string }>> {
+  return runAction(async () => {
+    const scope = await requireManagedOpportunity(opportunityId)
+    if (!/^\d{1,10}$/.test(articleCode)) throw new ActionError('INVALID', 'Código de artículo inválido')
+    try {
+      const analysisId = await startArticleAnalysis(scope, opportunityId, articleCode)
+      revalidatePath(`/oportunidades/${opportunityId}`)
+      return { analysisId }
+    } catch (error) {
+      const message = error instanceof Error ? error.message : String(error)
+      console.error(`[CRIBAL][MERCADO] Error iniciando el artículo ${articleCode} de ${opportunityId}: ${message}`)
+      throw new ActionError('FAILED', 'No se pudo analizar este artículo')
+    }
   })
 }

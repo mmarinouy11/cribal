@@ -5,6 +5,7 @@ import test from 'node:test'
 import type { TenderItem } from '@/lib/scraper/arce-parser'
 import type { QuoteExportLine } from '@/lib/quote/export'
 import {
+  itemsPromptList,
   NO_INVENTION_RULES,
   proposalEditSystemPrompt,
   proposalSystemPrompt,
@@ -77,4 +78,64 @@ test('commitments and figures only from the profile, the pliego or the user; oth
 test('quoted brands reach the prompt (the only source for "marcas representadas")', () => {
   const withBrand = lines.map((l) => (l.itemNumber === 1 ? { ...l, brand: 'MIDEA', model: 'MSAF-18' } : l))
   assert.match(quotePromptSummary(withBrand, items) ?? '', /Marcas y modelos cotizados: MIDEA · MSAF-18\./)
+})
+
+// CD 126/2026 (Policía Caminera): the generated text said "Visuar Uruguay se
+// encuentra debidamente registrada en el RUPE", "disponibles en stock con
+// entrega inmediata" and "[COMPLETAR: marca, modelo y capacidad en BTU del ítem 1]".
+test('CD 126/2026: no unsupported company claims, no justification of a partial quote, item markers ask only brand and model', () => {
+  const prompt = proposalSystemPrompt(true)
+  assert.match(NO_INVENTION_RULES, /inscripción en el RUPE, certificados al día \(DGI, BPS u otros\), stock, disponibilidad o entrega inmediata, técnicos o servicio técnico propios, antecedentes o contratos con el Estado — SOLO si figuran en el perfil de la empresa o los cargó el usuario/)
+  assert.match(NO_INVENTION_RULES, /\[COMPLETAR: inscripción en el RUPE\]/)
+  assert.match(NO_INVENTION_RULES, /No justifiques por qué se cotizan solo algunos ítems \(nada como "correspondientes a los productos disponibles en stock"\)/)
+  assert.match(NO_INVENTION_RULES, /Nunca pidas en un marcador características de un ítem \(capacidad, potencia, medidas, BTU…\)/)
+  assert.ok(NO_INVENTION_RULES.includes('[COMPLETAR: marca y modelo del ítem N — cargalos en Mi cotización]'))
+  assert.match(NO_INVENTION_RULES, /Si el ítem ya tiene marca y modelo cargados, usalos tal cual/)
+  assert.ok(prompt.includes(NO_INVENTION_RULES) && proposalEditSystemPrompt(true).includes(NO_INVENTION_RULES))
+
+  // The items reach the prompt with their characteristics (so the BTU is never asked for)
+  // and with the brand / model when the quote has them.
+  const caminera: TenderItem[] = [
+    {
+      itemNumber: 1,
+      name: 'EQUIPO DE AIRE ACONDICIONADO SPLIT',
+      articleCode: '4472',
+      quantity: '4,00 UNIDAD',
+      unit: 'UNIDAD',
+      characteristics: { Potencia: '18000 BTU / H' },
+    },
+    {
+      itemNumber: 2,
+      name: 'EQUIPO DE AIRE ACONDICIONADO SPLIT',
+      articleCode: '4472',
+      quantity: '2,00 UNIDAD',
+      unit: 'UNIDAD',
+      characteristics: { Potencia: '12000 BTU / H' },
+    },
+    { itemNumber: 3, name: 'INSTALACIÓN', articleCode: '10', quantity: '6,00 UNIDAD', unit: 'UNIDAD' },
+  ]
+  const quote: QuoteExportLine[] = [
+    { itemNumber: 1, unitPrice: 21000, currency: 'UYU', ivaRate: 22, brand: null, model: null },
+    { itemNumber: 2, unitPrice: 15000, currency: 'UYU', ivaRate: 22, brand: 'MIDEA', model: 'MSAF-12' },
+  ]
+  const list = itemsPromptList(caminera, quote)
+  assert.equal(
+    list,
+    [
+      '- Ítem 1: EQUIPO DE AIRE ACONDICIONADO SPLIT — Potencia 18.000 BTU/h — cantidad 4 UNIDAD — cotizado — sin marca y modelo cargados',
+      '- Ítem 2: EQUIPO DE AIRE ACONDICIONADO SPLIT — Potencia 12.000 BTU/h — cantidad 2 UNIDAD — cotizado — marca y modelo: MIDEA · MSAF-12',
+      '- Ítem 3: INSTALACIÓN — cantidad 6 UNIDAD — no cotizado',
+    ].join('\n')
+  )
+  const message = proposalUserMessage('Empresa: Visuar Uruguay', null, quotePromptSummary(quote, caminera), list)
+  assert.match(message, /Ítems del llamado \(características tomadas del pliego; no las pidas\):\n- Ítem 1: /)
+  // The profile says nothing about RUPE or stock: nothing in the message asserts them.
+  assert.doesNotMatch(message, /registrada en el RUPE|en stock|entrega inmediata/)
+})
+
+test('framework agreements: currencies come from the quoted items (there are no totals)', () => {
+  const cm: TenderItem[] = [{ itemNumber: 1, name: 'ANAFE A GAS', articleCode: '26601', quantity: null, unit: null }]
+  const summary = quotePromptSummary([{ itemNumber: 1, unitPrice: 4800, currency: 'UYU', ivaRate: 22, brand: null, model: null }], cm)
+  assert.match(summary ?? '', /Monedas: UYU\./)
+  assert.match(itemsPromptList(cm, []), /- Ítem 1: ANAFE A GAS — sin cantidad — no cotizado/)
 })
