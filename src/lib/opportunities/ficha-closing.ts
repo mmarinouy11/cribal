@@ -26,9 +26,12 @@ export function fichaOpenState(
   return 'abierto'
 }
 
-/** Whether the ficha shows an urgency badge (never once the closing has passed). */
-export function showUrgency(closingDate: Date | null, now: Date = new Date()): boolean {
-  return closingDate !== null && !isOpportunityClosed(closingDate, now)
+/**
+ * Whether the ficha shows an urgency badge: never once the closing has passed,
+ * nor for a terminal opportunity (isTerminalOpportunity).
+ */
+export function showUrgency(closingDate: Date | null, now: Date = new Date(), terminal = false): boolean {
+  return !terminal && closingDate !== null && !isOpportunityClosed(closingDate, now)
 }
 
 /**
@@ -59,16 +62,19 @@ export function shouldDemotePrimaryCta(openState: FichaOpenState): boolean {
 /**
  * Suffix for the "Recepción de ofertas" row: "Cerrado" once the closing passed,
  * "Cierra hoy" when it closes today (never "0 día(s) hábil(es)"), otherwise the
- * business-days countdown (empty when unknown). The date itself is rendered
+ * business-days countdown (empty when unknown). A terminal opportunity with a
+ * future closing gets no countdown (empty). The date itself is rendered
  * separately and always kept.
  */
 export function receptionSuffix(
   closingDate: Date | null,
   businessDays: number | null,
-  now: Date = new Date()
+  now: Date = new Date(),
+  terminal = false
 ): string {
   if (closingDate === null) return ''
   if (isOpportunityClosed(closingDate, now)) return 'Cerrado'
+  if (terminal) return ''
   if (isClosingToday(closingDate, now)) return 'Cierra hoy'
   if (businessDays === null) return ''
   // 0 business days but not today → a non-business day (weekend) closing soon.
