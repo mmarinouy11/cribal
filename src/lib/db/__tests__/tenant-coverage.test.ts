@@ -34,6 +34,7 @@ test('every model with companyId is a tenant model (or a reviewed exception)', (
   const schema = readFileSync(join(__dirname, '..', '..', '..', '..', 'prisma', 'schema.prisma'), 'utf8')
   const models = modelsWithCompanyId(schema)
   assert.ok(models.includes('QuoteLine'))
+  assert.ok(models.includes('RequirementCheck'))
   for (const model of models) {
     assert.ok(
       DIRECT_TENANT_MODELS.has(model) || model in CHILD_TENANT_MODELS || model in NOT_TENANT_DATA,
@@ -45,6 +46,14 @@ test('every model with companyId is a tenant model (or a reviewed exception)', (
 test('QuoteLine multi-row queries need a tenant filter', async () => {
   const { checkTenantQuery } = await import('../tenant-guard')
   const q = (args: unknown) => checkTenantQuery({ model: 'QuoteLine', operation: 'findMany', args, unscoped: false })
+  assert.equal(q({ where: { opportunityId: 'o1' } }).ok, false)
+  assert.equal(q({ where: { companyId: 'c1', opportunityId: 'o1' } }).ok, true)
+})
+
+test('RequirementCheck is a direct tenant model: multi-row queries need a tenant filter', async () => {
+  const { checkTenantQuery } = await import('../tenant-guard')
+  assert.ok(DIRECT_TENANT_MODELS.has('RequirementCheck'))
+  const q = (args: unknown) => checkTenantQuery({ model: 'RequirementCheck', operation: 'findMany', args, unscoped: false })
   assert.equal(q({ where: { opportunityId: 'o1' } }).ok, false)
   assert.equal(q({ where: { companyId: 'c1', opportunityId: 'o1' } }).ok, true)
 })

@@ -161,8 +161,8 @@ test('extraction: two calls (conditions, then requirements) over the same cached
   assert.match(system[1].text, /=== DOCUMENTO: pliego\.pdf ===/)
   assert.equal(r.data.requirements.length, 4)
   assert.equal(r.data.requirementsMissing, undefined)
-  assert.equal(r.inputTokens, 2000)
-  assert.equal(r.outputTokens, 200)
+  assert.equal(r.usage.inputTokens, 2000)
+  assert.equal(r.usage.outputTokens, 200)
 })
 
 test('requirements as text that is not JSON → repair turn with report_requirements → full array', async () => {
@@ -174,7 +174,7 @@ test('requirements as text that is not JSON → repair turn with report_requirem
   assert.match(String(repair[0].content), /no llegó como un array JSON/)
   assert.equal(r.data.requirements.length, 4)
   assert.ok(r.warnings.some((w) => w.startsWith('requisitos reparados')))
-  assert.equal(r.inputTokens, 3000)
+  assert.equal(r.usage.inputTokens, 3000)
 })
 
 test('requirements still unusable after the repair → READY with requirementsMissing and a visible warning', async () => {
@@ -221,12 +221,12 @@ test('extraction: the conditions call is repaired once; still invalid → Extrac
   const ok = fakeClient({ main: [{ quoting: null }, mainPart()], reqs: [{ requirements: reqList() }] })
   const r = await extractConditions(CALL, DOCS, ok)
   assert.equal(ok.calls.length, 3)
-  assert.match(r.warnings[0], /^reparada tras: summaryMd/)
+  assert.match(r.warnings[0], /^reparada tras: overview: falta el resumen/)
   const bad = fakeClient({ main: ['nada', { summaryMd: '' }], reqs: [] })
   await assert.rejects(extractConditions(CALL, DOCS, bad), (error: unknown) => {
     assert.ok(error instanceof ExtractionError)
-    assert.equal(error.inputTokens, 2000)
-    assert.equal(error.outputTokens, 200)
+    assert.equal(error.usage.inputTokens, 2000)
+    assert.equal(error.usage.outputTokens, 200)
     assert.match(error.message, /también tras reparar/)
     return true
   })

@@ -3,6 +3,7 @@
 import { useEffect, useRef, useState } from 'react'
 import { useCanManage } from '@/components/company/read-only-context'
 import { Button } from '@/components/ui/button'
+import { ConfirmDialog } from '@/components/ui/confirm-dialog'
 import { Toast, type ToastType } from '@/components/ui/toast'
 import { cn } from '@/lib/cn'
 import {
@@ -44,6 +45,10 @@ interface ProposalGeneratorProps {
   items?: TenderItem[]
   /** The quote was saved after the text was generated (lib/proposal/stale.ts). */
   quoteChangedAfterText?: boolean
+  /** The pliego asks for prices with VAT included: the Word table shows them so. */
+  vatIncluded?: boolean
+  /** What should be fixed before sending (quote errors, excluyentes pending): asks before exporting. */
+  exportWarnings?: string[]
 }
 
 const EDIT_SUGGESTIONS = [
@@ -62,6 +67,8 @@ export function ProposalGenerator({
   quoteLines = [],
   items = [],
   quoteChangedAfterText = false,
+  vatIncluded = false,
+  exportWarnings = [],
 }: ProposalGeneratorProps) {
   const [proposal, setProposal] = useState<string>(savedProposal ?? '')
   const [messages, setMessages] = useState<ChatMessage[]>(initialMessages)
@@ -79,7 +86,8 @@ export function ProposalGenerator({
 
   const hasProposal = proposal.trim().length > 0
   // Recomputed from the server props, refreshed after every quote save.
-  const quote = quoteDocument(quoteLines, items)
+  const quote = quoteDocument(quoteLines, items, { vatIncluded })
+  const [confirmExport, setConfirmExport] = useState(false)
   const unpriced = quote ? unpricedItemCount(quoteLines, items) : 0
   const canExport = hasProposal || quote !== null
   // Data the AI could not take from any source (lib/proposal/markers.ts).
@@ -135,8 +143,13 @@ export function ProposalGenerator({
     }
   }
 
-  async function handleExport() {
+  async function handleExport(force = false) {
     if (!canExport) return
+    if (!force && exportWarnings.length > 0) {
+      setConfirmExport(true)
+      return
+    }
+    setConfirmExport(false)
     try {
       const { exportProposalToDocx } = await import('@/lib/export/proposal-docx')
       await exportProposalToDocx(proposal, opportunity, branding, quote)
@@ -390,6 +403,21 @@ export function ProposalGenerator({
           )}
         </div>
       </div>
+
+      <ConfirmDialog
+        open={confirmExport}
+        title="Antes de exportar"
+        confirmLabel="Exportar igual"
+        onConfirm={() => void handleExport(true)}
+        onCancel={() => setConfirmExport(false)}
+      >
+        <p className="text-sm text-[#475569]">Hay puntos del pliego sin resolver:</p>
+        <ul className="mt-2 list-disc space-y-1 pl-5 text-sm text-[#991b1b]">
+          {exportWarnings.map((w) => (
+            <li key={w}>{w}</li>
+          ))}
+        </ul>
+      </ConfirmDialog>
 
       {toast && <Toast message={toast.message} type={toast.type} onClose={() => setToast(null)} />}
     </div>

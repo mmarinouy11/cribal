@@ -5,6 +5,8 @@ import {
   datesSchema,
   quotingSchema,
   requirementSchema,
+  particularSchema,
+  type Particular,
   type Requirement,
   type TenderConditionsData,
 } from './schema'
@@ -191,6 +193,8 @@ function normalizeRequirement(value: unknown, path: string, warnings: string[]):
     if (slug) out.key = slug
   }
   if (out.detail === undefined || out.detail === '') out.detail = null
+  // An unknown handling is dropped (derived by category later), not the requirement.
+  if (out.handling !== undefined && !['IN_PROPOSAL', 'EXTERNAL', 'DATA'].includes(String(out.handling))) delete out.handling
   if (out.dueAt === undefined || out.dueAt === '') out.dueAt = null
   if (out.dueAt !== null && !requirementSchema.shape.dueAt.safeParse(out.dueAt).success) {
     warnings.push(`${path}.dueAt: fecha "${String(out.dueAt)}" no reconocida, se omite`)
@@ -251,7 +255,40 @@ function normalizeCitedGroup<S extends z.AnyZodObject>(
   return out as z.infer<S>
 }
 
-export type MainConditions = Omit<TenderConditionsData, 'requirements' | 'requirementsMissing'>
+export type MainConditions = Omit<TenderConditionsData, 'requirements' | 'requirementsMissing' | 'summaryMd'> & {
+  overview: string
+  particulars: Particular[]
+}
+
+const DATE_IN_TEXT = /(?<!\d)\d{1,2}\s*[/.-]\s*\d{1,2}\s*[/.-]\s*\d{2,4}(?!\d)/
+
+/**
+ * The overview without what belongs elsewhere: sentences / lines with a
+ * dd/mm/aaaa date and markdown table rows are dropped (dates and items have
+ * their own place). Pure.
+ */
+export function cleanOverview(text: string): { overview: string; dropped: number } {
+  let dropped = 0
+  const lines = text
+    .split(/\n+/)
+    .map((l) => l.trim())
+    .filter((l) => {
+      const table = (l.match(/\|/g)?.length ?? 0) >= 2 || /^\|?\s*:?-{3,}/.test(l)
+      if (table) dropped++
+      return l.length > 0 && !table
+    })
+  const sentences = lines
+    .join(' ')
+    .split(/(?<=[.!?])\s+/)
+    .filter((sentence) => {
+      if (DATE_IN_TEXT.test(sentence)) {
+        dropped++
+        return false
+      }
+      return sentence.trim().length > 0
+    })
+  return { overview: sentences.join(' ').replace(/^#+\s*/, '').trim(), dropped }
+}
 
 /** The first tool's answer (summary, quoting, dates, criteria). */
 export function normalizeMainInput(
@@ -260,13 +297,26 @@ export function normalizeMainInput(
   const warnings: string[] = []
   const root = unwrapJsonString(input)
   if (!isObj(root)) return { ok: false, error: 'La respuesta no es un objeto con las condiciones', warnings }
-  const summaryMd = typeof root.summaryMd === 'string' ? root.summaryMd.trim() : ''
-  if (!summaryMd) return { ok: false, error: 'summaryMd: falta el resumen', warnings }
+  // v3 sends `overview`; an answer in the v2 shape (`summaryMd`) is read as one.
+  const raw = typeof root.overview === 'string' ? root.overview : typeof root.summaryMd === 'string' ? root.summaryMd : ''
+  const { overview, dropped } = cleanOverview(raw)
+  if (dropped > 0) warnings.push(`overview: ${dropped} línea(s) con fechas o tablas descartadas`)
+  if (!overview) return { ok: false, error: 'overview: falta el resumen (2 o 3 oraciones, sin fechas ni ítems)', warnings }
   return {
     ok: true,
     warnings,
     data: {
-      summaryMd,
+      overview,
+      particulars: keepValid(
+        root.particulars === undefined ? [] : readList(root, 'particulars', warnings),
+        'particulars',
+        particularSchema,
+        (v, p) => {
+          const c = unwrapJsonString(v)
+          return isObj(c) ? { ...c, citation: fixCitation(c.citation, `${p}.citation`, warnings) } : c
+        },
+        warnings
+      ),
       quoting: normalizeCitedGroup(root, 'quoting', quotingSchema, warnings),
       dates: normalizeCitedGroup(root, 'dates', datesSchema, warnings),
       evaluationCriteria: keepValid(
@@ -320,8 +370,8 @@ export function normalizeRequirementsInput(input: unknown): RequirementsResult {
  * Whether an empty requirement list is suspicious: the summary talks about
  * requirements, or the documents are long enough to have some. Pure.
  */
-export function requirementsExpected(summaryMd: string, documentWords: number): boolean {
-  return /requisit|deber[áa]n? (presentar|adjuntar|acreditar)|exig|garant[íi]a|rupe|certificad/i.test(summaryMd) || documentWords > REQUIREMENTS_EXPECTED_WORDS
+export function requirementsExpected(summaryText: string, documentWords: number): boolean {
+  return /requisit|deber[áa]n? (presentar|adjuntar|acreditar)|exig|garant[íi]a|rupe|certificad/i.test(summaryText) || documentWords > REQUIREMENTS_EXPECTED_WORDS
 }
 
 /** Documents longer than this (in words) are expected to state requirements. */

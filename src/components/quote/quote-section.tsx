@@ -10,6 +10,8 @@ import { formatPrice } from '@/lib/market/format'
 import { formatItemQuantity, type TenderItem } from '@/lib/scraper/arce-parser'
 import { toDisplayCase } from '@/lib/text/display-case'
 import type { QuoteLineView } from '@/lib/quote/load'
+import type { Quoting } from '@/lib/tender-conditions/schema'
+import { lineWithVat, validateQuoteAgainstConditions } from '@/lib/compliance/quote-validation'
 import {
   IVA_LABEL,
   IVA_RATES,
@@ -75,9 +77,11 @@ export interface QuoteSectionProps {
   references: Record<number, QuoteReference | null> | null
   /** Tooltip of the disabled inputs; null when the quote can be edited. */
   readOnlyTooltip: string | null
+  /** How the pliego asks to quote (READY conditions); null when unknown. */
+  quoting?: Quoting | null
 }
 
-export function QuoteSection({ opportunityId, items, lines, references, readOnlyTooltip }: QuoteSectionProps) {
+export function QuoteSection({ opportunityId, items, lines, references, readOnlyTooltip, quoting = null }: QuoteSectionProps) {
   const initial = useMemo(() => new Map(lines.map((l) => [l.itemNumber, l])), [lines])
   const [drafts, setDrafts] = useState<Record<number, Draft>>(() =>
     Object.fromEntries(items.map((i) => [i.itemNumber, draftOf(initial.get(i.itemNumber), i)]))
@@ -149,6 +153,10 @@ export function QuoteSection({ opportunityId, items, lines, references, readOnly
   })
   const refMap = useMemo(() => new Map(Object.entries(references ?? {}).map(([k, v]) => [Number(k), v])), [references])
   const totals = quoteTotals(values, items, refMap)
+  // Checked live against the pliego (trusted values only).
+  const validation = validateQuoteAgainstConditions(quoting, values, items)
+  const vatIncluded = validation.vatIncluded
+  const visibleIssues = validation.issues.filter((i) => i.level !== 'info')
   const anySaving = Object.values(states).some((s) => s.kind === 'saving')
   const anySaved = Object.values(states).some((s) => s.kind === 'saved')
   const errors = Object.values(states).filter((s): s is { kind: 'error'; message: string } => s.kind === 'error')
@@ -180,6 +188,21 @@ export function QuoteSection({ opportunityId, items, lines, references, readOnly
       </CardHeader>
       <CardBody className="space-y-4">
         <QuoteSummary totals={totals} />
+        {vatIncluded && (
+          <p className="rounded-lg border border-[#bae6fd] bg-[#f0f9ff] px-3 py-2 text-sm text-[#075985]">
+            El pliego pide precios con IVA incluido. Cargá el precio sin IVA como siempre: calculamos el precio y el total con
+            IVA, y el Word los muestra así.
+          </p>
+        )}
+        {visibleIssues.length > 0 && (
+          <ul role="alert" className="space-y-1 rounded-lg border border-amber-200 bg-amber-50 px-3 py-2 text-sm">
+            {visibleIssues.map((issue, i) => (
+              <li key={i} className={issue.level === 'error' ? 'text-[#991b1b]' : 'text-amber-800'}>
+                {issue.message}
+              </li>
+            ))}
+          </ul>
+        )}
         {references === null && (
           <p className="text-sm text-[#6b7280]">
             Todavía no hay análisis de mercado para comparar.{' '}
@@ -206,6 +229,12 @@ export function QuoteSection({ opportunityId, items, lines, references, readOnly
                   ['Moneda', ''],
                   ['IVA', ''],
                   ['Subtotal sin IVA', 'text-right'],
+                  ...(vatIncluded
+                    ? [
+                        ['Precio unit. con IVA', 'text-right'],
+                        ['Total con IVA', 'text-right'],
+                      ]
+                    : []),
                   ['Referencia', ''],
                   ['Diferencia', ''],
                 ].map(([label, align]) => (
@@ -238,6 +267,7 @@ export function QuoteSection({ opportunityId, items, lines, references, readOnly
                 return (
                   <QuoteRows
                     key={n}
+                    columns={vatIncluded ? 10 : 8}
                     open={Boolean(open[n])}
                     main={
                       <>
@@ -292,6 +322,9 @@ export function QuoteSection({ opportunityId, items, lines, references, readOnly
                               </option>
                             ))}
                           </select>
+                          {validation.lineErrors[n] && (
+                            <div className="mt-0.5 max-w-[140px] text-[11px] text-[#991b1b]">{validation.lineErrors[n]}</div>
+                          )}
                         </td>
                         <td className="px-2 py-2 align-top">
                           <select
@@ -314,6 +347,20 @@ export function QuoteSection({ opportunityId, items, lines, references, readOnly
                             return price !== null && qty !== null ? <Money value={price * qty} currency={d.currency} /> : '—'
                           })()}
                         </td>
+                        {vatIncluded &&
+                          (() => {
+                            const v = lineWithVat({ unitPrice: price, ivaRate: d.ivaRate }, item)
+                            return (
+                              <>
+                                <td className="whitespace-nowrap px-2 py-2 text-right align-top tabular-nums">
+                                  {v.unitWithVat !== null ? <Money value={v.unitWithVat} currency={d.currency} /> : '—'}
+                                </td>
+                                <td className="whitespace-nowrap px-2 py-2 text-right align-top tabular-nums">
+                                  {v.totalWithVat !== null ? <Money value={v.totalWithVat} currency={d.currency} /> : '—'}
+                                </td>
+                              </>
+                            )
+                          })()}
                         <td className="min-w-[150px] px-2 py-2 align-top text-xs text-[#475569]">
                           {references === null ? (
                             <span className="text-[#94a3b8]">Sin análisis de mercado</span>
@@ -373,14 +420,14 @@ export function QuoteSection({ opportunityId, items, lines, references, readOnly
   )
 }
 
-function QuoteRows({ main, details, open }: { main: ReactNode; details: ReactNode; open: boolean }) {
+function QuoteRows({ main, details, open, columns }: { main: ReactNode; details: ReactNode; open: boolean; columns: number }) {
   return (
     <>
       <tr>{main}</tr>
       {open && (
         <tr className="bg-[#f8fafc]">
           <td />
-          <td colSpan={8} className="px-3 py-2">
+          <td colSpan={columns} className="px-3 py-2">
             {details}
           </td>
         </tr>

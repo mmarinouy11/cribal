@@ -34,9 +34,10 @@ REGLAS (obligatorias):
 - "exclusionary" es true solo si el documento dice expresamente que no cumplir el requisito descalifica la oferta (ej.: "será causal de rechazo", "no será considerada"). "mandatory" indica si es obligatorio u opcional.
 - Fechas y horas en hora de pared de Montevideo: "YYYY-MM-DDTHH:mm" (o "YYYY-MM-DD" si no hay hora).
 - Si el documento no indica una fecha concreta, el valor es null; no la deduzcas de otra fecha. La cita de una fecha o de un número debe contener ese mismo dato.
+- "handling" de cada requisito: IN_PROPOSAL si se cumple con una declaración o un dato dentro de la propuesta (cumplimiento técnico, normas, plazos, forma de cotizar, la oferta misma); EXTERNAL si es una gestión fuera del documento (visitas, RUPE, certificados, garantías, muestras, subir al portal, firmar); DATA si es un dato de la empresa que hay que cargar.
 - "key" de cada requisito: un slug estable en minúsculas con guiones que describa el requisito (ej. "garantia-mantenimiento-oferta", "certificado-rupe").
 - quoting.currency: "UYU", "USD" o "ANY" (si admite cualquiera); vatBasis: "SIN_IVA", "CON_IVA" o "DESGLOSADO" (precio e IVA por separado).
-- summaryMd: resumen legible en markdown GFM, sin título inicial ("#"/"##"), con lo esencial para preparar la oferta.`
+- Cada dato vive en UN solo lugar. "overview": 2 o 3 oraciones con el objeto y el alcance; sin fechas, montos, ítems ni cantidades, moneda o IVA, documentos a presentar ni criterios de evaluación. "particulars": solo lo que no cabe en fechas, cotización, requisitos ni criterios (zonas o lugares de entrega o instalación, plazos de entrega por grupo o cantidad, ajuste de precios, descuentos por volumen, forma de pago), cada uno con su cita; nunca tablas de ítems (los ítems ya están en el llamado).`
 
 function kindLine(kind: DocumentKind | undefined): string {
   if (!kind) return ''
@@ -91,7 +92,7 @@ ${blocks.join('\n\n')}`
 }
 
 /** The user turn of the first call. */
-export const CONDITIONS_INSTRUCTION = `Registrá con "${CONDITIONS_TOOL_NAME}" el resumen, cómo cotizar, las fechas clave y los criterios de evaluación de este llamado.`
+export const CONDITIONS_INSTRUCTION = `Registrá con "${CONDITIONS_TOOL_NAME}" el resumen breve (overview), las particularidades, cómo cotizar, las fechas clave y los criterios de evaluación de este llamado.`
 
 /** The user turn of the second call. */
 export const REQUIREMENTS_INSTRUCTION = `Registrá con "${REQUIREMENTS_TOOL_NAME}" TODOS los requisitos para presentar oferta (documentación, garantías, visitas, muestras, requisitos técnicos, normas, trámites administrativos). "requirements" es un array JSON de objetos; [] solo si los documentos no piden nada.`

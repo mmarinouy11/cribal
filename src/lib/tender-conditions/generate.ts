@@ -40,11 +40,32 @@ const DOCUMENT_PACE_MS = 500
 
 export type GenerationOutcome = 'READY' | 'NO_DOCUMENTS' | 'FAILED' | 'UNCHANGED'
 
-/** One generation run: its outcome and the tokens it spent (every model call, also failed ones). */
-export interface GenerationResult {
-  outcome: GenerationOutcome
+/**
+ * Tokens of model calls. inputTokens is every input token processed
+ * (uncached + cache writes + cache reads); the cache parts are also given
+ * on their own, since they are billed differently.
+ */
+export interface TokenUsage {
   inputTokens: number
   outputTokens: number
+  cacheWriteTokens: number
+  cacheReadTokens: number
+}
+
+export const NO_TOKENS: TokenUsage = { inputTokens: 0, outputTokens: 0, cacheWriteTokens: 0, cacheReadTokens: 0 }
+
+/**
+ * THE token figure of a run, used by both the generation log ("listo (…)")
+ * and the backfill ("→ READY (…)"), so they always match. Pure.
+ */
+export function tokensText(u: TokenUsage): string {
+  const cache = u.cacheWriteTokens + u.cacheReadTokens > 0 ? `; caché: ${u.cacheWriteTokens} escritos, ${u.cacheReadTokens} leídos` : ''
+  return `${u.inputTokens}+${u.outputTokens} tokens${cache}`
+}
+
+/** One generation run: its outcome and the tokens of THIS run (every model call, also failed ones). */
+export interface GenerationResult extends TokenUsage {
+  outcome: GenerationOutcome
 }
 
 /**
@@ -171,8 +192,7 @@ export async function readTenderDocuments(docs: readonly TenderDocument[]): Prom
 export class ExtractionError extends Error {
   constructor(
     message: string,
-    readonly inputTokens: number,
-    readonly outputTokens: number,
+    readonly usage: TokenUsage,
     readonly warnings: string[]
   ) {
     super(message)
@@ -182,8 +202,7 @@ export class ExtractionError extends Error {
 
 export interface Extraction {
   data: TenderConditionsData
-  inputTokens: number
-  outputTokens: number
+  usage: TokenUsage
   /** What normalisation fixed or dropped (kept with the row, prefixed "warnings:"). */
   warnings: string[]
 }
@@ -226,8 +245,7 @@ export async function extractConditions(
   docs: readonly SourceDocument[],
   client: ConditionsClient = new Anthropic({ apiKey: process.env.ANTHROPIC_API_KEY })
 ): Promise<Extraction> {
-  let inputTokens = 0
-  let outputTokens = 0
+  const usage: TokenUsage = { ...NO_TOKENS }
   const system: Anthropic.TextBlockParam[] = [
     { type: 'text', text: CONDITIONS_SYSTEM },
     { type: 'text', text: buildConditionsMessage(call, docs), cache_control: { type: 'ephemeral' } },
@@ -242,8 +260,12 @@ export async function extractConditions(
       messages,
     })
     const u = response.usage
-    inputTokens += u.input_tokens + (u.cache_creation_input_tokens ?? 0) + (u.cache_read_input_tokens ?? 0)
-    outputTokens += u.output_tokens
+    const write = u.cache_creation_input_tokens ?? 0
+    const read = u.cache_read_input_tokens ?? 0
+    usage.inputTokens += u.input_tokens + write + read
+    usage.outputTokens += u.output_tokens
+    usage.cacheWriteTokens += write
+    usage.cacheReadTokens += read
     const block = response.content.find((b): b is Anthropic.ToolUseBlock => b.type === 'tool_use' && b.name === tool)
     return { response, block }
   }
@@ -259,7 +281,7 @@ export async function extractConditions(
   ]
   const errorText = (error: unknown) => (error instanceof Error ? error.message : String(error))
   const warnings: string[] = []
-  const fail = (message: string) => new ExtractionError(message, inputTokens, outputTokens, warnings)
+  const fail = (message: string) => new ExtractionError(message, { ...usage }, warnings)
 
   // 1. Summary, quoting, dates, criteria.
   const mainTurn: Anthropic.MessageParam = { role: 'user', content: CONDITIONS_INSTRUCTION }
@@ -293,7 +315,10 @@ export async function extractConditions(
 
   // 2. Requirements, on their own.
   const reqTurn: Anthropic.MessageParam = { role: 'user', content: REQUIREMENTS_INSTRUCTION }
-  const expected = requirementsExpected(main.data.summaryMd, words(docs))
+  const expected = requirementsExpected(
+    [main.data.overview, ...main.data.particulars.map((p) => `${p.title} ${p.detail}`)].join(' '),
+    words(docs)
+  )
   let requirements: RequirementsResult['requirements'] = []
   let requirementsMissing = false
   try {
@@ -336,7 +361,7 @@ export async function extractConditions(
   if (requirementsMissing) warnings.push('requisitos no extraídos')
 
   const data: TenderConditionsData = { ...main.data, requirements, ...(requirementsMissing ? { requirementsMissing: true } : {}) }
-  return { data, inputTokens, outputTokens, warnings }
+  return { data, usage, warnings }
 }
 
 /** The text kept in `error` for a READY row with warnings (null when none). */
@@ -384,7 +409,7 @@ export function storedConditions(
  * Never throws: the outcome is saved in the row (FAILED with the error).
  */
 export async function generateTenderConditions(tenderId: string, opts: { force?: boolean } = {}): Promise<GenerationResult> {
-  const spent = { inputTokens: 0, outputTokens: 0 }
+  let spent: TokenUsage = { ...NO_TOKENS }
   const result = (outcome: GenerationOutcome): GenerationResult => ({ outcome, ...spent })
   const tender = await prisma.globalTender.findUnique({
     where: { tenderId },
@@ -433,15 +458,12 @@ export async function generateTenderConditions(tenderId: string, opts: { force?:
       { title: tender.title ?? tenderId, organismo: null, items: tenderItemsFromJson(tender.tenderItems) },
       docs
     ).catch((error: unknown) => {
-      if (error instanceof ExtractionError) {
-        spent.inputTokens = error.inputTokens
-        spent.outputTokens = error.outputTokens
-      }
+      if (error instanceof ExtractionError) spent = error.usage
       throw error
     })
     const { data, warnings } = extraction
-    spent.inputTokens = extraction.inputTokens
-    spent.outputTokens = extraction.outputTokens
+    spent = extraction.usage
+    // The row keeps what the whole cycle cost (earlier failed attempts too).
     const inputTokens = carried.inputTokens + spent.inputTokens
     const outputTokens = carried.outputTokens + spent.outputTokens
     const { stored, verification } = storedConditions(data, docs)
@@ -451,7 +473,7 @@ export async function generateTenderConditions(tenderId: string, opts: { force?:
         status: 'READY',
         schemaVersion: SCHEMA_VERSION,
         sourceHash: hash,
-        summaryMd: data.summaryMd,
+        summaryMd: data.overview ?? data.summaryMd ?? null,
         data: stored as unknown as Prisma.InputJsonValue,
         inputTokens,
         outputTokens,
@@ -460,7 +482,9 @@ export async function generateTenderConditions(tenderId: string, opts: { force?:
       },
     })
     console.log(
-      `[CRIBAL][CONDICIONES] ${tenderId}: listo (${docs.length} documento(s), ${verification.verified}/${verification.total} citas verificadas, ${verification.valueMismatches} valor(es) fuera de su cita, ${inputTokens}+${outputTokens} tokens)`
+      `[CRIBAL][CONDICIONES] ${tenderId}: listo (${docs.length} documento(s), ${verification.verified}/${verification.total} citas verificadas, ${verification.valueMismatches} valor(es) fuera de su cita, ${tokensText(spent)}${
+        carried.inputTokens + carried.outputTokens > 0 ? `; con intentos anteriores: ${inputTokens}+${outputTokens}` : ''
+      })`
     )
     if (stored.openingHeld) {
       const o = stored.openingHeld
@@ -474,7 +498,7 @@ export async function generateTenderConditions(tenderId: string, opts: { force?:
     return result('READY')
   } catch (error) {
     const message = error instanceof Error ? error.message : String(error)
-    const tokens = spent.inputTokens + spent.outputTokens > 0 ? ` (${spent.inputTokens}+${spent.outputTokens} tokens gastados)` : ''
+    const tokens = spent.inputTokens + spent.outputTokens > 0 ? ` (${tokensText(spent)} gastados)` : ''
     console.error(`[CRIBAL][CONDICIONES] ${tenderId}: falló — ${message}${tokens}`)
     await prisma.tenderConditions
       .update({

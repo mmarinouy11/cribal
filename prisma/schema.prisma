@@ -50,19 +50,20 @@ model CompanyConfig {
   organizationId String
   organization   Organization @relation(fields: [organizationId], references: [id], onDelete: Restrict)
 
-  runs            Run[]
-  opportunities   Opportunity[]
-  users           User[]
-  profile         CompanyProfile?
-  failedTenders   FailedTender[]
-  niches          Niche[]
-  assignedMembers MemberCompany[]
-  accesses        CompanyAccess[]
-  marketAnalyses  MarketAnalysis[]
-  proposals       Proposal[]
-  pliegoChats     PliegoChat[]
-  proposalChats   ProposalChat[]
-  quoteLines      QuoteLine[]
+  runs              Run[]
+  opportunities     Opportunity[]
+  users             User[]
+  profile           CompanyProfile?
+  failedTenders     FailedTender[]
+  niches            Niche[]
+  assignedMembers   MemberCompany[]
+  accesses          CompanyAccess[]
+  marketAnalyses    MarketAnalysis[]
+  proposals         Proposal[]
+  pliegoChats       PliegoChat[]
+  proposalChats     ProposalChat[]
+  quoteLines        QuoteLine[]
+  requirementChecks RequirementCheck[]
 
   // Target of MemberCompany's composite FK (companyId, organizationId): it lets
   // the database guarantee an assigned company belongs to the member's own
@@ -261,10 +262,11 @@ model User {
   createdAt    DateTime      @default(now())
   updatedAt    DateTime      @updatedAt
 
-  passwordResetTokens PasswordResetToken[]
-  memberships         Membership[]
-  companyAccesses     CompanyAccess[]
-  quoteLinesUpdated   QuoteLine[]
+  passwordResetTokens      PasswordResetToken[]
+  memberships              Membership[]
+  companyAccesses          CompanyAccess[]
+  quoteLinesUpdated        QuoteLine[]
+  requirementChecksUpdated RequirementCheck[]
 
   @@map("users")
 }
@@ -442,11 +444,12 @@ model Opportunity {
   // Submission conditions analysis (on-demand, Claude-generated JSON)
   conditionsAnalysis Json?
 
-  proposals      Proposal[]
-  marketAnalyses MarketAnalysis[]
-  pliegoChat     PliegoChat?
-  proposalChat   ProposalChat?
-  quoteLines     QuoteLine[]
+  proposals         Proposal[]
+  marketAnalyses    MarketAnalysis[]
+  pliegoChat        PliegoChat?
+  proposalChat      ProposalChat?
+  quoteLines        QuoteLine[]
+  requirementChecks RequirementCheck[]
 
   @@unique([companyId, opportunityId])
   // Target of the (opportunityId, companyId) composite FKs on market analyses,
@@ -515,6 +518,31 @@ model QuoteLine {
   @@unique([opportunityId, itemNumber])
   @@index([companyId])
   @@map("quote_lines")
+}
+
+/// PROP1: the company's progress on each requirement of the call's pliego
+/// (tender_conditions.data.requirements[].key). Only requirements handled
+/// outside the proposal are marked by hand; the rest is computed.
+model RequirementCheck {
+  id            String        @id @default(uuid())
+  companyId     String
+  opportunityId String
+  // Composite FK: same company as the opportunity (enforced by the database).
+  opportunity   Opportunity   @relation(fields: [opportunityId, companyId], references: [id, companyId], onDelete: Cascade)
+  company       CompanyConfig @relation(fields: [companyId], references: [id], onDelete: Cascade)
+
+  requirementKey String
+  status         String  @default("PENDING") // "PENDING" | "DONE" | "NA"
+  note           String?
+
+  updatedById String?
+  updatedBy   User?    @relation(fields: [updatedById], references: [id], onDelete: SetNull)
+  createdAt   DateTime @default(now())
+  updatedAt   DateTime @updatedAt
+
+  @@unique([opportunityId, requirementKey])
+  @@index([companyId])
+  @@map("requirement_checks")
 }
 
 model Proposal {

@@ -1,0 +1,174 @@
+import { getBusinessDaysUntilClosing, urgencyLevel, type UrgencyKey } from '@/lib/urgency-utils'
+import { isClosingInPast } from '@/lib/dates'
+import type { StoredConditions } from '@/lib/tender-conditions/stored'
+import type { Requirement, RequirementHandling } from '@/lib/tender-conditions/schema'
+import {
+  BADGE_ORDER,
+  effectiveDueAt,
+  reconcileOpening,
+  requirementBadge,
+  requirementHandling,
+  type RequirementBadge,
+} from '@/lib/tender-conditions/requirements'
+import { formatWallIso, wallIsoToDate } from '@/lib/tender-conditions/view'
+import { trustedValue } from '@/lib/tender-conditions/value-check'
+import { completionMarkers } from '@/lib/proposal/markers'
+import type { CheckStatus } from './checks'
+import type { QuoteIssue } from './quote-validation'
+
+// The compliance checklist of the Propuesta tab (PROP1), built from the call's
+// READY conditions — trusted values only — plus the company's checks, the
+// proposal's coverage and the quote validation. Pure: the page and the client
+// component both call it (the client with its optimistic checks).
+
+export type RowStatus =
+  /** EXTERNAL: marked by hand. */
+  | 'DONE'
+  | 'NA'
+  | 'PENDING'
+  /** IN_PROPOSAL / DATA: computed from the proposal. */
+  | 'COVERED'
+  | 'NOT_COVERED'
+  | 'NO_PROPOSAL'
+
+export interface ChecklistRow {
+  key: string
+  title: string
+  badge: RequirementBadge
+  handling: RequirementHandling
+  status: RowStatus
+  note: string | null
+  /** Trusted deadline (wall ISO), ARCE's opening when it is the opening. */
+  due: string | null
+  businessDaysLeft: number | null
+  urgency: UrgencyKey | null
+  /** IN_PROPOSAL not covered: what the proposal does not mention. */
+  missingText: string | null
+}
+
+export interface CoverageInfo {
+  /** Requirement keys the generator said it covered (verified by code). */
+  covered: ReadonlySet<string>
+}
+
+export type { QuoteIssue } from './quote-validation'
+
+export interface ChecklistInput {
+  conditions: StoredConditions
+  /** ARCE's opening (wall ISO): the source of truth for the opening. */
+  arceOpening: string | null
+  checks: ReadonlyMap<string, { status: CheckStatus; note: string | null }>
+  /** Null while there is no generated proposal. */
+  coverage: CoverageInfo | null
+  proposalText: string | null
+  /** Part 3: issues of the quote against the pliego (null = nothing to check). */
+  quoteIssues?: readonly QuoteIssue[] | null
+  now?: Date
+}
+
+export interface Checklist {
+  inProposal: ChecklistRow[]
+  external: ChecklistRow[]
+  data: ChecklistRow[]
+  /** [COMPLETAR: …] markers still in the proposal text. */
+  markers: string[]
+  quoteIssues: QuoteIssue[]
+  ready: number
+  total: number
+  pendingExternal: number
+  /** The next trusted deadline still ahead ("Visita: vence el 15/12 10:00"). */
+  nextDeadline: { label: string; value: string; urgency: UrgencyKey | null } | null
+  /** Excluyentes still pending (EXTERNAL not marked, IN_PROPOSAL not covered). */
+  blockingExclusionary: ChecklistRow[]
+}
+
+const READY_STATUSES: ReadonlySet<RowStatus> = new Set(['DONE', 'NA', 'COVERED'])
+
+export function isRowReady(row: ChecklistRow): boolean {
+  return READY_STATUSES.has(row.status)
+}
+
+function rowStatus(r: Requirement, handling: RequirementHandling, input: ChecklistInput): RowStatus {
+  if (handling === 'EXTERNAL') return input.checks.get(r.key)?.status ?? 'PENDING'
+  if (!input.coverage) return 'NO_PROPOSAL'
+  return input.coverage.covered.has(r.key) ? 'COVERED' : 'NOT_COVERED'
+}
+
+export function buildChecklist(input: ChecklistInput): Checklist {
+  const now = input.now ?? new Date()
+  const c = input.conditions
+  const opening = reconcileOpening(input.arceOpening, c.dates.opening)
+  const rows: ChecklistRow[] = [...c.requirements]
+    .sort((a, b) => BADGE_ORDER[requirementBadge(a)] - BADGE_ORDER[requirementBadge(b)])
+    .map((r) => {
+      const handling = requirementHandling(r)
+      const status = rowStatus(r, handling, input)
+      // A deadline only when its value is in its citation (or it is ARCE's opening).
+      const due = r.citation.valueVerified === false ? null : effectiveDueAt(r.dueAt, c.dates.opening?.value ?? null, opening)
+      const dueDate = due ? wallIsoToDate(due) : null
+      const future = dueDate !== null && !isClosingInPast(dueDate, now)
+      return {
+        key: r.key,
+        title: r.title,
+        badge: requirementBadge(r),
+        handling,
+        status,
+        note: input.checks.get(r.key)?.note ?? null,
+        due,
+        businessDaysLeft: dueDate && future ? getBusinessDaysUntilClosing(dueDate, now) : null,
+        urgency: dueDate ? urgencyLevel(dueDate, now) : null,
+        missingText: status === 'NOT_COVERED' ? `La propuesta no menciona: ${r.title}` : null,
+      }
+    })
+
+  const inProposal = rows.filter((r) => r.handling === 'IN_PROPOSAL')
+  const external = rows.filter((r) => r.handling === 'EXTERNAL')
+  const data = rows.filter((r) => r.handling === 'DATA')
+
+  // The next trusted deadline: pending requirements, then the key dates.
+  const candidates: { label: string; value: string }[] = rows
+    .filter((r) => r.due && !isRowReady(r))
+    .map((r) => ({ label: r.title, value: r.due as string }))
+  const visit = trustedValue(c.dates.siteVisit)
+  if (visit) candidates.push({ label: 'Visita', value: visit.value })
+  const questions = trustedValue(c.dates.questionsDeadline)
+  if (questions) candidates.push({ label: 'Consultas', value: questions.value })
+  if (opening && (opening.source === 'ARCE' || trustedValue(c.dates.opening))) candidates.push({ label: 'Apertura', value: opening.value })
+  const upcoming = candidates
+    .map((d) => ({ ...d, date: wallIsoToDate(d.value) }))
+    .filter((d): d is { label: string; value: string; date: Date } => d.date !== null && !isClosingInPast(d.date, now))
+    .sort((a, b) => a.date.getTime() - b.date.getTime())[0]
+
+  return {
+    inProposal,
+    external,
+    data,
+    markers: input.proposalText ? completionMarkers(input.proposalText) : [],
+    quoteIssues: [...(input.quoteIssues ?? [])],
+    ready: rows.filter(isRowReady).length,
+    total: rows.length,
+    pendingExternal: external.filter((r) => r.status === 'PENDING').length,
+    nextDeadline: upcoming
+      ? { label: upcoming.label, value: upcoming.value, urgency: urgencyLevel(upcoming.date, now) }
+      : null,
+    blockingExclusionary: rows.filter(
+      (r) => r.badge === 'EXCLUYENTE' && (r.status === 'PENDING' || r.status === 'NOT_COVERED' || r.status === 'NO_PROPOSAL')
+    ),
+  }
+}
+
+/** "Visita: vence el 15/12 10:00". */
+export function deadlineText(d: { label: string; value: string }): string {
+  return `${d.label}: vence el ${formatWallIso(d.value).replace(/\/\d{4}/, '')}`
+}
+
+/** "vence en 3 días hábiles" / "vence hoy" / "venció". */
+export function dueText(row: Pick<ChecklistRow, 'due' | 'businessDaysLeft'>, now: Date = new Date()): string | null {
+  if (!row.due) return null
+  const date = wallIsoToDate(row.due)
+  if (!date) return null
+  if (isClosingInPast(date, now)) return 'venció'
+  const n = row.businessDaysLeft ?? 0
+  if (n === 0) return 'vence hoy'
+  return `vence en ${n} día${n === 1 ? '' : 's'} hábil${n === 1 ? '' : 'es'}`
+}

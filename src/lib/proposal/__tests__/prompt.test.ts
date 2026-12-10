@@ -44,7 +44,8 @@ test('with a quote: "PROPUESTA ECONÓMICA", a short intro coherent with it, no a
     assert.match(prompt, /titulala exactamente "PROPUESTA ECONÓMICA:"/)
     assert.match(prompt, /los precios unitarios se expresan sin IVA y el IVA se detalla por separado/)
     assert.match(prompt, /NO repitas montos, precios ni totales/)
-    assert.match(prompt, /No digas que la propuesta económica se presentará más adelante ni que los precios incluyen IVA/)
+    assert.match(prompt, /No digas que la propuesta económica se presentará más adelante/)
+    assert.match(prompt, /No digas que los precios incluyen IVA/)
     assert.ok(!prompt.includes('REFERENCIAL'))
   }
 })

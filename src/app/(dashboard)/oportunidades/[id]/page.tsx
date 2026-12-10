@@ -9,6 +9,11 @@ import { prisma } from '@/lib/db/prisma'
 import { getActiveCompany, getPageContext, loadOrgAccessLevel, recordPageAccess } from '@/lib/authz/request-context'
 import { marketLaunchBlock, QUOTE_READ_ONLY_TOOLTIP } from '@/lib/market/launch'
 import { QuoteSection } from '@/components/quote/quote-section'
+import { ComplianceChecklist } from '@/components/compliance/compliance-checklist'
+import { isCheckStatus } from '@/lib/compliance/checks'
+import { validateQuoteAgainstConditions } from '@/lib/compliance/quote-validation'
+import { coveredKeys } from '@/lib/compliance/coverage'
+import { buildChecklist } from '@/lib/compliance/checklist'
 import { loadQuoteLines } from '@/lib/quote/load'
 import { quoteChangedAfterText } from '@/lib/proposal/stale'
 import { FRAMEWORK_NOTICE, isFrameworkAgreement } from '@/lib/opportunities/framework'
@@ -49,6 +54,7 @@ import { closingCellLabel, CLOSING_TONE_CLASS } from '@/lib/opportunities/closin
 import { cn } from '@/lib/cn'
 import { parseConditions } from '@/lib/conditions'
 import { loadTenderConditions } from '@/lib/tender-conditions/load'
+import { wallIsoOf } from '@/lib/tender-conditions/requirements'
 import { prioritizeConditionsOnOpen } from '@/lib/tender-conditions/queue'
 import type { ProposalBranding } from '@/lib/export/proposal-docx'
 import { formatItemQuantity } from '@/lib/scraper/arce-parser'
@@ -106,6 +112,9 @@ export default async function OpportunityDetailPage({
     where: scopedWhere(scope, { id: params.id }),
   })
   if (!opportunity) notFound()
+
+  // ARCE's structured opening (or offer reception) date: the source of truth for the opening.
+  const arceOpening = opportunity.openingDate ?? opportunity.closingDate
 
   // The call's shared pliego conditions; without them yet, ask for them first
   // in the queue (fire and forget — the panel polls until they are ready).
@@ -177,6 +186,21 @@ export default async function OpportunityDetailPage({
   const chatMessages = chatRow?.messages ?? []
 
   const savedProposal: string | null = proposalRow?.fullText ?? null
+
+  // The compliance checklist (Propuesta tab): the company's checks on the pliego's requirements.
+  const requirementChecks =
+    tab === 'propuesta'
+      ? (
+          await prisma.requirementCheck.findMany({
+            where: scopedWhere(scope, { opportunityId: opportunity.id }),
+            select: { requirementKey: true, status: true, note: true, updatedAt: true },
+          })
+        ).flatMap((c) =>
+          isCheckStatus(c.status)
+            ? [{ requirementKey: c.requirementKey, status: c.status, note: c.note, updatedAt: c.updatedAt.toISOString() }]
+            : []
+        )
+      : []
   const proposalChatMessages = (proposalChatRow?.messages ?? []).map((m) => ({
     id: m.id,
     role: m.role,
@@ -285,6 +309,27 @@ export default async function OpportunityDetailPage({
   const demotePrimaryCta = shouldDemotePrimaryCta(openState)
   const hasContact =
     opportunity.contactEmail || opportunity.contactPhone || opportunity.contactName || opportunity.pliegoUrl
+
+  // "Mi cotización" against the pliego (READY conditions, trusted values only).
+  const readyConditions = tenderConditions?.status === 'READY' ? tenderConditions.conditions : null
+  const quoteValidation = validateQuoteAgainstConditions(readyConditions?.quoting ?? null, quoteLines, items)
+  // IN_PROPOSAL requirements the current text covers (the generator's excerpts, re-verified).
+  const proposalCoverage = readyConditions ? coveredKeys(readyConditions.requirements, requirementChecks, savedProposal) : null
+  // Before exporting: quote errors and excluyentes still pending.
+  const exportWarnings = [
+    ...quoteValidation.issues.filter((i) => i.level === 'error').map((i) => i.message),
+    ...(readyConditions && tab === 'propuesta'
+      ? buildChecklist({
+          conditions: readyConditions,
+          arceOpening: arceOpening ? wallIsoOf(arceOpening) : null,
+          checks: new Map(requirementChecks.map((c) => [c.requirementKey, { status: c.status, note: c.note }])),
+          coverage: proposalCoverage ? { covered: new Set(proposalCoverage) } : null,
+          proposalText: savedProposal,
+        }).blockingExclusionary.map((r) =>
+          r.handling === 'EXTERNAL' ? `Excluyente sin marcar: ${r.title}` : `Excluyente que la propuesta no cubre: ${r.title}`
+        )
+      : []),
+  ]
 
   return (
     <CanManageProvider value={access.canManage}>
@@ -605,18 +650,14 @@ export default async function OpportunityDetailPage({
                 </CardBody>
               </Card>
 
-              <ConditionsPanel
-                opportunityId={opportunity.id}
-                state={
-                  tenderConditions
-                    ? {
-                        status: tenderConditions.status,
-                        conditions: tenderConditions.conditions,
-                      }
-                    : null
-                }
-                legacy={parseConditions(opportunity.conditionsAnalysis)}
-              />
+              <Card>
+                <CardBody className="flex flex-wrap items-center justify-between gap-2">
+                  <span className="text-sm font-semibold text-[#0c1e3c]">Condiciones para presentarse</span>
+                  <a href={`/oportunidades/${opportunity.id}?tab=chat`} className="text-sm text-[#0891b2] hover:underline">
+                    Ver en Consultar pliego
+                  </a>
+                </CardBody>
+              </Card>
 
               {opportunity.description && (
                 <Card>
@@ -661,29 +702,58 @@ export default async function OpportunityDetailPage({
         )}
 
         {tab === 'chat' && (
-          <PliegoChat
-            opportunityId={opportunity.id}
-            initialMessages={chatMessages}
-            hasPliego={Boolean(opportunity.pliegoUrl)}
-            pliegoUrl={opportunity.pliegoUrl}
-            // Only once an extraction was tried (the chat extracts on each message
-            // while there is no text): a legacy .doc may still be readable.
-            pliegoUnreadable={
-              !opportunity.pliegoText && chatMessages.length > 0 && isLegacyWordUrl(opportunity.pliegoUrl)
-            }
-            hasArticleCodes={items.some((item) => Boolean(item.articleCode))}
-          />
+          <div className="space-y-6">
+            <ConditionsPanel
+              opportunityId={opportunity.id}
+              state={
+                tenderConditions
+                  ? {
+                      status: tenderConditions.status,
+                      conditions: tenderConditions.conditions,
+                    }
+                  : null
+              }
+              legacy={parseConditions(opportunity.conditionsAnalysis)}
+              arceOpening={arceOpening ? wallIsoOf(arceOpening) : null}
+            />
+            <PliegoChat
+              opportunityId={opportunity.id}
+              initialMessages={chatMessages}
+              hasPliego={Boolean(opportunity.pliegoUrl)}
+              pliegoUrl={opportunity.pliegoUrl}
+              // Only once an extraction was tried (the chat extracts on each message
+              // while there is no text): a legacy .doc may still be readable.
+              pliegoUnreadable={
+                !opportunity.pliegoText && chatMessages.length > 0 && isLegacyWordUrl(opportunity.pliegoUrl)
+              }
+              hasArticleCodes={items.some((item) => Boolean(item.articleCode))}
+            />
+          </div>
         )}
 
         {tab === 'propuesta' && (
           <div className="space-y-6">
+            <ComplianceChecklist
+              opportunityId={opportunity.id}
+              conditionsStatus={tenderConditions?.status ?? null}
+              conditions={tenderConditions?.conditions ?? null}
+              arceOpening={arceOpening ? wallIsoOf(arceOpening) : null}
+              checks={requirementChecks}
+              coveredKeys={proposalCoverage}
+              onRegenerateHref="#propuesta-texto"
+              proposalText={savedProposal}
+              quoteIssues={quoteValidation.issues}
+              readOnlyTooltip={marketBlock ? QUOTE_READ_ONLY_TOOLTIP[marketBlock] : null}
+            />
             <QuoteSection
               opportunityId={opportunity.id}
               items={items}
               lines={quoteLines}
               references={quoteReferences}
               readOnlyTooltip={marketBlock ? QUOTE_READ_ONLY_TOOLTIP[marketBlock] : null}
+              quoting={readyConditions?.quoting ?? null}
             />
+            <div id="propuesta-texto" className="scroll-mt-24" />
             <ProposalGenerator
               opportunityId={opportunity.id}
               opportunity={{ title: opportunity.title, organismo: opportunity.organismo ?? '' }}
@@ -693,6 +763,8 @@ export default async function OpportunityDetailPage({
               quoteLines={quoteLines.map(({ note: _note, ...line }) => line)}
               quoteChangedAfterText={quoteChangedAfterText(proposalRow, quoteLines)}
               items={items}
+              vatIncluded={quoteValidation.vatIncluded}
+              exportWarnings={exportWarnings}
             />
           </div>
         )}
