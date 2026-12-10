@@ -340,10 +340,22 @@ export interface LineMatch {
 }
 
 /**
- * An award line against the item's conditions. A condition the award does not
- * report does not disqualify it (it only lowers `met`) — except when EVERY
- * condition of the item is an exact value (EQ, e.g. "18000 BTU / H"): then a
- * missing value disqualifies, as exact matching always did.
+ * A classic pliego of exact values (e.g. "Potencia 18000 BTU / H"): every
+ * characteristic (brand / model / colour aside) is an exact value, with no
+ * "Sin restricciones" or empty rows. Such items keep the exact matching (a
+ * missing value disqualifies); any other item is matched by conditions.
+ */
+export function isExactPliego(characteristics: Record<string, string> | undefined): boolean {
+  return Object.entries(normalizeCharacteristics(characteristics))
+    .filter(([label]) => !LOW_PRIORITY.has(plainText(label)))
+    .every(([, value]) => parseConstraint(value).kind === 'EQ')
+}
+
+/**
+ * An award line against the item's conditions: a condition the award does not
+ * report never disqualifies it (it only lowers `met`); a reported value that
+ * does not meet its condition does. EMPTY and ANY are no restriction and are
+ * not among `conditions` (matchingConditions).
  */
 export function matchAwardCharacteristics(
   conditions: readonly ItemCondition[],
@@ -352,18 +364,14 @@ export function matchAwardCharacteristics(
   const award = new Map(
     Object.entries(normalizeCharacteristics(awardCharacteristics)).map(([label, value]) => [plainText(label), value])
   )
-  const exactOnly = conditions.length > 0 && conditions.every((c) => c.constraint.kind === 'EQ')
   const failures: string[] = []
   let met = 0
   for (const c of conditions) {
     const value = award.get(c.key)
-    if (value === undefined || !value.trim()) {
-      if (exactOnly) failures.push(`${c.label}: no informada`)
-      continue
-    }
+    if (value === undefined || !value.trim()) continue
     const check = checkCondition(c.constraint, value)
     if (check === 'met') met++
-    else if (check === 'failed' || exactOnly) {
+    else if (check === 'failed') {
       failures.push(`${c.label} ${conditionOnly(c.label, parseConstraint(value))} no cumple ${conditionOnly(c.label, c.constraint)}`)
     }
   }
