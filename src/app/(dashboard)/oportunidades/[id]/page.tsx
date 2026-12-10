@@ -50,6 +50,7 @@ import type {
   CompetitorProfile,
   PriceIntelligence,
 } from '@/lib/scraper/market-intelligence'
+import { AiMarkdown } from '@/components/ui/ai-markdown'
 
 type SearchParams = { [key: string]: string | string[] | undefined }
 
@@ -542,7 +543,7 @@ export default async function OpportunityDetailPage({
                       <div className="text-xs font-semibold uppercase tracking-wide text-[#6b7280]">
                         Resumen IA
                       </div>
-                      <p className="mt-1 text-sm text-[#0c1e3c]">{opportunity.summary}</p>
+                      <AiMarkdown className="mt-1">{opportunity.summary}</AiMarkdown>
                     </div>
                   )}
 
@@ -552,7 +553,7 @@ export default async function OpportunityDetailPage({
                         <i className="ti ti-bulb" aria-hidden />
                         Jugada recomendada
                       </div>
-                      <p className="mt-1 text-sm text-[#0c1e3c]">{opportunity.recommendedPlay}</p>
+                      <AiMarkdown className="mt-1">{opportunity.recommendedPlay}</AiMarkdown>
                     </div>
                   )}
                 </CardBody>

@@ -3,6 +3,7 @@
 import { useEffect, useMemo, useRef, useState } from 'react'
 import { useCanManage } from '@/components/company/read-only-context'
 import { cn } from '@/lib/cn'
+import { AiMarkdown } from '@/components/ui/ai-markdown'
 
 type Role = 'USER' | 'ASSISTANT'
 
@@ -218,7 +219,11 @@ export function PliegoChat({
 
         {messages.map((m) => (
           <MessageBubble key={m.id} role={m.role} time={formatTime(m.createdAt)}>
-            <span className="whitespace-pre-wrap">{m.content}</span>
+            {m.role === 'ASSISTANT' ? (
+              <AiMarkdown>{m.content}</AiMarkdown>
+            ) : (
+              <span className="whitespace-pre-wrap">{m.content}</span>
+            )}
           </MessageBubble>
         ))}
 

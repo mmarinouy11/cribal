@@ -6,7 +6,7 @@ import { join } from 'node:path'
 import test from 'node:test'
 import type { MarketLine } from '../award-matching'
 import type { ItemMarket } from '../analysis-doc'
-import { buildMarketSummaryPrompt, SUMMARY_RULES } from '../summary-prompt'
+import { buildMarketSummaryPrompt, SUMMARY_FORMAT, SUMMARY_RULES } from '../summary-prompt'
 
 const block: MarketLine[] = JSON.parse(readFileSync(join(__dirname, 'fixtures', '7044-18000-btu.json'), 'utf8'))
 
@@ -35,7 +35,7 @@ test('7044 / 18.000 BTU: stats without outliers, the count of excluded prices, l
   assert.match(prompt, /Ítem 1: EQUIPO DE AIRE ACONDICIONADO SPLIT \(Potencia 18\.000 BTU\/h\) — cantidad 7,00 UNIDAD/)
   assert.ok(
     prompt.includes(
-      'Referencia (mismas características, sin atípicos): mediana UYU 19.605,90 por UNIDAD, última UYU 21.900,00 (26/11/2026), rango UYU 17.200,00 – UYU 21.900,00, 5 precios'
+      'Referencia (mismas características, sin atípicos): mediana UYU 19.605,90 por UNIDAD, última UYU 21.303,27 (09/12/2026), rango UYU 17.614,75 – UYU 22.688,53, 6 precios'
     )
   )
   assert.ok(prompt.includes('Precios atípicos excluidos de la referencia: 2'))
@@ -43,17 +43,20 @@ test('7044 / 18.000 BTU: stats without outliers, the count of excluded prices, l
   // The atypical awards are not listed as references at all.
   assert.ok(!prompt.includes('83.579,42'))
   assert.ok(!prompt.includes('5.500,00'))
-  assert.ok(!prompt.includes('desinstalación + instalación'))
+  assert.ok(!prompt.includes('ver oferta formal escrita'))
 
-  // Each reference carries its variation, explicitly as the awardee's offer in that purchase.
+  // 1393362 (MTOP, with installation) is NOT atypical: it reaches the prompt, its
+  // variation labelled as what the awardee offered in THAT reference purchase.
   assert.ok(
     prompt.includes(
-      '· Compra 1393634 (UDELAR, 26/11/2026): UYU 21.900,00 por UNIDAD — lo que ofreció el adjudicatario en esa compra de referencia: "SAMSUNG AR18 inverter"'
+      '· Compra 1393362 (MTOP, 09/12/2026): UYU 21.303,27 por UNIDAD — lo que ofreció el adjudicatario en esa compra de referencia: "Incluye desinstalación de equipo existente e instalación del nuevo"'
     )
   )
   const refs = prompt.split('\n').filter((l) => l.trim().startsWith('· Compra'))
-  assert.equal(refs.length, 5)
-  assert.ok(refs.every((l) => l.includes('— lo que ofreció el adjudicatario en esa compra de referencia: "')))
+  assert.equal(refs.length, 6)
+  // The installation appears only on that reference line, never as a fact about this call.
+  const mentions = prompt.split('\n').filter((l) => l.includes('desinstalación'))
+  assert.deepEqual(mentions, [refs[0]])
 })
 
 test('the rules forbid attributing reference variations to the pliego and speculating', () => {
@@ -84,4 +87,12 @@ test('with a pliego analysis, it is passed as the only source about this call', 
   assert.ok(prompt.includes('Garantías: Garantía mínima de 12 meses'))
   assert.ok(prompt.includes('Criterio de evaluación: Menor precio'))
   assert.ok(!prompt.includes('No hay análisis del pliego'))
+})
+
+test('the prompt asks for valid GFM markdown that does not start with a "#" title', () => {
+  const prompt = buildMarketSummaryPrompt({ ...base, conditions: null })
+  assert.ok(prompt.includes(SUMMARY_FORMAT))
+  assert.match(prompt, /markdown GFM válido/)
+  assert.match(prompt, /NO empieces con un título "#" ni "##"/)
+  assert.match(prompt, /fila separadora "\|---\|---\|"/)
 })

@@ -6,6 +6,7 @@ import type { CompetitorProfile } from '@/lib/scraper/market-intelligence'
 import { cn } from '@/lib/cn'
 import { priceBarModel } from '@/lib/market/price-bar'
 import { PriceBar } from './price-bar'
+import { AiMarkdown } from '@/components/ui/ai-markdown'
 
 // Mercado tab, per tender item (MKT1). Prices are unit prices WITHOUT IVA, as
 // ARCE publishes them ("Precio unitario sin impuestos"); the currency is always
@@ -258,7 +259,7 @@ export function ItemMarketView({
       {summary && (
         <section className="rounded-xl border border-blue-100 bg-blue-50 p-5">
           <h3 className="mb-2 font-semibold text-[#0c1e3c]">Análisis IA</h3>
-          <div className="whitespace-pre-wrap text-sm text-[#0c1e3c]">{summary}</div>
+          <AiMarkdown>{summary}</AiMarkdown>
         </section>
       )}
     </div>

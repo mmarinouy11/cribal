@@ -1,6 +1,5 @@
 import Link from 'next/link'
 import { notFound, redirect } from 'next/navigation'
-import type { ReactNode } from 'react'
 import { prisma } from '@/lib/db/prisma'
 import { getPageContext, recordPageAccess } from '@/lib/authz/request-context'
 import { nicheOwner } from '@/lib/authz/records'
@@ -21,27 +20,9 @@ import { computeNicheScore } from '@/lib/niche-score'
 import { formatDateDMY, formatRelativeTime } from '@/lib/format'
 import { formatWallDate } from '@/lib/dates'
 import { toDisplayCase } from '@/lib/text/display-case'
+import { AiMarkdown } from '@/components/ui/ai-markdown'
 
 /** Minimal markdown: **bold** inline + line breaks. */
-function renderAnalysis(text: string): ReactNode[] {
-  return text.split('\n').map((line, lineIndex) => {
-    const parts = line.split(/(\*\*[^*]+\*\*)/g).filter(Boolean)
-    return (
-      <p key={lineIndex} className={line.trim() === '' ? 'h-2' : 'text-sm text-[#0c1e3c]'}>
-        {parts.map((part, partIndex) =>
-          part.startsWith('**') && part.endsWith('**') ? (
-            <strong key={partIndex} className="font-semibold text-[#0c1e3c]">
-              {part.slice(2, -2)}
-            </strong>
-          ) : (
-            <span key={partIndex}>{part}</span>
-          )
-        )}
-      </p>
-    )
-  })
-}
-
 export default async function NicheDetailPage({ params }: { params: { id: string } }) {
   const ctx = await getPageContext()
 
@@ -163,8 +144,8 @@ export default async function NicheDetailPage({ params }: { params: { id: string
               </CardHeader>
               <CardBody>
                 {niche.aiAnalysis ? (
-                  <div className="space-y-1">
-                    {renderAnalysis(niche.aiAnalysis)}
+                  <div>
+                    <AiMarkdown>{niche.aiAnalysis}</AiMarkdown>
                     {niche.analyzedAt && (
                       <p className="mt-3 text-xs text-[#94a3b8]">
                         Generado {formatRelativeTime(niche.analyzedAt)}

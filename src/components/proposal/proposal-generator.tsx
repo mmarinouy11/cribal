@@ -11,6 +11,7 @@ import {
   editProposalWithChat,
 } from '@/lib/actions/proposals'
 import type { ProposalBranding } from '@/lib/export/proposal-docx'
+import { AiMarkdown } from '@/components/ui/ai-markdown'
 
 type Role = 'USER' | 'ASSISTANT'
 
@@ -250,7 +251,11 @@ export function ProposalGenerator({
 
           {messages.map((m) => (
             <MessageBubble key={m.id} role={m.role}>
-              <span className="whitespace-pre-wrap">{m.content}</span>
+              {m.role === 'ASSISTANT' ? (
+                <AiMarkdown>{m.content}</AiMarkdown>
+              ) : (
+                <span className="whitespace-pre-wrap">{m.content}</span>
+              )}
             </MessageBubble>
           ))}
 
