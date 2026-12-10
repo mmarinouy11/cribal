@@ -82,9 +82,9 @@ test('no inference when the dimension is not unique among the item\'s conditions
   assert.equal(g.exact[0].match?.verifiable, 0)
 })
 
-test('Punktal (ESTUFA ELECTRICA): no measure in the offered text, nothing inferred', () => {
+test('Punktal (ESTUFA ELECTRICA, ítem 25): the model code is not a power; nothing measured is inferred', () => {
   const estufa25 = more.find((i) => i.itemNumber === 25) as TenderItem
-  const g = groupAwardLines(estufa25, awards.estufa)
-  assert.equal(g.exact.length, 3)
-  assert.ok(g.exact.every((l) => l.match?.verifiable === 0))
+  const agrourbano = groupAwardLines(estufa25, awards.estufa).exact.find((l) => l.supplier.name === 'AGROURBANO SRL')
+  const potencia = agrourbano?.match?.checks?.find((c) => c.label === 'Potencia')
+  assert.deepEqual(potencia, { label: 'Potencia', condition: '1.701–2.200 W', status: 'no-data', value: null, inferred: false })
 })

@@ -90,7 +90,7 @@ test('estufa (RANGE + ONE_OF), procesadora (LT), termotanque (GTE años), anafe 
   assert.equal(estufa.exact.length, 1)
   assert.deepEqual(
     estufa.sameArticle.map((l) => l.match?.failures),
-    [['Potencia 1.500 W no cumple 400–900 W'], ['Tipo oleo no cumple cuarzo o halogena']]
+    [['Potencia 1.500 W no cumple 400–900 W'], ['Tipo: oleo no cumple cuarzo o halogena']]
   )
 
   const procesadora = groupAwardLines(item(63), [

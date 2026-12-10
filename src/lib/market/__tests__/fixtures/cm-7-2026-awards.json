@@ -78,23 +78,25 @@
    "itemNumber": 1,
    "articleCode": "442",
    "name": "ESTUFA ELECTRICA",
-   "characteristics": {},
-   "variation": "Estufa Halógena Punktal PK-2220 CF Giratoria",
+   "characteristics": {
+    "Tipo": "halogena"
+   },
+   "variation": null,
    "mipyme": null,
    "supplier": {
-    "name": "PROVEEDOR A",
+    "name": "VARELA HNOS. SOCIEDAD ANONIMA",
     "rut": null
    },
    "quantity": 1,
    "unit": "UNIDAD",
-   "unitPriceNoTax": 1790.0,
+   "unitPriceNoTax": 2700.0,
    "totalWithTax": null,
    "currency": "UYU",
    "kind": "article",
-   "awardId": "est-1",
+   "awardId": "varela",
    "url": "",
-   "date": null,
-   "organismo": null
+   "date": "2026-12-04T00:00:00.000Z",
+   "organismo": "Ministerio de Educación y Cultura"
   },
   {
    "itemNumber": 1,
@@ -104,41 +106,43 @@
    "variation": null,
    "mipyme": null,
    "supplier": {
-    "name": "PROVEEDOR B",
+    "name": "SANQUILCO SOCIEDAD ANONIMA",
     "rut": null
    },
-   "quantity": 1,
+   "quantity": 6,
    "unit": "UNIDAD",
    "unitPriceNoTax": 1957.0,
    "totalWithTax": null,
    "currency": "UYU",
    "kind": "article",
-   "awardId": "est-2",
+   "awardId": "sanquilco",
    "url": "",
-   "date": null,
-   "organismo": null
+   "date": "2026-11-17T00:00:00.000Z",
+   "organismo": "Ministerio de Defensa Nacional"
   },
   {
    "itemNumber": 1,
    "articleCode": "442",
    "name": "ESTUFA ELECTRICA",
-   "characteristics": {},
-   "variation": null,
+   "characteristics": {
+    "Tipo": "halogena"
+   },
+   "variation": "Estufa Halógena Punktal PK-2220 CF Giratoria",
    "mipyme": null,
    "supplier": {
-    "name": "PROVEEDOR C",
+    "name": "AGROURBANO SRL",
     "rut": null
    },
-   "quantity": 1,
+   "quantity": 150,
    "unit": "UNIDAD",
-   "unitPriceNoTax": 2300.0,
+   "unitPriceNoTax": 728.0,
    "totalWithTax": null,
    "currency": "UYU",
    "kind": "article",
-   "awardId": "est-3",
+   "awardId": "agrourbano",
    "url": "",
-   "date": null,
-   "organismo": null
+   "date": "2026-08-27T00:00:00.000Z",
+   "organismo": "Ministerio del Interior"
   }
  ]
 }

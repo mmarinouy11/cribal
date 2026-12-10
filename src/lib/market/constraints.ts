@@ -363,6 +363,26 @@ function inferredMeasure(c: ItemCondition, conditions: readonly ItemCondition[],
   return values.size === 1 ? candidates[0] : null
 }
 
+/** "Potencia 1.000 W", "Capacidad 3–19 L", but "Tipo: halogena" for a text value. */
+function labelled(label: string, value: string): string {
+  return /^[≥≤<>\d]/.test(value) ? `${label} ${value}` : `${label}: ${value}`
+}
+
+/**
+ * The single "Valores posibles" option the offered text names as a whole word
+ * (case and accents ignored: "Halógena" = "halogena"), or null. Only to MEET the
+ * condition: an option that is not named says nothing.
+ */
+function inferredOption(c: ItemCondition, offered: string | null | undefined): string | null {
+  if (c.constraint.kind !== 'ONE_OF' || !offered) return null
+  const text = ` ${plainText(offered).replace(/[^\p{L}\d]+/gu, ' ')} `
+  const named = (c.constraint.options ?? []).filter((o) => {
+    const word = plainText(o).replace(/[^\p{L}\d]+/gu, ' ').trim()
+    return word.length > 0 && text.includes(` ${word} `)
+  })
+  return named.length === 1 ? named[0] : null
+}
+
 /**
  * An award line against the item's conditions. A condition the award reports
  * in its characteristics is checked as reported; one it does not report is
@@ -386,14 +406,16 @@ export function matchAwardCharacteristics(
     const condition = conditionOnly(c.label, c.constraint)
     const reported = award.get(c.key)?.trim()
     const measure = reported ? null : inferredMeasure(c, conditions, measures)
-    const valueText = reported ?? (measure ? measureText(measure) : null)
+    // A "Valores posibles" option named in the offered text ("Estufa Halógena …").
+    const option = reported || measure ? null : inferredOption(c, offered)
+    const valueText = reported ?? (measure ? measureText(measure) : option)
     const check = valueText ? checkCondition(c.constraint, valueText) : 'unknown'
     const shown = valueText ? conditionOnly(c.label, parseConstraint(valueText)) : null
     const status: CheckStatus = check === 'met' ? 'met' : check === 'failed' ? 'failed' : 'no-data'
-    const inferred = measure !== null && status !== 'no-data'
+    const inferred = (measure !== null || option !== null) && status !== 'no-data'
     checks.push({ label: c.label, condition, status, value: status === 'no-data' ? null : shown, inferred })
     if (status === 'failed') {
-      failures.push(`${c.label} ${shown}${inferred ? ' (según lo ofrecido)' : ''} no cumple ${condition}`)
+      failures.push(`${labelled(c.label, shown ?? '')}${inferred ? ' (según lo ofrecido)' : ''} no cumple ${condition}`)
     }
   }
   const met = checks.filter((k) => k.status === 'met').length
