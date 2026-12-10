@@ -63,12 +63,26 @@ function CitationDetails({ citation }: { citation: Citation }) {
   )
 }
 
+function ValueNotInQuote() {
+  return (
+    <span
+      className="rounded bg-amber-100 px-1.5 py-0.5 text-[11px] font-medium text-amber-800"
+      title="La cita existe, pero no contiene este dato: no se usa para alertas ni para el checklist."
+    >
+      Valor no encontrado en la cita
+    </span>
+  )
+}
+
 function Fact({ label, value, citation }: { label: string; value: ReactNode; citation: Citation | null }) {
   return (
     <div className="py-1.5">
-      <div className="flex flex-col gap-0.5 sm:flex-row sm:gap-2">
+      <div className="flex flex-col gap-0.5 sm:flex-row sm:items-center sm:gap-2">
         <span className="shrink-0 text-sm font-semibold text-[#0c1e3c]">{label}:</span>
-        <span className="text-sm text-[#334155]">{value}</span>
+        <span className={`text-sm ${citation?.valueVerified === false ? 'text-[#94a3b8] line-through' : 'text-[#334155]'}`}>
+          {value}
+        </span>
+        {citation?.valueVerified === false && <ValueNotInQuote />}
       </div>
       {citation && <CitationDetails citation={citation} />}
     </div>
@@ -172,6 +186,7 @@ function StructuredConditions({ c }: { c: StoredConditions }) {
                           {r.mandatory ? 'Obligatorio' : 'Opcional'}
                         </span>
                         {r.dueAt && <span className="text-xs text-[#64748b]">hasta {formatWallIso(r.dueAt)}</span>}
+                        {r.dueAt && r.citation.valueVerified === false && <ValueNotInQuote />}
                       </div>
                       {r.detail && <p className="mt-1 text-sm text-[#475569]">{r.detail}</p>}
                       <CitationDetails citation={r.citation} />
@@ -204,7 +219,8 @@ function StructuredConditions({ c }: { c: StoredConditions }) {
             </span>
           ))}
           {' · '}
-          {c.verification.verified} de {c.verification.total} citas verificadas en el texto del documento.
+          {c.verification.verified} de {c.verification.total} citas verificadas en el texto del documento
+          {c.verification.valueMismatches ? ` · ${c.verification.valueMismatches} dato(s) que no figuran en su cita` : ''}.
         </p>
       )}
     </div>

@@ -24,6 +24,7 @@ import {
 } from './normalize'
 import type { StoredConditions } from './stored'
 import { verifyCitations, type VerificationCount } from './verify'
+import { verifyValues } from './value-check'
 
 // One structured extraction of a call's objective conditions (global, shared by
 // every company): read the documents listed on the cached ARCE detail page,
@@ -343,8 +344,11 @@ export function warningsText(warnings: readonly string[]): string | null {
 export function storedConditions(
   data: TenderConditionsData,
   docs: readonly SourceDocument[]
-): { stored: StoredConditions; verification: VerificationCount } {
-  const verification = verifyCitations(data, new Map(docs.map((d) => [d.name, d.text])))
+): { stored: StoredConditions; verification: VerificationCount & { valueMismatches: number } } {
+  const verification = {
+    ...verifyCitations(data, new Map(docs.map((d) => [d.name, d.text]))),
+    valueMismatches: verifyValues(data),
+  }
   return {
     stored: { ...data, documents: docs.map((d) => ({ name: d.name, url: d.url })), verification },
     verification,
@@ -440,7 +444,7 @@ export async function generateTenderConditions(tenderId: string, opts: { force?:
       },
     })
     console.log(
-      `[CRIBAL][CONDICIONES] ${tenderId}: listo (${docs.length} documento(s), ${verification.verified}/${verification.total} citas verificadas, ${inputTokens}+${outputTokens} tokens)`
+      `[CRIBAL][CONDICIONES] ${tenderId}: listo (${docs.length} documento(s), ${verification.verified}/${verification.total} citas verificadas, ${verification.valueMismatches} valor(es) fuera de su cita, ${inputTokens}+${outputTokens} tokens)`
     )
     if (warnings.length) console.warn(`[CRIBAL][CONDICIONES] ${tenderId}: ${warnings.length} aviso(s): ${warnings.join(' | ')}`)
     return result('READY')

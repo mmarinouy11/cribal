@@ -18,6 +18,8 @@ export const citationSchema = z.object({
   quote: z.string().min(1).max(300),
   /** Set by code after the answer: the quote was found in that document's text. */
   verified: z.boolean().optional(),
+  /** Set by code: the date / number reported is written in the quote (absent when not checked). */
+  valueVerified: z.boolean().optional(),
 })
 export type Citation = z.infer<typeof citationSchema>
 
