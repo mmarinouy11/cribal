@@ -6,7 +6,7 @@ import { runUnscoped } from '../db/unscoped'
 import { delay } from '../scraper/fetch-arce'
 import { OPEN_STATUSES } from '../opportunities/active'
 import { arceTenderId } from '../opportunities/closing-evidence'
-import { generateTenderConditions, listTenderDocuments, readTenderDocuments } from '../tender-conditions/generate'
+import { generateTenderConditions, listTenderDocuments, readTenderDocuments, tokensText } from '../tender-conditions/generate'
 import {
   ESTIMATED_OUTPUT_TOKENS,
   estimateInputTokens,
@@ -84,7 +84,7 @@ async function main(): Promise<void> {
   )
 
   let estimatedIn = 0
-  const totals = { READY: 0, NO_DOCUMENTS: 0, FAILED: 0, UNCHANGED: 0, inputTokens: 0, outputTokens: 0, warnings: 0 }
+  const totals = { READY: 0, NO_DOCUMENTS: 0, FAILED: 0, UNCHANGED: 0, inputTokens: 0, outputTokens: 0, cacheWriteTokens: 0, cacheReadTokens: 0, warnings: 0 }
   for (const [i, tenderId] of plan.take.entries()) {
     const tender = await prisma.globalTender.findUnique({ where: { tenderId }, select: { title: true, detailHtml: true } })
     const docs = await listTenderDocuments(tenderId, tender?.detailHtml ?? null)
@@ -119,16 +119,19 @@ async function main(): Promise<void> {
           data: { attempts: 0 },
         })
       }
-      const { outcome, inputTokens, outputTokens } = await generateTenderConditions(tenderId, { force: ids !== null || force })
+      const run = await generateTenderConditions(tenderId, { force: ids !== null || force })
+      const { outcome } = run
       totals[outcome]++
-      // Every model call of this run, also failed and repair ones.
-      totals.inputTokens += inputTokens
-      totals.outputTokens += outputTokens
+      // Every model call of this run, also failed and repair ones (same figure as the generation log).
+      totals.inputTokens += run.inputTokens
+      totals.outputTokens += run.outputTokens
+      totals.cacheWriteTokens += run.cacheWriteTokens
+      totals.cacheReadTokens += run.cacheReadTokens
       const row = await prisma.tenderConditions.findUnique({
         where: { globalTenderId: tenderId },
         select: { error: true },
       })
-      console.log(`   → ${outcome} (${inputTokens}+${outputTokens} tokens)${outcome === 'FAILED' && row?.error ? `: ${row.error.slice(0, 300)}` : ''}`)
+      console.log(`   → ${outcome} (${tokensText(run)})${outcome === 'FAILED' && row?.error ? `: ${row.error.slice(0, 300)}` : ''}`)
       if (outcome === 'READY' && row?.error?.startsWith('warnings:')) {
         const warnings = row.error.slice('warnings:'.length).split(' | ').map((w) => w.trim())
         totals.warnings += warnings.length
@@ -140,7 +143,7 @@ async function main(): Promise<void> {
 
   if (apply) {
     console.log(
-      `\n[CONDICIONES] Listo: ${totals.READY} generadas, ${totals.UNCHANGED} sin cambios, ${totals.NO_DOCUMENTS} sin pliego legible, ${totals.FAILED} fallidas, ${totals.warnings} aviso(s) — ${totals.inputTokens} tokens de entrada, ${totals.outputTokens} de salida.`
+      `\n[CONDICIONES] Listo: ${totals.READY} generadas, ${totals.UNCHANGED} sin cambios, ${totals.NO_DOCUMENTS} sin pliego legible, ${totals.FAILED} fallidas, ${totals.warnings} aviso(s) — ${tokensText(totals)}.`
     )
   } else {
     console.log(

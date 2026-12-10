@@ -191,6 +191,8 @@ function normalizeRequirement(value: unknown, path: string, warnings: string[]):
     if (slug) out.key = slug
   }
   if (out.detail === undefined || out.detail === '') out.detail = null
+  // An unknown handling is dropped (derived by category later), not the requirement.
+  if (out.handling !== undefined && !['IN_PROPOSAL', 'EXTERNAL', 'DATA'].includes(String(out.handling))) delete out.handling
   if (out.dueAt === undefined || out.dueAt === '') out.dueAt = null
   if (out.dueAt !== null && !requirementSchema.shape.dueAt.safeParse(out.dueAt).success) {
     warnings.push(`${path}.dueAt: fecha "${String(out.dueAt)}" no reconocida, se omite`)

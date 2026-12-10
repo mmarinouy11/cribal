@@ -49,6 +49,7 @@ import { closingCellLabel, CLOSING_TONE_CLASS } from '@/lib/opportunities/closin
 import { cn } from '@/lib/cn'
 import { parseConditions } from '@/lib/conditions'
 import { loadTenderConditions } from '@/lib/tender-conditions/load'
+import { wallIsoOf } from '@/lib/tender-conditions/requirements'
 import { prioritizeConditionsOnOpen } from '@/lib/tender-conditions/queue'
 import type { ProposalBranding } from '@/lib/export/proposal-docx'
 import { formatItemQuantity } from '@/lib/scraper/arce-parser'
@@ -106,6 +107,9 @@ export default async function OpportunityDetailPage({
     where: scopedWhere(scope, { id: params.id }),
   })
   if (!opportunity) notFound()
+
+  // ARCE's structured opening (or offer reception) date: the source of truth for the opening.
+  const arceOpening = opportunity.openingDate ?? opportunity.closingDate
 
   // The call's shared pliego conditions; without them yet, ask for them first
   // in the queue (fire and forget — the panel polls until they are ready).
@@ -616,6 +620,7 @@ export default async function OpportunityDetailPage({
                     : null
                 }
                 legacy={parseConditions(opportunity.conditionsAnalysis)}
+                arceOpening={arceOpening ? wallIsoOf(arceOpening) : null}
               />
 
               {opportunity.description && (

@@ -34,6 +34,7 @@ REGLAS (obligatorias):
 - "exclusionary" es true solo si el documento dice expresamente que no cumplir el requisito descalifica la oferta (ej.: "será causal de rechazo", "no será considerada"). "mandatory" indica si es obligatorio u opcional.
 - Fechas y horas en hora de pared de Montevideo: "YYYY-MM-DDTHH:mm" (o "YYYY-MM-DD" si no hay hora).
 - Si el documento no indica una fecha concreta, el valor es null; no la deduzcas de otra fecha. La cita de una fecha o de un número debe contener ese mismo dato.
+- "handling" de cada requisito: IN_PROPOSAL si se cumple con una declaración o un dato dentro de la propuesta (cumplimiento técnico, normas, plazos, forma de cotizar, la oferta misma); EXTERNAL si es una gestión fuera del documento (visitas, RUPE, certificados, garantías, muestras, subir al portal, firmar); DATA si es un dato de la empresa que hay que cargar.
 - "key" de cada requisito: un slug estable en minúsculas con guiones que describa el requisito (ej. "garantia-mantenimiento-oferta", "certificado-rupe").
 - quoting.currency: "UYU", "USD" o "ANY" (si admite cualquiera); vatBasis: "SIN_IVA", "CON_IVA" o "DESGLOSADO" (precio e IVA por separado).
 - summaryMd: resumen legible en markdown GFM, sin título inicial ("#"/"##"), con lo esencial para preparar la oferta.`

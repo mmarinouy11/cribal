@@ -9,7 +9,8 @@ import { AiMarkdown } from '@/components/ui/ai-markdown'
 import { useCanManage } from '@/components/company/read-only-context'
 import { regenerateConditions, retryConditions } from '@/lib/actions/opportunities'
 import type { ConditionsAnalysis } from '@/lib/conditions'
-import type { Citation } from '@/lib/tender-conditions/schema'
+import type { Citation, Requirement } from '@/lib/tender-conditions/schema'
+import { BADGE_META, effectiveDueAt, reconcileOpening, requirementBadge } from '@/lib/tender-conditions/requirements'
 import type { StoredConditions } from '@/lib/tender-conditions/stored'
 import { DOCUMENT_KIND_LABEL } from '@/lib/tender-conditions/document-kind'
 import {
@@ -37,6 +38,8 @@ interface ConditionsPanelProps {
   state: ConditionsPanelState | null
   /** The opportunity's earlier analysis, shown while there is nothing better. */
   legacy: ConditionsAnalysis | null
+  /** ARCE's structured opening / reception date (wall ISO): the source of truth for the opening. */
+  arceOpening: string | null
 }
 
 function CitationDetails({ citation }: { citation: Citation }) {
@@ -99,7 +102,18 @@ function Section({ title, children }: { title: string; children: ReactNode }) {
   )
 }
 
-function StructuredConditions({ c }: { c: StoredConditions }) {
+function RequirementBadgeChip({ r }: { r: Pick<Requirement, 'exclusionary' | 'mandatory'> }) {
+  const meta = BADGE_META[requirementBadge(r)]
+  return (
+    <span className={`rounded px-1.5 py-0.5 text-[11px] font-medium ${meta.className}`} title={meta.title}>
+      {meta.label}
+    </span>
+  )
+}
+
+function StructuredConditions({ c, arceOpening }: { c: StoredConditions; arceOpening: string | null }) {
+  const opening = reconcileOpening(arceOpening, c.dates.opening)
+  const dueOf = (r: Requirement) => effectiveDueAt(r.dueAt, c.dates.opening?.value ?? null, opening)
   const q = c.quoting
   const d = c.dates
   const quoting = [
@@ -128,7 +142,21 @@ function StructuredConditions({ c }: { c: StoredConditions }) {
         citation={d.questionsDeadline.citation}
       />
     ),
-    d.opening && <Fact key="opening" label="Apertura" value={formatWallIso(d.opening.value)} citation={d.opening.citation} />,
+    opening && (
+      <Fact
+        key="opening"
+        label="Apertura"
+        value={
+          <>
+            {formatWallIso(opening.value)}
+            {opening.pliegoValue && (
+              <span className="ml-1 text-xs text-[#64748b]">(según ARCE; el pliego indica {formatWallIso(opening.pliegoValue)})</span>
+            )}
+          </>
+        }
+        citation={opening.source === 'PLIEGO' && d.opening ? d.opening.citation : null}
+      />
+    ),
     d.deliveryMaxDays && (
       <Fact
         key="delivery"
@@ -183,19 +211,8 @@ function StructuredConditions({ c }: { c: StoredConditions }) {
                     <li key={r.key} className="rounded-md border border-[#e2e8f0] p-2.5">
                       <div className="flex flex-wrap items-center gap-2">
                         <span className="text-sm font-medium text-[#0c1e3c]">{r.title}</span>
-                        {r.exclusionary && (
-                          <span className="rounded bg-red-100 px-1.5 py-0.5 text-[11px] font-semibold text-red-700">
-                            Excluyente
-                          </span>
-                        )}
-                        <span
-                          className={`rounded px-1.5 py-0.5 text-[11px] font-medium ${
-                            r.mandatory ? 'bg-[#e0f2fe] text-[#075985]' : 'bg-gray-100 text-gray-600'
-                          }`}
-                        >
-                          {r.mandatory ? 'Obligatorio' : 'Opcional'}
-                        </span>
-                        {r.dueAt && <span className="text-xs text-[#64748b]">hasta {formatWallIso(r.dueAt)}</span>}
+                        <RequirementBadgeChip r={r} />
+                        {dueOf(r) && <span className="text-xs text-[#64748b]">hasta {formatWallIso(dueOf(r) ?? '')}</span>}
                         {r.dueAt && r.citation.valueVerified === false && <ValueNotInQuote />}
                       </div>
                       {r.detail && <p className="mt-1 text-sm text-[#475569]">{r.detail}</p>}
@@ -269,7 +286,7 @@ function Generating({ label }: { label: string }) {
   )
 }
 
-export function ConditionsPanel({ opportunityId, state, legacy }: ConditionsPanelProps) {
+export function ConditionsPanel({ opportunityId, state, legacy, arceOpening }: ConditionsPanelProps) {
   const router = useRouter()
   const [isPending, startTransition] = useTransition()
   const [toast, setToast] = useState<{ message: string; type: ToastType } | null>(null)
@@ -308,14 +325,14 @@ export function ConditionsPanel({ opportunityId, state, legacy }: ConditionsPane
   let body: ReactNode
   switch (mode.kind) {
     case 'ready':
-      body = state?.conditions ? <StructuredConditions c={state.conditions} /> : null
+      body = state?.conditions ? <StructuredConditions c={state.conditions} arceOpening={arceOpening} /> : null
       break
     case 'generating':
       body = (
         <div className="space-y-4">
           <Generating label={mode.hasPrevious ? 'Actualizando las condiciones del pliego…' : 'Generando condiciones del pliego…'} />
           {state?.conditions ? (
-            <StructuredConditions c={state.conditions} />
+            <StructuredConditions c={state.conditions} arceOpening={arceOpening} />
           ) : (
             legacy && <LegacyConditions analysis={legacy} />
           )}
@@ -344,7 +361,7 @@ export function ConditionsPanel({ opportunityId, state, legacy }: ConditionsPane
             )}
           </div>
           {state?.conditions ? (
-            <StructuredConditions c={state.conditions} />
+            <StructuredConditions c={state.conditions} arceOpening={arceOpening} />
           ) : (
             legacy && <LegacyConditions analysis={legacy} />
           )}

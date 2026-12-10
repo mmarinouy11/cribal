@@ -8,7 +8,8 @@ import { z } from 'zod'
 // shape changes (stored rows of an older version are regenerated).
 
 // 2: requirements extracted in their own tool call; value-in-quote checks.
-export const SCHEMA_VERSION = 2
+// 3: requirement handling (IN_PROPOSAL / EXTERNAL / DATA); overview + particulars.
+export const SCHEMA_VERSION = 3
 
 export const citationSchema = z.object({
   /** File name of the document. */
@@ -34,6 +35,9 @@ export const REQUIREMENT_CATEGORIES = [
   'OTRO',
 ] as const
 
+export const REQUIREMENT_HANDLINGS = ['IN_PROPOSAL', 'EXTERNAL', 'DATA'] as const
+export type RequirementHandling = (typeof REQUIREMENT_HANDLINGS)[number]
+
 /** "YYYY-MM-DDTHH:mm" (Montevideo wall time) or "YYYY-MM-DD". */
 const wallDateTime = z.string().regex(/^\d{4}-\d{2}-\d{2}(T\d{2}:\d{2})?$/)
 
@@ -48,6 +52,13 @@ export const requirementSchema = z.object({
   exclusionary: z.boolean(),
   dueAt: wallDateTime.nullable(),
   citation: citationSchema,
+  /**
+   * How it is met: IN_PROPOSAL (a statement / datum inside the proposal),
+   * EXTERNAL (done outside the document: visit, RUPE, certificates, guarantees,
+   * samples, portal upload, signing) or DATA (a company datum to fill in).
+   * Absent in v2 rows: derived by category (requirements.ts).
+   */
+  handling: z.enum(REQUIREMENT_HANDLINGS).optional(),
 })
 export type Requirement = z.infer<typeof requirementSchema>
 
@@ -187,8 +198,14 @@ export const REQUIREMENTS_TOOL_SCHEMA = {
           exclusionary: { type: 'boolean', description: 'true solo si el pliego dice que su falta descalifica la oferta.' },
           dueAt: { ...wallJson, type: ['string', 'null'] },
           citation: citationJson,
+          handling: {
+            type: 'string',
+            enum: [...REQUIREMENT_HANDLINGS],
+            description:
+              'IN_PROPOSAL: se cumple con una declaración o dato dentro de la propuesta (cumplimiento técnico, normas, plazos, forma de cotizar). EXTERNAL: gestión fuera del documento (visitas, RUPE, certificados, garantías, muestras, subir al portal, firmar). DATA: un dato de la empresa que hay que cargar.',
+          },
         },
-        required: ['key', 'category', 'title', 'detail', 'mandatory', 'exclusionary', 'dueAt', 'citation'],
+        required: ['key', 'category', 'title', 'detail', 'mandatory', 'exclusionary', 'dueAt', 'citation', 'handling'],
         additionalProperties: false,
       },
     },
