@@ -9,6 +9,7 @@ import type { MarketDocV2, MarketJobState } from '@/lib/market/analysis-doc'
 import { marketLaunchLabel, READ_ONLY_TOOLTIP, type ReadOnlyReason } from '@/lib/market/launch'
 import type { CompetitorProfile } from '@/lib/scraper/market-intelligence'
 import { ItemMarketView } from './item-market-view'
+import type { QuoteLineView } from '@/lib/quote/load'
 import { LegacyMarketView, type MarketAnalysisView } from './legacy-market-view'
 
 export type { MarketAnalysisView }
@@ -31,6 +32,8 @@ interface MarketPanelProps {
   analysis: MarketAnalysisView | null
   /** Why the caller cannot launch the analysis (null = can), see lib/market/launch.ts. */
   launchBlock: ReadOnlyReason | null
+  /** "Mi cotización" lines (MKT2), shown read-only per item. */
+  quotes?: QuoteLineView[]
 }
 
 const POLL_MS = 3000
@@ -70,7 +73,14 @@ function Card({ children }: { children: React.ReactNode }) {
   return <div className="rounded-xl border border-[#e0f2fe] bg-white p-5 shadow-sm">{children}</div>
 }
 
-export function MarketPanel({ opportunityId, status, itemAnalysis, analysis, launchBlock }: MarketPanelProps) {
+export function MarketPanel({
+  opportunityId,
+  status,
+  itemAnalysis,
+  analysis,
+  launchBlock,
+  quotes = [],
+}: MarketPanelProps) {
   const router = useRouter()
   const [isStarting, setIsStarting] = useState(false)
   const [toast, setToast] = useState<{ message: string; type: ToastType } | null>(null)
@@ -156,6 +166,8 @@ export function MarketPanel({ opportunityId, status, itemAnalysis, analysis, lau
           summary={itemAnalysis.summary}
           analyzedAt={itemAnalysis.doc.finishedAt ?? itemAnalysis.analyzedAt}
           awardsAnalysed={itemAnalysis.doc.awardsAnalysed}
+          quotes={quotes}
+          opportunityId={opportunityId}
         />
         {rerun}
         {toastNode}

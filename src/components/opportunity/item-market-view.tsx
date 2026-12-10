@@ -6,6 +6,9 @@ import type { CompetitorProfile } from '@/lib/scraper/market-intelligence'
 import { cn } from '@/lib/cn'
 import { priceBarModel } from '@/lib/market/price-bar'
 import { PriceBar } from './price-bar'
+import Link from 'next/link'
+import type { QuoteLineView } from '@/lib/quote/load'
+import { formatPct, POSITION_LABEL, quoteReferenceOf, quoteVsReference, type QuoteComparison } from '@/lib/quote/quote'
 import { AiMarkdown } from '@/components/ui/ai-markdown'
 
 // Mercado tab, per tender item (MKT1). Prices are unit prices WITHOUT IVA, as
@@ -122,13 +125,61 @@ const EXCLUSION_LABEL: Record<string, string> = {
   currency: 'otra moneda',
 }
 
-function ItemBlock({ market, yourPrice }: { market: ItemMarket; yourPrice?: number | null }) {
+/** "Tu precio: $ X · −3,1 % vs mediana · dentro del rango habitual" (read-only; edited in Propuesta). */
+function YourPriceLine({
+  quote,
+  comparison,
+  opportunityId,
+}: {
+  quote: QuoteLineView | undefined
+  comparison: QuoteComparison | null
+  opportunityId: string
+}) {
+  const href = `/oportunidades/${opportunityId}?tab=propuesta`
+  if (!quote || quote.unitPrice === null || !comparison) {
+    return (
+      <p className="mt-2 text-xs">
+        <Link href={href} className="text-[#0e7490] hover:underline">
+          Cotizar en Propuesta
+        </Link>
+      </p>
+    )
+  }
+  const parts = [`Tu precio: ${formatPrice(quote.unitPrice, quote.currency)}`]
+  if (comparison.comparable && comparison.pctVsMedian !== null && comparison.position) {
+    parts.push(`${formatPct(comparison.pctVsMedian)} vs mediana`)
+    parts.push(POSITION_LABEL[comparison.position].toLowerCase())
+  } else if (comparison.reason === 'currency') {
+    parts.push('Moneda distinta a la referencia')
+  }
+  return (
+    <p className="mt-2 text-sm text-[#475569]">
+      <span className="font-medium text-[#5b21b6]">{parts.join(' · ')}</span>{' '}
+      <Link href={href} className="ml-1 text-xs text-[#0e7490] hover:underline">
+        Editar en Propuesta
+      </Link>
+    </p>
+  )
+}
+
+function ItemBlock({
+  market,
+  quote,
+  opportunityId,
+}: {
+  market: ItemMarket
+  quote?: QuoteLineView
+  opportunityId: string
+}) {
   const { item } = market
   const outlierSet = new Set(market.outliers ?? [])
+  const price = quote?.unitPrice ?? null
+  const comparison = quote ? quoteVsReference(price, quote.currency, quoteReferenceOf(market)) : null
+  // The mark only for a price in the reference's currency (no exchange rate).
   const bar = priceBarModel(
     market.exact.filter((_, i) => !outlierSet.has(i)),
     market.reference,
-    yourPrice
+    comparison?.comparable ? price : null
   )
   const chars = characteristicsLabel(item.characteristics)
   const qty = formatItemQuantity(item.quantity)
@@ -163,6 +214,7 @@ function ItemBlock({ market, yourPrice }: { market: ItemMarket; yourPrice?: numb
               : 'Sin precios con las mismas características; mirá las de otras características abajo.'}
           </p>
           {bar && <PriceBar model={bar} />}
+          <YourPriceLine quote={quote} comparison={comparison} opportunityId={opportunityId} />
           {market.exact.length > 0 && (
             <div className="mt-3">
               <LinesTable lines={market.exact} outliers={outlierSet} />
@@ -207,7 +259,11 @@ export function ItemMarketView({
   summary,
   analyzedAt,
   awardsAnalysed,
+  quotes = [],
+  opportunityId,
 }: {
+  quotes?: QuoteLineView[]
+  opportunityId: string
   items: ItemMarket[]
   ownResult: MarketLine[] | null
   competitors: CompetitorProfile[]
@@ -236,7 +292,14 @@ export function ItemMarketView({
           Este llamado no tiene ítems con código de artículo, así que no podemos buscar adjudicaciones comparables.
         </p>
       ) : (
-        items.map((market, i) => <ItemBlock key={`${market.item.itemNumber}-${i}`} market={market} />)
+        items.map((market, i) => (
+          <ItemBlock
+            key={`${market.item.itemNumber}-${i}`}
+            market={market}
+            quote={quotes.find((q) => q.itemNumber === market.item.itemNumber)}
+            opportunityId={opportunityId}
+          />
+        ))
       )}
 
       {competitors.length > 0 && (

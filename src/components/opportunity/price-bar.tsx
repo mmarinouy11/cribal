@@ -6,7 +6,7 @@ import type { PriceBarModel } from '@/lib/market/price-bar'
 // precios" card): light bar over min–max without outliers, the "Rango habitual"
 // band (P25–P75), a strong median mark and a small last-adjudication mark;
 // with 1–2 prices only their points. `model.yourPrice` ("Tu precio", MKT2) is
-// already positioned but not drawn yet.
+// drawn as a ring above the bar (clamped to its ends when outside the scale).
 
 function when(date: string | null | undefined): string {
   return date ? ` (${formatWallDate(new Date(date))})` : ''
@@ -48,6 +48,20 @@ export function PriceBar({ model }: { model: PriceBarModel }) {
             title={`${money(p.value)}${when(p.date)}`}
           />
         ))}
+        {model.yourPrice && (
+          <div
+            className="absolute -top-1.5 h-6 w-3 -translate-x-1/2"
+            style={{ left: `${model.yourPrice.pct}%` }}
+            title={`Tu precio: ${money(model.yourPrice.value)}${
+              model.yourPrice.outside ? ' (fuera de la escala de precios)' : ''
+            }`}
+            aria-label={`Tu precio ${money(model.yourPrice.value)}`}
+            data-testid="your-price-mark"
+          >
+            <div className="mx-auto h-3 w-3 rounded-full border-2 border-[#7c3aed] bg-white" />
+            <div className="mx-auto h-3 w-0.5 bg-[#7c3aed]" />
+          </div>
+        )}
       </div>
       <div className="mt-1.5 flex justify-between gap-2 text-xs text-[#6b7280]">
         <span>{money(model.min)}</span>

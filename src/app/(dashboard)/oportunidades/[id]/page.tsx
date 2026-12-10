@@ -611,6 +611,7 @@ export default async function OpportunityDetailPage({
             itemAnalysis={itemAnalysis}
             analysis={marketAnalysis}
             launchBlock={marketBlock}
+            quotes={quoteLines}
           />
         )}
 
