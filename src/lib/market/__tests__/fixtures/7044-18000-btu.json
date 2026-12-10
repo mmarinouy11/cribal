@@ -6,21 +6,21 @@
   "characteristics": {
    "Potencia": "18000 BTU / H"
   },
-  "variation": "MIDEA ON-OFF 18000, desinstalación + instalación",
+  "variation": "Incluye desinstalación de equipo existente e instalación del nuevo",
   "mipyme": null,
   "supplier": {
-   "name": "PROVEEDOR 1393362",
+   "name": "ACONDICIONAMIENTO INTEGRAL S.A.",
    "rut": null
   },
   "quantity": 1,
   "unit": "UNIDAD",
-  "unitPriceNoTax": 83579.42,
+  "unitPriceNoTax": 21303.27,
   "totalWithTax": null,
   "currency": "UYU",
   "kind": "article",
   "awardId": "1393362",
   "url": "https://www.comprasestatales.gub.uy/consultas/detalle/id/1393362",
-  "date": "2026-11-27T00:00:00.000Z",
+  "date": "2026-12-09T00:00:00.000Z",
   "organismo": "MTOP"
  },
  {
@@ -30,22 +30,22 @@
   "characteristics": {
    "Potencia": "18000 BTU / H"
   },
-  "variation": "SAMSUNG AR18 inverter",
+  "variation": null,
   "mipyme": null,
   "supplier": {
-   "name": "PROVEEDOR 1393634",
+   "name": "ACONDICIONAMIENTO INTEGRAL S.A.",
    "rut": null
   },
   "quantity": 1,
   "unit": "UNIDAD",
-  "unitPriceNoTax": 21900.0,
+  "unitPriceNoTax": 17614.75,
   "totalWithTax": null,
   "currency": "UYU",
   "kind": "article",
-  "awardId": "1393634",
-  "url": "https://www.comprasestatales.gub.uy/consultas/detalle/id/1393634",
-  "date": "2026-11-26T00:00:00.000Z",
-  "organismo": "UDELAR"
+  "awardId": "mtop-2026-12-09-b",
+  "url": "",
+  "date": "2026-12-09T00:00:00.000Z",
+  "organismo": "MTOP"
  },
  {
   "itemNumber": 1,
@@ -54,21 +54,45 @@
   "characteristics": {
    "Potencia": "18000 BTU / H"
   },
-  "variation": "MIDEA MSAF-18 tecnología ON-OFF",
+  "variation": null,
   "mipyme": null,
   "supplier": {
-   "name": "PROVEEDOR 1390551",
+   "name": "CONAGRO LIMITADA",
    "rut": null
   },
   "quantity": 1,
   "unit": "UNIDAD",
-  "unitPriceNoTax": 19605.9,
+  "unitPriceNoTax": 18720.0,
   "totalWithTax": null,
   "currency": "UYU",
   "kind": "article",
-  "awardId": "1390551",
-  "url": "https://www.comprasestatales.gub.uy/consultas/detalle/id/1390551",
-  "date": "2026-11-10T00:00:00.000Z",
+  "awardId": "asse-2026-12-04",
+  "url": "",
+  "date": "2026-12-04T00:00:00.000Z",
+  "organismo": "Administración de Servicios de Salud del Estado"
+ },
+ {
+  "itemNumber": 1,
+  "articleCode": "4472",
+  "name": "EQUIPO DE AIRE ACONDICIONADO SPLIT",
+  "characteristics": {
+   "Potencia": "18000 BTU / H"
+  },
+  "variation": "ver oferta formal escrita",
+  "mipyme": null,
+  "supplier": {
+   "name": "BICLIMA SRL",
+   "rut": null
+  },
+  "quantity": 1,
+  "unit": "UNIDAD",
+  "unitPriceNoTax": 5500.0,
+  "totalWithTax": null,
+  "currency": "UYU",
+  "kind": "article",
+  "awardId": "asse-2026-12-01",
+  "url": "",
+  "date": "2026-12-01T00:00:00.000Z",
   "organismo": "ASSE"
  },
  {
@@ -78,22 +102,22 @@
   "characteristics": {
    "Potencia": "18000 BTU / H"
   },
-  "variation": "TCL 18000 inverter",
+  "variation": null,
   "mipyme": null,
   "supplier": {
-   "name": "PROVEEDOR 1388020",
+   "name": "J S LTDA",
    "rut": null
   },
   "quantity": 1,
   "unit": "UNIDAD",
-  "unitPriceNoTax": 18450.0,
+  "unitPriceNoTax": 20491.8,
   "totalWithTax": null,
   "currency": "UYU",
   "kind": "article",
-  "awardId": "1388020",
-  "url": "https://www.comprasestatales.gub.uy/consultas/detalle/id/1388020",
-  "date": "2026-10-30T00:00:00.000Z",
-  "organismo": "INAU"
+  "awardId": "mtss-2026-11-30",
+  "url": "",
+  "date": "2026-11-30T00:00:00.000Z",
+  "organismo": "Ministerio de Trabajo y Seguridad Social"
  },
  {
   "itemNumber": 1,
@@ -102,22 +126,22 @@
   "characteristics": {
    "Potencia": "18000 BTU / H"
   },
-  "variation": "SPLIT 18000 BTU ON-OFF",
+  "variation": null,
   "mipyme": null,
   "supplier": {
-   "name": "PROVEEDOR 1385100",
+   "name": "MULTIRUBRO S.R.L.",
    "rut": null
   },
   "quantity": 1,
   "unit": "UNIDAD",
-  "unitPriceNoTax": 17200.0,
+  "unitPriceNoTax": 22688.53,
   "totalWithTax": null,
   "currency": "UYU",
   "kind": "article",
-  "awardId": "1385100",
-  "url": "https://www.comprasestatales.gub.uy/consultas/detalle/id/1385100",
-  "date": "2026-10-12T00:00:00.000Z",
-  "organismo": "MIDES"
+  "awardId": "mi-2026-11-25",
+  "url": "",
+  "date": "2026-11-25T00:00:00.000Z",
+  "organismo": "Ministerio del Interior"
  },
  {
   "itemNumber": 1,
@@ -126,22 +150,22 @@
   "characteristics": {
    "Potencia": "18000 BTU / H"
   },
-  "variation": "GREE 18000 inverter",
+  "variation": null,
   "mipyme": null,
   "supplier": {
-   "name": "PROVEEDOR 1381944",
+   "name": "CLIMA IMPORT SPAIN S.R.L.",
    "rut": null
   },
   "quantity": 1,
   "unit": "UNIDAD",
-  "unitPriceNoTax": 20990.0,
+  "unitPriceNoTax": 83579.42,
   "totalWithTax": null,
   "currency": "UYU",
   "kind": "article",
-  "awardId": "1381944",
-  "url": "https://www.comprasestatales.gub.uy/consultas/detalle/id/1381944",
-  "date": "2026-09-28T00:00:00.000Z",
-  "organismo": "IM"
+  "awardId": "mef-2026-11-12",
+  "url": "",
+  "date": "2026-11-12T00:00:00.000Z",
+  "organismo": "Ministerio de Economía y Finanzas"
  },
  {
   "itemNumber": 1,
@@ -150,21 +174,21 @@
   "characteristics": {
    "Potencia": "18000 BTU / H"
   },
-  "variation": "Equipo usado reacondicionado",
+  "variation": null,
   "mipyme": null,
   "supplier": {
-   "name": "PROVEEDOR 1379002",
+   "name": "CENTRO S R L",
    "rut": null
   },
   "quantity": 1,
   "unit": "UNIDAD",
-  "unitPriceNoTax": 5500.0,
+  "unitPriceNoTax": 18110.66,
   "totalWithTax": null,
   "currency": "UYU",
   "kind": "article",
-  "awardId": "1379002",
-  "url": "https://www.comprasestatales.gub.uy/consultas/detalle/id/1379002",
-  "date": "2026-09-03T00:00:00.000Z",
-  "organismo": "ANEP"
+  "awardId": "mi-2026-10-22",
+  "url": "",
+  "date": "2026-10-22T00:00:00.000Z",
+  "organismo": "Ministerio del Interior"
  }
 ]

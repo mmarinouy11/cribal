@@ -13,25 +13,29 @@ test('7044 / 18.000 BTU bar: scale without outliers, band = P25–P75, median an
   const { kept } = withoutOutliers(block)
   const model = priceBarModel(kept, referenceStats(kept)[0])
   assert.ok(model)
-  // Prices kept: 17.200 / 18.450 / 19.605,90 / 20.990 / 21.900.
-  assert.deepEqual([model.min, model.max], [17200, 21900])
-  assert.deepEqual(model.band, { low: 18450, high: 20990, lowPct: (1250 / 4700) * 100, highPct: (3790 / 4700) * 100 })
+  // Prices kept: 17.614,75 / 18.110,66 / 18.720 / 20.491,80 / 21.303,27 / 22.688,53.
+  assert.deepEqual([model.min, model.max], [17614.75, 22688.53])
+  // "Rango habitual: $ 18.263,00 – $ 21.100,40".
+  assert.ok(model.band)
+  assert.equal(model.band.low.toFixed(2), '18263.00')
+  assert.equal(model.band.high.toFixed(2), '21100.40')
   assert.equal(model.median?.value, 19605.9)
-  assert.deepEqual(model.last, { value: 21900, pct: 100, date: '2026-11-26T00:00:00.000Z' })
+  assert.equal(model.last?.value, 21303.27)
+  assert.equal(model.last?.date, '2026-12-09T00:00:00.000Z')
   assert.deepEqual(model.points, [])
   assert.equal(model.yourPrice, null)
 })
 
 test('1–2 prices: no band nor marks, only the points; no prices: no bar', () => {
-  const two = block.slice(1, 3)
+  const two = block.slice(0, 2) // the two MTOP lines of 09/12
   const model = priceBarModel(two, referenceStats(two)[0])
   assert.equal(model?.band, null)
   assert.equal(model?.median, null)
   assert.deepEqual(
     model?.points.map((p) => [p.value, p.pct]),
     [
-      [21900, 100],
-      [19605.9, 0],
+      [21303.27, 100],
+      [17614.75, 0],
     ]
   )
   const one = block.slice(2, 3)
@@ -42,7 +46,11 @@ test('1–2 prices: no band nor marks, only the points; no prices: no bar', () =
 test('"Tu precio" (for MKT2) is positioned and flagged when outside the scale', () => {
   const { kept } = withoutOutliers(block)
   const ref = referenceStats(kept)[0]
-  assert.deepEqual(priceBarModel(kept, ref, 19550)?.yourPrice, { value: 19550, pct: (2350 / 4700) * 100, outside: null })
+  assert.deepEqual(priceBarModel(kept, ref, 19550)?.yourPrice, {
+    value: 19550,
+    pct: ((19550 - 17614.75) / (22688.53 - 17614.75)) * 100,
+    outside: null,
+  })
   assert.equal(priceBarModel(kept, ref, 15000)?.yourPrice?.outside, 'below')
   assert.equal(priceBarModel(kept, ref, 25000)?.yourPrice?.pct, 100)
 })

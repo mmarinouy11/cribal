@@ -1,0 +1,98 @@
+[
+ {
+  "itemNumber": 1,
+  "articleCode": "4472",
+  "name": "EQUIPO DE AIRE ACONDICIONADO SPLIT",
+  "characteristics": {
+   "Potencia": "12000 BTU / H"
+  },
+  "variation": null,
+  "mipyme": null,
+  "supplier": {
+   "name": "BICLIMA SRL",
+   "rut": null
+  },
+  "quantity": 1,
+  "unit": "UNIDAD",
+  "unitPriceNoTax": 10300.0,
+  "totalWithTax": null,
+  "currency": "UYU",
+  "kind": "article",
+  "awardId": "biclima-2026-12-08",
+  "url": "",
+  "date": "2026-12-08T00:00:00.000Z",
+  "organismo": null
+ },
+ {
+  "itemNumber": 1,
+  "articleCode": "4472",
+  "name": "EQUIPO DE AIRE ACONDICIONADO SPLIT",
+  "characteristics": {
+   "Potencia": "12000 BTU / H"
+  },
+  "variation": "ver oferta formal escrita",
+  "mipyme": null,
+  "supplier": {
+   "name": "BICLIMA SRL",
+   "rut": null
+  },
+  "quantity": 1,
+  "unit": "UNIDAD",
+  "unitPriceNoTax": 5500.0,
+  "totalWithTax": null,
+  "currency": "UYU",
+  "kind": "article",
+  "awardId": "asse-2026-12-01",
+  "url": "",
+  "date": "2026-12-01T00:00:00.000Z",
+  "organismo": "ASSE"
+ },
+ {
+  "itemNumber": 1,
+  "articleCode": "4472",
+  "name": "EQUIPO DE AIRE ACONDICIONADO SPLIT",
+  "characteristics": {
+   "Potencia": "12000 BTU / H"
+  },
+  "variation": null,
+  "mipyme": null,
+  "supplier": {
+   "name": "J S LTDA",
+   "rut": null
+  },
+  "quantity": 1,
+  "unit": "UNIDAD",
+  "unitPriceNoTax": 13114.75,
+  "totalWithTax": null,
+  "currency": "UYU",
+  "kind": "article",
+  "awardId": "js-2026-11-30",
+  "url": "",
+  "date": "2026-11-30T00:00:00.000Z",
+  "organismo": null
+ },
+ {
+  "itemNumber": 1,
+  "articleCode": "4472",
+  "name": "EQUIPO DE AIRE ACONDICIONADO SPLIT",
+  "characteristics": {
+   "Potencia": "12000 BTU / H"
+  },
+  "variation": null,
+  "mipyme": null,
+  "supplier": {
+   "name": "CENTRO S R L",
+   "rut": null
+  },
+  "quantity": 1,
+  "unit": "UNIDAD",
+  "unitPriceNoTax": 13434.43,
+  "totalWithTax": null,
+  "currency": "UYU",
+  "kind": "article",
+  "awardId": "centro-2026-10-22",
+  "url": "",
+  "date": "2026-10-22T00:00:00.000Z",
+  "organismo": null
+ }
+]
