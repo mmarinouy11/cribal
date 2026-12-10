@@ -7,6 +7,7 @@ import { cn } from '@/lib/cn'
 import { priceBarModel } from '@/lib/market/price-bar'
 import { PriceBar } from './price-bar'
 import { ItemConditionsText } from './item-conditions'
+import { matchSummaryText, matchTooltip } from '@/lib/market/match-text'
 import { AnalyzeArticleButton } from './analyze-article-button'
 import { analysisSummaryLine, itemCoverageMessage, itemCoverageText } from '@/lib/market/coverage'
 import { articleJobState, type MarketDocV2 } from '@/lib/market/analysis-doc'
@@ -25,24 +26,29 @@ import { AiMarkdown } from '@/components/ui/ai-markdown'
 const OUTLIER_TOOLTIP = 'Muy lejos de la mediana del resto; no se usa en la referencia.'
 
 /**
- * How an award line matched the item's conditions: "coincide en 3 de 4
- * condiciones informadas" for a comparable line that does not report all of
- * them, or why it is not comparable ("Potencia 900 W no cumple ≥ 1.200 W").
+ * How an award line matched the item's conditions: why it is not comparable
+ * ("Potencia 1.000 W (según lo ofrecido) no cumple ≥ 1.200 W"), or "Cumple N
+ * de M condiciones verificables · K según lo ofrecido" / "No informa las
+ * condiciones del pliego"; the tooltip details each condition.
  */
 function MatchNote({ line }: { line: MarketLine }) {
   const m = line.match
   if (!m) return null
+  const title = matchTooltip(m)
   if (m.failures.length > 0) {
-    return <div className="mt-0.5 text-[#b45309]">{m.failures.join(' · ')}</div>
-  }
-  if (m.total > 0 && m.met < m.total) {
     return (
-      <div className="mt-0.5 text-[#94a3b8]">
-        coincide en {m.met} de {m.total} {m.total === 1 ? 'condición informada' : 'condiciones informadas'}
+      <div className="mt-0.5 text-[#b45309]" title={title}>
+        {m.failures.join(' · ')}
       </div>
     )
   }
-  return null
+  const text = matchSummaryText(m)
+  if (!text) return null
+  return (
+    <div className="mt-0.5 cursor-help text-[#94a3b8]" title={title}>
+      {text}
+    </div>
+  )
 }
 
 function LinesTable({
