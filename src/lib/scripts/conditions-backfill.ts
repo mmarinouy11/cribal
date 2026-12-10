@@ -23,6 +23,8 @@ import {
  *    opportunity. Calls with READY / NO_DOCUMENTS conditions of the current
  *    schema version are skipped;
  *  - IDS=1389707,1383180: only those calls (regenerated even when READY);
+ *  - FORCE=1: also NO_DOCUMENTS rows and FAILED rows out of attempts, whose
+ *    attempts start over (APPLY=1);
  *  - LIMIT=N: at most N calls (default 20).
  * Dry-run by default: lists the calls, their documents (from the cached detail
  * page, nothing downloaded) and a token estimate. APPLY=1 generates them one
@@ -34,6 +36,7 @@ import {
  * Usage: npm run conditions:backfill                    (dry-run, 20 open calls)
  *        APPLY=1 LIMIT=50 npm run conditions:backfill   (generate)
  *        IDS=1389707 SAVE_TEXT=/tmp/pliegos npm run conditions:backfill
+ *        IDS=1389707,1373339 FORCE=1 APPLY=1 npm run conditions:backfill  (re-run failed ones)
  */
 
 async function main(): Promise<void> {
@@ -43,6 +46,7 @@ async function main(): Promise<void> {
   const limit = parseLimit(process.env.LIMIT)
   const pace = Number(process.env.PACE_MS) > 0 ? Number(process.env.PACE_MS) : 3000
   const saveDir = process.env.SAVE_TEXT?.trim() || null
+  const force = process.env.FORCE === '1'
 
   const opportunities = await runUnscoped('backfill of the shared tender conditions', () =>
     prisma.opportunity.findMany({
@@ -57,7 +61,7 @@ async function main(): Promise<void> {
     prisma.globalTender.findMany({ where: { tenderId: { in: pool } }, select: { tenderId: true } }),
     prisma.tenderConditions.findMany({
       where: { globalTenderId: { in: pool } },
-      select: { globalTenderId: true, status: true, schemaVersion: true },
+      select: { globalTenderId: true, status: true, schemaVersion: true, attempts: true },
     }),
   ])
   const plan = planConditionsBackfill({
@@ -66,6 +70,7 @@ async function main(): Promise<void> {
     existing: new Map(existing.map((r) => [r.globalTenderId, r])),
     ids,
     limit,
+    force,
   })
   const pliegoChars = new Map<string, number>()
   for (const o of opportunities) {
@@ -75,7 +80,7 @@ async function main(): Promise<void> {
   console.log(
     `[CONDICIONES] ${apply ? 'APLICANDO' : 'DRY-RUN'} — ${plan.take.length} llamado(s) (${onlyOpen ? 'solo abiertos' : 'todos'}${
       ids ? `, IDS=${ids.join(',')}` : ''
-    }, LIMIT=${limit}); ya listos: ${plan.skippedReady}; sin global_tenders: ${plan.unknown}`
+    }${force ? ', FORCE' : ''}, LIMIT=${limit}); ya listos: ${plan.skippedReady}; sin pliego o sin intentos (FORCE=1 para incluirlos): ${plan.skippedSettled}; sin global_tenders: ${plan.unknown}`
   )
 
   let estimatedIn = 0
@@ -92,16 +97,29 @@ async function main(): Promise<void> {
     )
 
     if (saveDir) {
-      const texts = await readTenderDocuments(docs)
+      const reads = await readTenderDocuments(docs)
       mkdirSync(join(saveDir, tenderId), { recursive: true })
-      for (const doc of texts) {
-        writeFileSync(join(saveDir, tenderId, `${doc.name}.txt`), doc.text)
+      let saved = 0
+      for (const read of reads) {
+        if (read.kind === 'ok') {
+          writeFileSync(join(saveDir, tenderId, `${read.doc.name}.txt`), read.doc.text)
+          saved++
+        } else {
+          console.log(`   ${read.name}: ${read.kind === 'network' ? `error de descarga — ${read.error}` : `sin texto (${read.reason})`}`)
+        }
       }
-      console.log(`   texto guardado en ${join(saveDir, tenderId)} (${texts.length} documento(s) legibles)`)
+      console.log(`   texto guardado en ${join(saveDir, tenderId)} (${saved} documento(s) legibles)`)
     }
 
     if (apply) {
-      const { outcome, inputTokens, outputTokens } = await generateTenderConditions(tenderId, { force: ids !== null })
+      if (force) {
+        // Exhausted FAILED / NO_DOCUMENTS rows start over.
+        await prisma.tenderConditions.updateMany({
+          where: { globalTenderId: tenderId, status: { in: ['FAILED', 'NO_DOCUMENTS'] } },
+          data: { attempts: 0 },
+        })
+      }
+      const { outcome, inputTokens, outputTokens } = await generateTenderConditions(tenderId, { force: ids !== null || force })
       totals[outcome]++
       // Every model call of this run, also failed and repair ones.
       totals.inputTokens += inputTokens

@@ -50,21 +50,76 @@ function delay(ms: number): Promise<void> {
   return new Promise((resolve) => setTimeout(resolve, ms))
 }
 
-/** Download a document and extract its text (and PDF pages); null when unreadable. */
-async function readDocument(doc: TenderDocument): Promise<SourceDocument | null> {
+/** Reading one listed document: its text, unreadable (no text in it), or a download error. */
+export type DocumentRead =
+  | { kind: 'ok'; doc: SourceDocument }
+  | { kind: 'unreadable'; name: string; reason: string }
+  | { kind: 'network'; name: string; error: string }
+
+/**
+ * A download error as text, with the real cause: undici's "fetch failed"
+ * hides it in err.cause ("fetch failed (UND_ERR_CONNECT_TIMEOUT: Connect
+ * Timeout Error)"). Pure.
+ */
+export function networkErrorText(error: unknown): string {
+  if (!(error instanceof Error)) return String(error)
+  const cause = (error as Error & { cause?: unknown }).cause
+  if (cause && typeof cause === 'object') {
+    const code = 'code' in cause && typeof cause.code === 'string' ? cause.code : null
+    const message = 'message' in cause && typeof cause.message === 'string' ? cause.message : null
+    const detail = [code, message].filter(Boolean).join(': ')
+    if (detail) return `${error.message} (${detail})`
+  }
+  return error.message
+}
+
+/** Download a document and extract its text (and PDF pages). */
+async function readDocument(doc: TenderDocument): Promise<DocumentRead> {
+  let buffer: Buffer
   try {
     await delay(DOCUMENT_PACE_MS)
     const response = await arceFetch(doc.url, { headers: { 'User-Agent': USER_AGENT }, cache: 'no-store' })
-    if (!response.ok) return null
-    const buffer = Buffer.from(await response.arrayBuffer())
-    const extracted = await extractDocumentText(buffer, doc.url)
-    if (extracted.text === null) return null
-    return { ...doc, text: extracted.text, pages: await pdfPages(buffer) }
+    if (!response.ok) return { kind: 'network', name: doc.name, error: `HTTP ${response.status}` }
+    buffer = Buffer.from(await response.arrayBuffer())
   } catch (error) {
-    const message = error instanceof Error ? error.message : String(error)
-    console.warn(`[CRIBAL][CONDICIONES] No se pudo leer ${doc.url}: ${message}`)
-    return null
+    return { kind: 'network', name: doc.name, error: networkErrorText(error) }
   }
+  try {
+    const extracted = await extractDocumentText(buffer, doc.url)
+    if (extracted.text === null) return { kind: 'unreadable', name: doc.name, reason: extracted.reason }
+    return { kind: 'ok', doc: { ...doc, text: extracted.text, pages: await pdfPages(buffer) } }
+  } catch (error) {
+    return { kind: 'unreadable', name: doc.name, reason: error instanceof Error ? error.message : String(error) }
+  }
+}
+
+/**
+ * What the reads allow (pure): NO_DOCUMENTS only when the page lists no
+ * document or every one downloaded fine and none has text; any download error
+ * is a failure to retry (a blocked IP is not "no pliego"), with its cause.
+ */
+export function classifyDocumentReads(
+  listed: number,
+  reads: readonly DocumentRead[]
+): { kind: 'ok'; docs: SourceDocument[] } | { kind: 'no-documents'; reason: string } | { kind: 'network'; error: string } {
+  if (listed === 0) return { kind: 'no-documents', reason: 'la página del llamado no lista documentos' }
+  const failed = reads.filter((r): r is Extract<DocumentRead, { kind: 'network' }> => r.kind === 'network')
+  if (failed.length > 0) {
+    return {
+      kind: 'network',
+      error: `No se pudieron descargar ${failed.length} de ${listed} documento(s): ${failed
+        .map((f) => `${f.name}: ${f.error}`)
+        .join('; ')}`,
+    }
+  }
+  const docs = reads.flatMap((r) => (r.kind === 'ok' ? [r.doc] : []))
+  if (docs.length === 0) {
+    return {
+      kind: 'no-documents',
+      reason: `ningún documento tiene texto legible (${reads.map((r) => (r.kind === 'unreadable' ? `${r.name}: ${r.reason}` : r.kind)).join('; ')})`,
+    }
+  }
+  return { kind: 'ok', docs }
 }
 
 /**
@@ -87,13 +142,10 @@ export async function listTenderDocuments(tenderId: string, detailHtml: string |
   return links.slice(0, MAX_DOCUMENTS)
 }
 
-/** Download and read every document (paced); the unreadable ones are left out. */
-export async function readTenderDocuments(docs: readonly TenderDocument[]): Promise<SourceDocument[]> {
-  const out: SourceDocument[] = []
-  for (const doc of docs) {
-    const read = await readDocument(doc)
-    if (read) out.push(read)
-  }
+/** Download and read every document (paced). */
+export async function readTenderDocuments(docs: readonly TenderDocument[]): Promise<DocumentRead[]> {
+  const out: DocumentRead[] = []
+  for (const doc of docs) out.push(await readDocument(doc))
   return out
 }
 
@@ -240,15 +292,25 @@ export async function generateTenderConditions(tenderId: string, opts: { force?:
   })
   try {
     const links = await listTenderDocuments(tenderId, tender.detailHtml)
-    const docs = await readTenderDocuments(links)
-    const hash = sourceHash(docs)
-    if (docs.length === 0) {
+    const reads = classifyDocumentReads(links.length, await readTenderDocuments(links))
+    // A download error is a failure (retried with backoff), never "no pliego".
+    if (reads.kind === 'network') throw new Error(reads.error)
+    if (reads.kind === 'no-documents') {
+      console.log(`[CRIBAL][CONDICIONES] ${tenderId}: sin pliego legible — ${reads.reason}`)
       await prisma.tenderConditions.update({
         where: { globalTenderId: tenderId },
-        data: { status: 'NO_DOCUMENTS', sourceHash: hash, schemaVersion: SCHEMA_VERSION, generatedAt: new Date() },
+        data: {
+          status: 'NO_DOCUMENTS',
+          sourceHash: sourceHash([]),
+          schemaVersion: SCHEMA_VERSION,
+          generatedAt: new Date(),
+          error: reads.reason.slice(0, 2000),
+        },
       })
       return result('NO_DOCUMENTS')
     }
+    const docs = reads.docs
+    const hash = sourceHash(docs)
     if (
       !opts.force &&
       previous?.status === 'READY' &&
