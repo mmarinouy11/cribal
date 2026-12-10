@@ -307,7 +307,14 @@ export function extractBuyObject(html: string): string | null {
  * end) rather than trusting the closing `</div>`. Shared by the active-tender
  * and adjudication item parsers, which read the same ARCE markup.
  */
-function sliceDescItemBlocks(html: string): string[] {
+interface DescItemBlock {
+  /** From the block's opening tag to the next block (or the end of the page). */
+  slice: string
+  /** Only the block's own element (null when its tags are unbalanced). */
+  own: string | null
+}
+
+function descItemBlocks(html: string): DescItemBlock[] {
   const starts: number[] = []
   const descRegex = /class="[^"]*\bdesc-item\b[^"]*"/gi
   let match: RegExpExecArray | null
@@ -318,10 +325,11 @@ function sliceDescItemBlocks(html: string): string[] {
   }
   return starts.map((start, i) => {
     const next = i + 1 < starts.length ? starts[i + 1] : html.length
-    // Never past the element's own closing tag: the last block would otherwise
-    // run into the rest of the page (participants table, footer…).
-    const own = elementEnd(html, start)
-    return html.slice(start, own !== null ? Math.min(own, next) : next)
+    const ownEnd = elementEnd(html, start)
+    return {
+      slice: html.slice(start, next),
+      own: ownEnd !== null ? html.slice(start, Math.min(ownEnd, next)) : null,
+    }
   })
 }
 
@@ -374,6 +382,89 @@ export function extractCharacteristics(block: string): Record<string, string> {
     }
   }
   return out
+}
+
+/**
+ * A "Características del Ítem Nº X" modal: ARCE renders each item's
+ * characteristics table in a Bootstrap-style modal that is NOT inside the item
+ * block, and on award pages its number does not follow the block's item number
+ * (block "Ítem Nº 5" opens "Características del Ítem Nº 2"). The block is tied
+ * to its modal by the element that opens it (data-target / data-bs-target /
+ * href / aria-controls → the modal's id).
+ */
+interface CharacteristicsModal {
+  id: string
+  /** The "Ítem Nº X" of its title, when present. */
+  titleNumber: number | null
+  characteristics: Record<string, string>
+}
+
+const MODAL_TITLE_RE = /caracter[ií]sticas\s+del\s+[íi]tem\s*N(?:[ºo°]|ro\.?)?\s*(\d+)/i
+
+/** Every element with an id that holds a characteristics table, by id. */
+function characteristicsModals(html: string): Map<string, CharacteristicsModal> {
+  const out = new Map<string, CharacteristicsModal>()
+  for (const m of html.matchAll(/<([a-z][a-z0-9]*)\b[^>]*\bid\s*=\s*["']([^"']+)["'][^>]*>/gi)) {
+    const start = m.index ?? 0
+    // Cheap pre-check before measuring the element.
+    if (!/caracter[ií]sticas/i.test(html.slice(start, start + 6000))) continue
+    const end = elementEnd(html, start)
+    if (end === null) continue
+    const inner = html.slice(start, end)
+    if (!/caracter[ií]sticas/i.test(stripTags(inner))) continue
+    const characteristics = extractCharacteristics(inner)
+    if (Object.keys(characteristics).length === 0) continue
+    const title = stripTags(inner).match(MODAL_TITLE_RE)
+    out.set(m[2], { id: m[2], titleNumber: title ? Number(title[1]) : null, characteristics })
+  }
+  return out
+}
+
+/** Ids referenced by openers in `html` (data-target, data-bs-target, href="#…", aria-controls, data-modal). */
+function referencedIds(html: string): string[] {
+  const ids: string[] = []
+  const re = /\b(?:data-(?:bs-)?target|href|aria-controls|data-modal|data-id)\s*=\s*["']#?([A-Za-z][\w:.-]*)["']/gi
+  for (const m of html.matchAll(re)) ids.push(m[1])
+  return ids
+}
+
+/**
+ * The characteristics of each item block, in order:
+ *  1. the modal its opener points to (any page);
+ *  2. on tender pages only, the modal titled with the same item number — and
+ *     only when the page's modal numbers are unique and all belong to items;
+ *  3. a characteristics table inside the block's own element that is not a
+ *     modal of another item.
+ * Otherwise {}: a table is never attached to the wrong item.
+ */
+function blockCharacteristics(
+  html: string,
+  blocks: { block: DescItemBlock; itemNumber: number | null }[],
+  page: 'tender' | 'award'
+): Record<string, string>[] {
+  const modals = characteristicsModals(html)
+  const numbered = [...modals.values()].filter((m) => m.titleNumber !== null)
+  const itemNumbers = new Set(blocks.map((b) => b.itemNumber).filter((n): n is number => n !== null))
+  const titleNumbers = numbered.map((m) => m.titleNumber as number)
+  const numbersConsistent =
+    page === 'tender' &&
+    numbered.length > 0 &&
+    new Set(titleNumbers).size === titleNumbers.length &&
+    titleNumbers.every((n) => itemNumbers.has(n))
+
+  return blocks.map(({ block, itemNumber }) => {
+    for (const id of referencedIds(block.slice)) {
+      const modal = modals.get(id)
+      if (modal) return modal.characteristics
+    }
+    if (numbersConsistent && itemNumber !== null) {
+      const modal = numbered.find((m) => m.titleNumber === itemNumber)
+      if (modal) return modal.characteristics
+    }
+    const own = block.own ?? ''
+    if (own && !MODAL_TITLE_RE.test(stripTags(own))) return extractCharacteristics(own)
+    return {}
+  })
 }
 
 /** Every label/value pair of every `<ul class="list-inline">`, in document order. */
@@ -434,21 +525,37 @@ function extractTenderItems(html: string): TenderItem[] {
   // Primary: one entry per desc-item block (its heading + its own list-inline).
   // Fallback: no desc-item wrappers — scan item headings directly, leaving the
   // quantity null (there is no reliable block to read "Cantidad:" from).
-  const blocks = sliceDescItemBlocks(html)
-  const sources: { heading: string; block: string }[] = []
+  const blocks = descItemBlocks(html)
+  const sources: { heading: string; block: string; desc: DescItemBlock | null }[] = []
   if (blocks.length > 0) {
-    for (const block of blocks) {
+    for (const desc of blocks) {
+      const block = desc.own ?? desc.slice
       const h = block.match(/<(h3|h4)[^>]*>([\s\S]*?)<\/\1>/i)
-      if (h) sources.push({ heading: h[2], block })
+      if (h) sources.push({ heading: h[2], block, desc })
     }
   } else {
     const headingRegex = /<(h3|h4)[^>]*>([\s\S]*?)<\/\1>/gi
     let m: RegExpExecArray | null
-    while ((m = headingRegex.exec(html)) !== null) sources.push({ heading: m[2], block: '' })
+    while ((m = headingRegex.exec(html)) !== null) sources.push({ heading: m[2], block: '', desc: null })
   }
+  // Characteristics live in modals outside the blocks (see blockCharacteristics).
+  const itemNumberOf = (heading: string): number | null => {
+    const n = stripTags(heading).match(/[íi]tem\s*N(?:[ºo°]|ro\.?)?\s*(\d+)/i)
+    return n ? Number(n[1]) : null
+  }
+  const withDesc = sources.filter((src): src is typeof src & { desc: DescItemBlock } => src.desc !== null)
+  const chars = blockCharacteristics(
+    html,
+    withDesc.map((src) => ({ block: src.desc, itemNumber: itemNumberOf(src.heading) })),
+    'tender'
+  )
+  const charsBySource = new Map<(typeof sources)[number], Record<string, string>>(
+    withDesc.map((src, i) => [src, chars[i]])
+  )
 
   let counter = 0
-  for (const { heading, block } of sources) {
+  for (const source of sources) {
+    const { heading, block } = source
     const headingText = stripTags(heading)
     // Only treat a block/heading as an item when it carries an article code; this
     // skips unrelated desc-item blocks (attachments, provider cards, etc.).
@@ -456,8 +563,7 @@ function extractTenderItems(html: string): TenderItem[] {
     if (!codeMatch) continue
 
     counter += 1
-    const numberMatch = headingText.match(/[íi]tem\s*N[ºo°]?\s*(\d+)/i)
-    const itemNumber = numberMatch ? Number(numberMatch[1]) : counter
+    const itemNumber = itemNumberOf(heading) ?? counter
     const name = extractItemName(heading)
 
     // Real quantity from the "Cantidad:" label/value pair only (any of the
@@ -474,7 +580,7 @@ function extractTenderItems(html: string): TenderItem[] {
       articleCode: codeMatch[1],
       quantity,
       unit,
-      characteristics: block ? extractCharacteristics(block) : {},
+      characteristics: charsBySource.get(source) ?? {},
       currency: currencyFromName(moneda),
     })
   }
@@ -630,7 +736,21 @@ const LINE_LABELS = new Set(['cantidad', PRICE_LABEL, ...TOTAL_LABELS, 'variacio
  */
 export function parseAwardLines(html: string, pageCurrency = 'UYU'): AwardLine[] {
   const lines: AwardLine[] = []
-  sliceDescItemBlocks(html).forEach((block, i) => {
+  const blocks = descItemBlocks(html)
+  const numberOf = (desc: DescItemBlock): number | null => {
+    const h = (desc.own ?? desc.slice).match(/<h3[^>]*>([\s\S]*?)<\/h3>/i)
+    const n = h ? stripTags(h[1]).match(/[íi]tem\s*N(?:[ºo°]|ro\.?)?\s*(\d+)/i) : null
+    return n ? Number(n[1]) : null
+  }
+  // Linked through each block's opener only: on award pages the modal numbers
+  // do not follow the item numbers.
+  const charsPerBlock = blockCharacteristics(
+    html,
+    blocks.map((desc) => ({ block: desc, itemNumber: numberOf(desc) })),
+    'award'
+  )
+  blocks.forEach((desc, i) => {
+    const block = desc.own ?? desc.slice
     const h3 = block.match(/<h3[^>]*>([\s\S]*?)<\/h3>/i)
     const h3html = h3 ? h3[1] : ''
     const h3text = stripTags(h3html)
@@ -639,7 +759,7 @@ export function parseAwardLines(html: string, pageCurrency = 'UYU'): AwardLine[]
     const itemNumber = numberMatch ? Number(numberMatch[1]) : i + 1
     const name = extractItemName(h3html) || `Ítem ${itemNumber}`
     const articleCode = codeMatch ? codeMatch[1] : null
-    const characteristics = extractCharacteristics(block)
+    const characteristics = charsPerBlock[i]
 
     const providers = providerHeadings(block)
     type Event = { index: number; provider?: { name: string; rut: string | null }; label?: string; value?: string }
