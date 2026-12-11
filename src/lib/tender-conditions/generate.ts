@@ -37,8 +37,8 @@ import {
   type RequirementsResult,
 } from './normalize'
 import type { StoredConditions } from './stored'
-import { verifyCitations, type VerificationCount } from './verify'
-import { verifyValues } from './value-check'
+import { verifyCitations, type UnverifiedCitation, type VerificationCount } from './verify'
+import { verifyValues, type ValueMismatch } from './value-check'
 import { documentKind, openingFromRecord } from './document-kind'
 
 // One structured extraction of a call's objective conditions (global, shared by
@@ -502,10 +502,17 @@ export function replacedVersionLine(previous: { sourceHash: string | null; schem
 export function storedConditions(
   data: TenderConditionsData,
   docs: readonly SourceDocument[]
-): { stored: StoredConditions; verification: VerificationCount & { valueMismatches: number } } {
+): {
+  stored: StoredConditions
+  verification: VerificationCount & { valueMismatches: number }
+  /** For the log: citations not found (with the closest fragment) and values not in their citation. */
+  diagnostics: { unverified: UnverifiedCitation[]; mismatches: ValueMismatch[] }
+} {
+  const unverified: UnverifiedCitation[] = []
+  const mismatches: ValueMismatch[] = []
   const verification = {
-    ...verifyCitations(data, new Map(docs.map((d) => [d.name, d.text]))),
-    valueMismatches: verifyValues(data),
+    ...verifyCitations(data, new Map(docs.map((d) => [d.name, d.text])), unverified),
+    valueMismatches: verifyValues(data, mismatches),
   }
   const acta = docs.find((d) => d.kind === 'ACTA_APERTURA')
   return {
@@ -516,6 +523,7 @@ export function storedConditions(
       ...(acta ? { openingHeld: openingFromRecord(acta) } : {}),
     },
     verification,
+    diagnostics: { unverified, mismatches },
   }
 }
 
@@ -582,7 +590,7 @@ export async function generateTenderConditions(tenderId: string, opts: { force?:
     // The row keeps what the whole cycle cost (earlier failed attempts too).
     const inputTokens = carried.inputTokens + spent.inputTokens
     const outputTokens = carried.outputTokens + spent.outputTokens
-    const { stored, verification } = storedConditions(data, docs)
+    const { stored, verification, diagnostics } = storedConditions(data, docs)
     await prisma.tenderConditions.update({
       where: { globalTenderId: tenderId },
       data: {
@@ -598,10 +606,20 @@ export async function generateTenderConditions(tenderId: string, opts: { force?:
       },
     })
     console.log(
-      `[CRIBAL][CONDICIONES] ${tenderId}: listo (${docs.length} documento(s), ${verification.verified}/${verification.total} citas verificadas, ${verification.valueMismatches} valor(es) fuera de su cita, ${tokensText(spent)}${
+      `[CRIBAL][CONDICIONES] ${tenderId}: listo (${docs.length} documento(s), ${verification.verified}/${verification.total} citas verificadas (${verification.approx ?? 0} aproximadas), ${verification.valueMismatches} valor(es) fuera de su cita, ${tokensText(spent)}${
         carried.inputTokens + carried.outputTokens > 0 ? `; con intentos anteriores: ${inputTokens}+${outputTokens}` : ''
       })`
     )
+    for (const u of diagnostics.unverified) {
+      console.warn(
+        `[CRIBAL][CONDICIONES] ${tenderId}: cita no verificada en ${u.document}: "${u.quote.slice(0, 300)}" — lo más parecido (${u.similarity.toFixed(
+          2
+        )}): "${u.fragment.slice(0, 300)}"`
+      )
+    }
+    for (const m of diagnostics.mismatches) {
+      console.warn(`[CRIBAL][CONDICIONES] ${tenderId}: valor fuera de su cita en ${m.field}: "${m.value}" — cita: "${m.quote.slice(0, 300)}"`)
+    }
     if (stored.openingHeld) {
       const o = stored.openingHeld
       console.log(

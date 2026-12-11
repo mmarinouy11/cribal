@@ -210,6 +210,7 @@ function StructuredConditions({
           ))}
           {' · '}
           {c.verification.verified} de {c.verification.total} citas verificadas en el texto del documento
+          {c.verification.approx ? ` (${c.verification.approx} aproximadas)` : ''}
           {c.verification.valueMismatches ? ` · ${c.verification.valueMismatches} dato(s) que no figuran en su cita` : ''}.
         </p>
       )}

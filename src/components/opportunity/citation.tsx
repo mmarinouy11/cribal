@@ -13,6 +13,14 @@ export function CitationDetails({ citation, label = 'Ver cita' }: { citation: Ci
             {citation.document}
             {citation.page != null ? ` · pág. ${citation.page}` : ''}
           </span>
+          {citation.verified === 'approx' && (
+            <span
+              className="rounded bg-sky-100 px-1.5 py-0.5 text-[11px] font-medium text-sky-800"
+              title="El texto del documento coincide casi literalmente (diferencias de formato o de extracción)."
+            >
+              Cita aproximada
+            </span>
+          )}
           {citation.verified === false && (
             <span
               className="rounded bg-amber-100 px-1.5 py-0.5 text-[11px] font-medium text-amber-800"

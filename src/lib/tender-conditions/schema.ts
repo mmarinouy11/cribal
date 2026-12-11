@@ -18,8 +18,12 @@ export const citationSchema = z.object({
   page: z.number().int().positive().nullable(),
   /** Literal, short (≤ 300 characters). */
   quote: z.string().min(1).max(300),
-  /** Set by code after the answer: the quote was found in that document's text. */
-  verified: z.boolean().optional(),
+  /**
+   * Set by code after the answer: the quote was found in that document's text
+   * (true), found approximately ("approx": a window with token similarity ≥ 0.9)
+   * or not found (false).
+   */
+  verified: z.union([z.boolean(), z.literal('approx')]).optional(),
   /** Set by code: the date / number reported is written in the quote (absent when not checked). */
   valueVerified: z.boolean().optional(),
 })

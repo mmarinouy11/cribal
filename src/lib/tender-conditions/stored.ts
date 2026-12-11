@@ -16,6 +16,8 @@ export const storedConditionsSchema = conditionsSchema.extend({
   verification: z.object({
     total: z.number().int(),
     verified: z.number().int(),
+    /** Of the verified ones, approximate matches. */
+    approx: z.number().int().optional(),
     /** Dates / numbers not written in their own citation. */
     valueMismatches: z.number().int().optional(),
   }),
