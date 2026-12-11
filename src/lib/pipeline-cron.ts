@@ -1,6 +1,7 @@
 import cron from 'node-cron'
 import { runPipelineAllCompanies } from '@/lib/pipeline'
-import { CONDITIONS_JOB_CRON, RUN_CRON, RUN_TIME_LABEL, SUBSCRIPTION_JOB_CRON, TIME_ZONE } from '@/lib/schedule'
+import { CONDITIONS_JOB_CRON, MORNING_JOB_CRON, RUN_CRON, RUN_TIME_LABEL, SUBSCRIPTION_JOB_CRON, TIME_ZONE } from '@/lib/schedule'
+import { runMorningEmails } from '@/lib/email/morning'
 import { kickConditionsWorker, runDailyConditionsJob } from '@/lib/tender-conditions/queue'
 import { runSubscriptionLifecycle } from '@/lib/subscriptions/lifecycle-job'
 
@@ -50,10 +51,15 @@ export function startPipelineCron() {
   // documents changed are regenerated, and the day's token summary is logged.
   cron.schedule(CONDITIONS_JOB_CRON, () => runDailyConditionsJob(), { timezone: TIME_ZONE })
 
+  // Every day at 09:00 Montevideo: ONE "Cierran hoy" e-mail per recipient (the
+  // calls being worked that close today + gestiones due today); on weekends only
+  // when something closes that day. Idempotent per recipient and day.
+  cron.schedule(MORNING_JOB_CRON, () => runMorningEmails(), { timezone: TIME_ZONE })
+
   // Resume whatever the queue held when the server restarted.
   kickConditionsWorker()
 
   console.log(
-    `[CRIBAL][CRON] Scheduler iniciado — criba L-V ${RUN_TIME_LABEL}, suscripciones todos los días 09:00, condiciones de pliego 06:40 ${TIME_ZONE}`
+    `[CRIBAL][CRON] Scheduler iniciado — criba L-V ${RUN_TIME_LABEL}, suscripciones y "Cierran hoy" todos los días 09:00, condiciones de pliego 06:40 ${TIME_ZONE}`
   )
 }

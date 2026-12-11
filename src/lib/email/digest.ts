@@ -6,6 +6,7 @@ import { prisma } from '../db/prisma'
 import { getUrgentOpportunities, getBusinessDaysUntilClosing } from '../pipeline/urgency'
 import { dueGestiones, dueLabel, GESTION_BUSINESS_DAYS, type GestionItem } from './gestiones'
 import { loadGestionSources } from './gestiones-load'
+import { dbSendLog, montevideoDay, sendOnce, type SendLog } from './send-log'
 import { NICHE_CATEGORY_LABELS } from '../niches/labels'
 import { categoryLabel } from '../categories'
 import { isClosingInPast, formatClosingDateTime } from '../dates'
@@ -653,7 +654,8 @@ export async function sendDigest(
   allNewTenders: NormalizedTender[],
   company: CompanyConfig,
   runId: string,
-  niches: NicheDigestItem[] = []
+  niches: NicheDigestItem[] = [],
+  log: SendLog = dbSendLog
 ): Promise<void> {
   const now = new Date()
 
@@ -778,15 +780,19 @@ export async function sendDigest(
       renderOptions
     )
 
-    await getResend().emails.send({
-      from: getEmailFrom(),
-      to: recipient,
-      subject,
-      html,
-      text,
-      replyTo: getEmailReplyTo(),
-      headers: unsubscribeHeaders(unsubTarget),
+    // Never twice the same day to the same recipient for this company (restarts, manual runs).
+    const result = await sendOnce(log, { recipient, kind: `DIGEST:${company.id}`, day: montevideoDay(now) }, async () => {
+      await getResend().emails.send({
+        from: getEmailFrom(),
+        to: recipient,
+        subject,
+        html,
+        text,
+        replyTo: getEmailReplyTo(),
+        headers: unsubscribeHeaders(unsubTarget),
+      })
     })
+    if (result === 'duplicate') console.log(`[CRIBAL][EMAIL] Resumen de ${company.companyName} ya enviado hoy a ${recipient} — se omite`)
   }
 
   console.log(

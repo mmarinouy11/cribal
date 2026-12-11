@@ -1,8 +1,6 @@
 import type { OpportunityStatus, Prisma } from '@prisma/client'
 import { prisma } from '@/lib/db/prisma'
 import { scopedWhere, type CompanyScope } from '@/lib/authz/guards'
-import { getBusinessDaysUntilClosing } from '@/lib/pipeline/urgency'
-import { sendUrgencyAlert } from '@/lib/email/urgency-alert'
 import { isClosingInPast } from '@/lib/dates'
 import { parseClosingFromText } from '@/lib/pipeline/generic-text'
 import { arceTenderId } from '@/lib/opportunities/closing-evidence'
@@ -247,46 +245,6 @@ export async function enrichOpportunity(
     const message = error instanceof Error ? error.message : String(error)
     console.warn(`[CRIBAL][ENRICH] Error guardando enriquecimiento de ${opportunity.title}: ${message}`)
     return
-  }
-
-  await maybeSendUrgencyAlert(scope, opportunity.id)
-}
-
-/**
- * If the (now enriched) opportunity is being worked (PROCESANDO / PENDIENTE
- * RESPUESTA) and closes within 3 business days, send an immediate urgency alert —
- * at most once per opportunity. Enrichment runs daily on worked opportunities, so
- * the urgencyAlertSentAt marker keeps this from re-sending on every enrichment.
- * Best-effort — never throws.
- */
-async function maybeSendUrgencyAlert(scope: CompanyScope, opportunityId: string): Promise<void> {
-  try {
-    const opportunity = await prisma.opportunity.findFirst({
-      where: scopedWhere(scope, { id: opportunityId }),
-    })
-    if (
-      !opportunity ||
-      (opportunity.status !== 'PROCESANDO' && opportunity.status !== 'PENDIENTE_RESPUESTA') ||
-      !opportunity.closingDate ||
-      opportunity.urgencyAlertSentAt !== null ||
-      getBusinessDaysUntilClosing(opportunity.closingDate) > 3
-    ) {
-      return
-    }
-
-    const company = await prisma.companyConfig.findUnique({
-      where: { id: scope.companyId },
-    })
-    if (company) {
-      await sendUrgencyAlert(opportunity, company)
-      await prisma.opportunity.update({
-        where: scopedWhere(scope, { id: opportunity.id }),
-        data: { urgencyAlertSentAt: new Date() },
-      })
-    }
-  } catch (error) {
-    const message = error instanceof Error ? error.message : String(error)
-    console.warn(`[CRIBAL][ENRICH] Error evaluando urgencia de ${opportunityId}: ${message}`)
   }
 }
 

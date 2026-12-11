@@ -29,20 +29,25 @@ async function applyUnsubscribe(target: UnsubscribeTarget): Promise<UnsubscribeR
     return {}
   }
 
-  // Digest: remove ONLY this recipient from the company's notificationEmails;
-  // the other recipients keep getting it. Idempotent — if the address is already
-  // gone, the list is unchanged and nothing is logged.
-  const company = await prisma.companyConfig.findUnique({ where: { id: target.companyId } })
-  if (!company) return {}
-  const next = removeEmailFromList(company.notificationEmails, target.email)
-  if (next.length !== company.notificationEmails.length) {
-    await prisma.companyConfig.update({
-      where: { id: company.id },
-      data: { notificationEmails: next },
-    })
-    console.log(`[CRIBAL][EMAIL] baja empresa=${company.companyName} email=${target.email}`)
+  // Digest(s): remove ONLY this recipient from each company's
+  // notificationEmails; the other recipients keep getting them. Idempotent —
+  // if the address is already gone, the list is unchanged and nothing is logged.
+  const ids = target.t === 'digests' ? target.companyIds : [target.companyId]
+  const names: string[] = []
+  for (const id of ids) {
+    const company = await prisma.companyConfig.findUnique({ where: { id } })
+    if (!company) continue
+    names.push(company.companyName)
+    const next = removeEmailFromList(company.notificationEmails, target.email)
+    if (next.length !== company.notificationEmails.length) {
+      await prisma.companyConfig.update({
+        where: { id: company.id },
+        data: { notificationEmails: next },
+      })
+      console.log(`[CRIBAL][EMAIL] baja empresa=${company.companyName} email=${target.email}`)
+    }
   }
-  return { companyName: company.companyName }
+  return names.length ? { companyName: names.join(', ') } : {}
 }
 
 function escapeHtml(str: string): string {

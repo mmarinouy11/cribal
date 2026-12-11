@@ -4,7 +4,7 @@ import assert from 'node:assert/strict'
 import test from 'node:test'
 import { OpportunityStatus, LeadKind, type CompanyConfig, type Opportunity } from '@prisma/client'
 import { buildDigestText } from '../digest'
-import { buildUrgencyText } from '../urgency-alert'
+import { buildMorningText } from '../morning'
 import { buildWelcomeText } from '../welcome'
 import { buildLeadConfirmationText } from '../lead'
 import { buildResetLinkText } from '../password-reset'
@@ -51,11 +51,26 @@ test('digest text is present and carries the main Cribal + ARCE links', () => {
   assert.ok(!text.includes('<'))
 })
 
-test('urgency alert text carries the ficha and ARCE links', () => {
-  const text = buildUrgencyText(opportunity({}), 'RR Etiquetas', now)
-  assert.ok(text.includes('https://cribal.uy/oportunidades/opp?tab=detalle'))
+test('morning text carries the propuesta and ARCE links', () => {
+  const opp = opportunity({})
+  const text = buildMorningText(
+    {
+      recipient: 'a@x.uy',
+      sections: [
+        {
+          companyId: 'c',
+          companyName: 'RR Etiquetas',
+          closings: [{ opportunityId: opp.id, pedido: 'Etiquetas', ref: 'CD 1/2026', closingAt: opp.closingDate as Date, arceUrl: opp.url }],
+          gestiones: [],
+        },
+      ],
+    },
+    now,
+    'https://cribal.uy/baja?token=t'
+  )
+  assert.ok(text.includes('https://cribal.uy/oportunidades/opp?tab=propuesta'))
   assert.ok(text.includes('https://www.gub.uy/arce/id/1'))
-  assert.ok(text.includes('Puntaje 9'))
+  assert.ok(text.includes('https://cribal.uy/baja?token=t'))
   assert.ok(!text.includes('<'))
 })
 
