@@ -72,6 +72,8 @@ function Group({ title, hint, children }: { title: string; hint?: string; childr
   )
 }
 
+const ORPHAN_STATUS: Record<CheckStatus, string> = { DONE: 'Hecho', NA: 'No aplica', PENDING: 'Pendiente' }
+
 const STATUS_CHIP: Record<'COVERED' | 'NOT_COVERED' | 'NO_PROPOSAL', { label: string; className: string }> = {
   COVERED: { label: 'Cubierto', className: 'bg-emerald-100 text-emerald-800' },
   NOT_COVERED: { label: 'No cubierto', className: 'bg-red-100 text-red-700' },
@@ -305,6 +307,25 @@ export function ComplianceChecklist(props: ComplianceChecklistProps) {
           </Group>
         )}
 
+        {list.orphans.length > 0 && (
+          <details className="rounded-md border border-[#e2e8f0] px-3 py-2">
+            <summary className="cursor-pointer text-xs font-semibold uppercase tracking-wide text-[#6b7280]">
+              Ya no figuran en el pliego actual ({list.orphans.length})
+            </summary>
+            <p className="mt-1 text-xs text-[#94a3b8]">
+              El pliego se actualizó y estos requisitos ya no aparecen; conservamos tus marcas.
+            </p>
+            <ul className="mt-1.5 space-y-1">
+              {list.orphans.map((o) => (
+                <li key={o.key} className="text-sm text-[#475569]">
+                  <span className="line-through decoration-[#cbd5e1]">{o.title}</span>{' '}
+                  <span className="text-xs text-[#64748b]">· {ORPHAN_STATUS[o.status]}</span>
+                  {o.note && <span className="text-xs text-[#94a3b8]"> · {o.note}</span>}
+                </li>
+              ))}
+            </ul>
+          </details>
+        )}
       </div>
     )
   }

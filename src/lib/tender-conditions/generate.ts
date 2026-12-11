@@ -41,6 +41,9 @@ import { verifyCitations, type UnverifiedCitation, type VerificationCount } from
 import { verifyValues, type ValueMismatch } from './value-check'
 import { documentKind, openingFromRecord } from './document-kind'
 import { dedupeParticulars } from './dedupe'
+import { isAutoCheck, matchRequirements, planRemap, type RequirementMatch } from './remap'
+import { requirementHandling } from './requirements'
+import { readStoredConditions } from './view'
 
 // One structured extraction of a call's objective conditions (global, shared by
 // every company): read the documents listed on the cached ARCE detail page,
@@ -499,6 +502,23 @@ export function replacedVersionLine(previous: { sourceHash: string | null; schem
   return `versión anterior reemplazada (hash ${previous.sourceHash?.slice(0, 12) ?? '—'}, esquema v${previous.schemaVersion}, ${size} bytes, ${requirements} requisito(s))`
 }
 
+/**
+ * The requirements no longer in the pliego, accumulated across versions (key
+ * and title), so the marks kept on them can still be named. Pure.
+ */
+export function retiredRequirements(
+  before: StoredConditions,
+  match: Pick<RequirementMatch, 'removed'>,
+  current: readonly { key: string }[]
+): { key: string; title: string }[] {
+  const live = new Set(current.map((r) => r.key))
+  const out = new Map<string, string>()
+  for (const r of [...(before.retiredRequirements ?? []), ...match.removed.map((r) => ({ key: r.key, title: r.title }))]) {
+    if (!live.has(r.key)) out.set(r.key, r.title)
+  }
+  return [...out].slice(-100).map(([key, title]) => ({ key, title }))
+}
+
 /** Provenance + verification, as stored (pure). */
 export function storedConditions(
   input: TenderConditionsData,
@@ -596,20 +616,65 @@ export async function generateTenderConditions(tenderId: string, opts: { force?:
     const inputTokens = carried.inputTokens + spent.inputTokens
     const outputTokens = carried.outputTokens + spent.outputTokens
     const { stored, verification, diagnostics } = storedConditions(data, docs)
-    await prisma.tenderConditions.update({
-      where: { globalTenderId: tenderId },
-      data: {
-        status: 'READY',
-        schemaVersion: SCHEMA_VERSION,
-        sourceHash: hash,
-        summaryMd: data.overview ?? data.summaryMd ?? null,
-        data: stored as unknown as Prisma.InputJsonValue,
-        inputTokens,
-        outputTokens,
-        generatedAt: new Date(),
-        error: warningsText(warnings),
-      },
-    })
+    // Marks stay with their requirement: match the new requirements with the
+    // previous version and move every company's checks in the same transaction.
+    const before = readStoredConditions(previous?.data)
+    const match = before ? matchRequirements(before.requirements, stored.requirements) : null
+    if (before && match) stored.retiredRequirements = retiredRequirements(before, match, stored.requirements)
+    const remap = await runUnscoped("keep every company's requirement marks when a call's shared conditions are replaced", () =>
+      prisma.$transaction(async (tx) => {
+        await tx.tenderConditions.update({
+          where: { globalTenderId: tenderId },
+          data: {
+            status: 'READY',
+            schemaVersion: SCHEMA_VERSION,
+            sourceHash: hash,
+            summaryMd: data.overview ?? data.summaryMd ?? null,
+            data: stored as unknown as Prisma.InputJsonValue,
+            inputTokens,
+            outputTokens,
+            generatedAt: new Date(),
+            error: warningsText(warnings),
+          },
+        })
+        if (!before || !match) return null
+        const opportunities = await tx.opportunity.findMany({
+          where: { OR: [{ externalId: tenderId }, { opportunityId: tenderId }, { opportunityId: `arce|${tenderId}` }] },
+          select: { id: true },
+        })
+        const rows = await tx.requirementCheck.findMany({
+          where: { opportunityId: { in: opportunities.map((o) => o.id) } },
+          select: { id: true, opportunityId: true, requirementKey: true, status: true, note: true },
+        })
+        // A requirement that changed handling loses its automatic coverage rows (never a person's mark).
+        const oldHandling = new Map(before.requirements.map((r) => [r.key, requirementHandling(r)]))
+        const dropAuto = rows.filter(
+          (r) =>
+            match.handlingChanged.includes(match.mapping.get(r.requirementKey) ?? '') &&
+            isAutoCheck(r, oldHandling.get(r.requirementKey) ?? null)
+        )
+        if (dropAuto.length) await tx.requirementCheck.deleteMany({ where: { id: { in: dropAuto.map((r) => r.id) } } })
+        const dropped = new Set(dropAuto.map((r) => r.id))
+        const kept = rows.filter((r) => !dropped.has(r.id))
+        const plan = planRemap(kept, match.mapping)
+        // Two phases (a temporary key first) so swapped keys never collide.
+        for (const p of plan) await tx.requirementCheck.update({ where: { id: p.id }, data: { requirementKey: `~remap~${p.id}` } })
+        for (const p of plan) await tx.requirementCheck.update({ where: { id: p.id }, data: { requirementKey: p.key } })
+        const removedKeys = new Set(match.removed.map((r) => r.key))
+        const orphaned = kept.filter((r) => removedKeys.has(r.requirementKey) && !isAutoCheck(r, oldHandling.get(r.requirementKey) ?? null))
+        return { moved: plan.length, autoDropped: dropAuto.length, orphaned: orphaned.length }
+      })
+    )
+    if (match && (match.mapping.size || match.removed.length)) {
+      const renamed = [...match.mapping].filter(([o, n]) => o !== n).map(([o, n]) => `${o} → ${n}`)
+      console.log(
+        `[CRIBAL][CONDICIONES] ${tenderId}: requisitos emparejados con la versión anterior: ${renamed.length} renombrado(s)${
+          renamed.length ? ` (${renamed.join(', ')})` : ''
+        }, ${match.removed.length} ya no figuran; marcas movidas: ${remap?.moved ?? 0}, coberturas automáticas borradas: ${
+          remap?.autoDropped ?? 0
+        }, marcas de requisitos que ya no figuran: ${remap?.orphaned ?? 0}`
+      )
+    }
     console.log(
       `[CRIBAL][CONDICIONES] ${tenderId}: listo (${docs.length} documento(s), ${verification.verified}/${verification.total} citas verificadas (${verification.approx ?? 0} aproximadas), ${verification.valueMismatches} valor(es) fuera de su cita, ${tokensText(spent)}${
         carried.inputTokens + carried.outputTokens > 0 ? `; con intentos anteriores: ${inputTokens}+${outputTokens}` : ''

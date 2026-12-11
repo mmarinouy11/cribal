@@ -15,6 +15,7 @@ import { formatWallIso, wallIsoToDate } from '@/lib/tender-conditions/view'
 import { trustedValue } from '@/lib/tender-conditions/value-check'
 import { completionMarkers } from '@/lib/proposal/markers'
 import { tokenSimilarity } from '@/lib/tender-conditions/similarity'
+import { AUTO_PREFIX } from '@/lib/tender-conditions/remap'
 import type { CheckStatus } from './checks'
 import type { QuoteIssue } from './quote-validation'
 
@@ -71,7 +72,17 @@ export interface ChecklistInput {
 /** The synthetic row that stands for every quoting requirement. */
 export const QUOTING_ROW_KEY = 'forma-de-cotizar'
 
+/** A mark on a requirement that the current pliego no longer has. */
+export interface OrphanMark {
+  key: string
+  title: string
+  status: CheckStatus
+  note: string | null
+}
+
 export interface Checklist {
+  /** Marks kept on requirements that "ya no figuran en el pliego actual" (folded group). */
+  orphans: OrphanMark[]
   /** "Forma de cotizar": the quoting requirements folded into one row (null without them). */
   quoting: ChecklistRow | null
   inProposal: ChecklistRow[]
@@ -100,7 +111,11 @@ export function isRowReady(row: ChecklistRow): boolean {
 }
 
 function rowStatus(r: Requirement, handling: RequirementHandling, input: ChecklistInput): RowStatus {
-  if (handling === 'EXTERNAL') return input.checks.get(r.key)?.status ?? 'PENDING'
+  if (handling === 'EXTERNAL') {
+    // Only a person's mark counts here (an automatic coverage row is the proposal's).
+    const check = input.checks.get(r.key)
+    return check && !check.note?.startsWith(AUTO_PREFIX) ? check.status : 'PENDING'
+  }
   if (!input.coverage) return 'NO_PROPOSAL'
   return input.coverage.covered.has(r.key) ? 'COVERED' : 'NOT_COVERED'
 }
@@ -182,7 +197,20 @@ export function buildChecklist(input: ChecklistInput): Checklist {
 
   const markers = input.proposalText ? completionMarkers(input.proposalText) : []
   const dataRequests = pendingDataRequests(data, markers)
+  // Marks whose requirement is gone (kept, never deleted): named from the retired list.
+  const live = new Set(c.requirements.map((r) => r.key))
+  const retired = new Map((c.retiredRequirements ?? []).map((r) => [r.key, r.title]))
+  const orphans: OrphanMark[] = [...input.checks]
+    .filter(([key, check]) => !live.has(key) && !key.startsWith('~') && !check.note?.startsWith(AUTO_PREFIX))
+    .map(([key, check]) => ({
+      key,
+      title: retired.get(key) ?? retired.get(key.split('~')[0]) ?? key.split('~')[0].replace(/-/g, ' '),
+      status: check.status,
+      note: check.note,
+    }))
+
   return {
+    orphans,
     quoting,
     inProposal,
     external,

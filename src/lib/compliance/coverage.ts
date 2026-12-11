@@ -4,6 +4,7 @@ import { requirementHandling } from '@/lib/tender-conditions/requirements'
 import { trustedValue } from '@/lib/tender-conditions/value-check'
 import { CURRENCY_LABEL, VAT_LABEL } from '@/lib/tender-conditions/view'
 import { quoteAppears } from '@/lib/tender-conditions/verify'
+import { autoExcerpt, isAutoCheck } from '@/lib/tender-conditions/remap'
 
 // The proposal covers the pliego's IN_PROPOSAL requirements (PROP1). The
 // generator says which ones it covered, with a literal excerpt of its own
@@ -124,6 +125,12 @@ export function coveredKeys(
   if (!proposalText?.trim()) return null
   const keys = new Set(proposalRequirements(requirements).map((r) => r.key))
   return checks
-    .filter((c) => keys.has(c.requirementKey) && c.status === 'DONE' && c.note && quoteAppears(c.note, proposalText))
+    .filter(
+      (c) =>
+        keys.has(c.requirementKey) &&
+        c.note !== null &&
+        isAutoCheck(c, 'IN_PROPOSAL') &&
+        quoteAppears(autoExcerpt(c.note), proposalText)
+    )
     .map((c) => c.requirementKey)
 }

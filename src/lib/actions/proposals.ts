@@ -16,6 +16,7 @@ import {
 import { conditionsForPrompt, loadTenderConditions } from '@/lib/tender-conditions/load'
 import { trustedValue } from '@/lib/tender-conditions/value-check'
 import type { Requirement } from '@/lib/tender-conditions/schema'
+import { AUTO_PREFIX, isAutoCheck } from '@/lib/tender-conditions/remap'
 import {
   PROPOSAL_TOOL_NAME,
   PROPOSAL_TOOL_SCHEMA,
@@ -164,9 +165,10 @@ async function saveFullText(
 }
 
 /**
- * Keep what the generated text covers: per IN_PROPOSAL requirement, a DONE
- * requirement_checks row whose note is the literal excerpt (the checklist
- * re-verifies it against the current text); uncovered ones have no row.
+ * Keep what the generated text covers: per IN_PROPOSAL requirement, an
+ * automatic requirement_checks row (status DONE, note "auto:<excerpt>", no
+ * user) that the checklist re-verifies against the current text; uncovered
+ * ones lose their automatic row. A person's mark is never overwritten.
  */
 async function saveCoverage(
   opportunityId: string,
@@ -174,13 +176,18 @@ async function saveCoverage(
   requirements: readonly Requirement[],
   covered: ReadonlyMap<string, CoverageEntry>
 ): Promise<void> {
-  const { userId } = await getRequestContext()
   const keys = requirements.map((r) => r.key)
-  await prisma.requirementCheck.deleteMany({
-    where: scopedWhere(scope, { opportunityId, requirementKey: { in: keys.filter((k) => !covered.has(k)) } }),
+  const existing = await prisma.requirementCheck.findMany({
+    where: scopedWhere(scope, { opportunityId, requirementKey: { in: keys } }),
+    select: { id: true, requirementKey: true, status: true, note: true },
   })
+  const auto = existing.filter((r) => isAutoCheck(r, 'IN_PROPOSAL'))
+  const manual = new Set(existing.filter((r) => !isAutoCheck(r, 'IN_PROPOSAL')).map((r) => r.requirementKey))
+  const stale = auto.filter((r) => !covered.has(r.requirementKey))
+  if (stale.length) await prisma.requirementCheck.deleteMany({ where: scopedWhere(scope, { id: { in: stale.map((r) => r.id) } }) })
   for (const [requirementKey, entry] of covered) {
-    const data = { status: 'DONE', note: entry.excerpt, updatedById: userId }
+    if (manual.has(requirementKey)) continue
+    const data = { status: 'DONE', note: `${AUTO_PREFIX}${entry.excerpt}`, updatedById: null }
     await prisma.requirementCheck.upsert({
       where: { opportunityId_requirementKey: { opportunityId, requirementKey } },
       create: { ...data, companyId: scope.companyId, opportunityId, requirementKey },
