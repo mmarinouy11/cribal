@@ -161,6 +161,14 @@ function StructuredConditions({
         </Section>
       )}
 
+      {c.particularsMissing && (
+        <Section title="Particularidades">
+          <p className="rounded-md border border-amber-200 bg-amber-50 p-2.5 text-sm text-amber-900">
+            No pudimos extraer las particularidades; probá Regenerar.
+          </p>
+        </Section>
+      )}
+
       {particulars.length > 0 && (
         <Section title="Particularidades">
           <ul className="space-y-1.5">

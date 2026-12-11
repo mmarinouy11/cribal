@@ -36,9 +36,16 @@ export function withVat(price: number, ivaRate: number): number {
 export function validateQuoteAgainstConditions(
   quoting: Quoting | null,
   lines: readonly QuoteLineValues[],
-  items: readonly TenderItem[]
+  items: readonly TenderItem[],
+  opts: { quotingMissing?: boolean } = {}
 ): QuoteValidation {
   const issues: QuoteIssue[] = []
+  if (opts.quotingMissing) {
+    issues.push({
+      level: 'warning',
+      message: 'Sin datos del pliego sobre la forma de cotizar (no pudimos extraerla): revisala en el pliego o probá Regenerar.',
+    })
+  }
   const lineErrors: Record<number, string> = {}
   const currencyField = trustedValue(quoting?.currency ?? null)
   const vatField = trustedValue(quoting?.vatBasis ?? null)

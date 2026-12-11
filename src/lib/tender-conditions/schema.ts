@@ -9,7 +9,8 @@ import { z } from 'zod'
 
 // 2: requirements extracted in their own tool call; value-in-quote checks.
 // 3: requirement handling (IN_PROPOSAL / EXTERNAL / DATA); overview + particulars.
-export const SCHEMA_VERSION = 3
+// 4: quoting + dates in their own call; every block recovered or repaired.
+export const SCHEMA_VERSION = 4
 
 export const citationSchema = z.object({
   /** File name of the document. */
@@ -112,6 +113,10 @@ export const conditionsSchema = z.object({
   evaluationCriteria: z.array(criterionSchema),
   /** Requirements could not be extracted (the panel says so instead of an empty list). */
   requirementsMissing: z.boolean().optional(),
+  /** How to quote could not be extracted ("No pudimos extraer la forma de cotizar"). */
+  quotingMissing: z.boolean().optional(),
+  /** The particulars could not be extracted. */
+  particularsMissing: z.boolean().optional(),
 })
 export type TenderConditionsData = z.infer<typeof conditionsSchema>
 
@@ -148,6 +153,7 @@ const citedJson = (value: Record<string, unknown>, description: string) => ({
 
 const wallJson = { type: 'string', description: 'Hora de pared de Montevideo: "YYYY-MM-DDTHH:mm" o "YYYY-MM-DD".' }
 
+/** First tool (v4): the short summary, the particulars and the evaluation criteria. */
 export const TOOL_INPUT_SCHEMA = {
   type: 'object',
   properties: {
@@ -168,6 +174,29 @@ export const TOOL_INPUT_SCHEMA = {
         additionalProperties: false,
       },
     },
+    evaluationCriteria: {
+      type: 'array',
+      description: 'Array JSON de criterios (nunca un texto con JSON adentro); [] si no hay.',
+      items: {
+        type: 'object',
+        properties: {
+          criterion: { type: 'string', minLength: 1 },
+          weight: { type: ['string', 'null'], description: 'Ponderación tal como la dice el pliego, o null.' },
+          citation: citationJson,
+        },
+        required: ['criterion', 'weight', 'citation'],
+        additionalProperties: false,
+      },
+    },
+  },
+  required: ['overview', 'particulars', 'evaluationCriteria'],
+  additionalProperties: false,
+} as const
+
+/** Second tool (v4): how to quote and the key dates, on their own (a small schema the model keeps as objects). */
+export const QUOTING_TOOL_SCHEMA = {
+  type: 'object',
+  properties: {
     quoting: {
       type: 'object',
       properties: {
@@ -192,22 +221,28 @@ export const TOOL_INPUT_SCHEMA = {
       required: ['siteVisit', 'questionsDeadline', 'opening', 'deliveryMaxDays', 'offerValidityDays'],
       additionalProperties: false,
     },
-    evaluationCriteria: {
+  },
+  required: ['quoting', 'dates'],
+  additionalProperties: false,
+} as const
+
+/** Repair tool: only the particulars (when they came unusable). */
+export const PARTICULARS_TOOL_SCHEMA = {
+  type: 'object',
+  properties: {
+    particulars: {
       type: 'array',
-      description: 'Array JSON de criterios (nunca un texto con JSON adentro); [] si no hay.',
+      description:
+        'Solo información que NO cabe en dates, quoting, requisitos ni criterios: zonas o lugares de entrega o instalación, plazos de entrega por grupo o cantidad, ajuste de precios, descuentos por volumen, forma de pago. Sin tablas de ítems. [] si no hay.',
       items: {
         type: 'object',
-        properties: {
-          criterion: { type: 'string', minLength: 1 },
-          weight: { type: ['string', 'null'], description: 'Ponderación tal como la dice el pliego, o null.' },
-          citation: citationJson,
-        },
-        required: ['criterion', 'weight', 'citation'],
+        properties: { title: { type: 'string', minLength: 1 }, detail: { type: 'string', minLength: 1 }, citation: citationJson },
+        required: ['title', 'detail', 'citation'],
         additionalProperties: false,
       },
     },
   },
-  required: ['overview', 'particulars', 'quoting', 'dates', 'evaluationCriteria'],
+  required: ['particulars'],
   additionalProperties: false,
 } as const
 

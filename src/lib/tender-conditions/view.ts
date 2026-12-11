@@ -181,6 +181,7 @@ export interface ArceKeyData {
 }
 
 export const PENDING_TEXT = 'Generando condiciones del pliego…'
+export const QUOTING_MISSING_TEXT = 'No pudimos extraer la forma de cotizar; probá Regenerar'
 
 /**
  * The "Datos clave" card of Detalle: ARCE's data and the pliego's, each datum
@@ -214,7 +215,9 @@ export function keyDataFacts(arce: ArceKeyData, c: StoredConditions | null, gene
 
   if (d?.siteVisit) add({ key: 'visit', label: 'Visita', value: formatWallIso(d.siteVisit.value), citation: d.siteVisit.citation })
   else if (!c) pending('visit', 'Visita')
-  if (q && (q.currency || q.vatBasis)) {
+  if (c?.quotingMissing) {
+    add({ key: 'currency', label: 'Moneda / IVA', value: QUOTING_MISSING_TEXT, pending: true })
+  } else if (q && (q.currency || q.vatBasis)) {
     const value = [q.currency && CURRENCY_LABEL[q.currency.value], q.vatBasis && VAT_LABEL[q.vatBasis.value]].filter(Boolean).join(' · ')
     add({ key: 'currency', label: 'Moneda / IVA', value, citation: (q.vatBasis ?? q.currency)?.citation ?? null })
   } else if (!c) pending('currency', 'Moneda / IVA')

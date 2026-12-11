@@ -14,7 +14,7 @@ test('prompt v3: overview + particulars replace the free summary, with the dupli
   const props = TOOL_INPUT_SCHEMA.properties as Record<string, { description?: string }>
   assert.ok('overview' in props && 'particulars' in props)
   assert.ok(!('summaryMd' in props))
-  assert.deepEqual([...TOOL_INPUT_SCHEMA.required], ['overview', 'particulars', 'quoting', 'dates', 'evaluationCriteria'])
+  assert.deepEqual([...TOOL_INPUT_SCHEMA.required], ['overview', 'particulars', 'evaluationCriteria'])
   assert.match(props.overview.description ?? '', /PROHIBIDO incluir fechas, montos, ítems o cantidades, moneda o IVA, documentos a presentar o criterios de evaluación/)
   assert.match(props.particulars.description ?? '', /Sin tablas de ítems/)
   assert.match(CONDITIONS_SYSTEM, /Cada dato vive en UN solo lugar/)

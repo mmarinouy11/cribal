@@ -314,7 +314,9 @@ export default async function OpportunityDetailPage({
 
   // "Mi cotización" against the pliego (READY conditions, trusted values only).
   const readyConditions = tenderConditions?.status === 'READY' ? tenderConditions.conditions : null
-  const quoteValidation = validateQuoteAgainstConditions(readyConditions?.quoting ?? null, quoteLines, items)
+  const quoteValidation = validateQuoteAgainstConditions(readyConditions?.quoting ?? null, quoteLines, items, {
+    quotingMissing: readyConditions?.quotingMissing === true,
+  })
   // IN_PROPOSAL requirements the current text covers (the generator's excerpts, re-verified).
   const proposalCoverage = readyConditions ? coveredKeys(readyConditions.requirements, requirementChecks, savedProposal) : null
   // DATA requirements the proposal does not cover yet (listed under the text, with its markers).
@@ -671,6 +673,7 @@ export default async function OpportunityDetailPage({
               references={quoteReferences}
               readOnlyTooltip={marketBlock ? QUOTE_READ_ONLY_TOOLTIP[marketBlock] : null}
               quoting={readyConditions?.quoting ?? null}
+              quotingMissing={readyConditions?.quotingMissing === true}
             />
             <div id="propuesta-texto" className="scroll-mt-24" />
             <ProposalGenerator
