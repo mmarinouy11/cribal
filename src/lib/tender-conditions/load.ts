@@ -1,7 +1,7 @@
 import { prisma } from '@/lib/db/prisma'
 import { parseConditions, type ConditionsAnalysis } from '@/lib/conditions'
 import { arceTenderId } from '@/lib/opportunities/closing-evidence'
-import { conditionsPromptText, readStoredConditions, type ConditionsStatus } from './view'
+import { conditionsPromptText, readStoredConditions, usableConditions, type ConditionsStatus } from './view'
 import type { StoredConditions } from './stored'
 
 // Reading the shared conditions of an opportunity's call (tender_conditions is
@@ -45,7 +45,8 @@ export async function conditionsForPrompt(
 ): Promise<ConditionsAnalysis | string | null> {
   try {
     const state = await loadTenderConditions(opportunity)
-    if (state?.status === 'READY' && state.conditions) return conditionsPromptText(state.conditions)
+    const usable = usableConditions(state)
+    if (usable) return conditionsPromptText(usable)
   } catch (error) {
     const message = error instanceof Error ? error.message : String(error)
     console.error(`[CRIBAL][CONDICIONES] No se pudieron leer las condiciones: ${message}`)

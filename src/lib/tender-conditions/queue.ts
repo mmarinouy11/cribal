@@ -18,7 +18,8 @@ import { readStoredConditions } from './view'
 // e-mail: every entry point catches its errors.
 
 export const CONCURRENCY = 2
-export const MAX_ATTEMPTS = 3
+export { MAX_ATTEMPTS } from './limits'
+import { MAX_ATTEMPTS } from './limits'
 export const DEFAULT_DAILY_CAP = 80
 const BASE_BACKOFF_MS = 10 * 60 * 1000
 const DETAIL_BASE = 'https://www.comprasestatales.gub.uy/consultas/detalle/id'

@@ -53,7 +53,7 @@ import { cn } from '@/lib/cn'
 import { parseConditions } from '@/lib/conditions'
 import { loadTenderConditions } from '@/lib/tender-conditions/load'
 import { reconcileOpening, wallIsoOf } from '@/lib/tender-conditions/requirements'
-import { formatWallIso, keyDataFacts } from '@/lib/tender-conditions/view'
+import { formatWallIso, keyDataFacts, usableConditions } from '@/lib/tender-conditions/view'
 import { KeyDataCard } from '@/components/opportunity/key-data-card'
 import { prioritizeConditionsOnOpen } from '@/lib/tender-conditions/queue'
 import type { ProposalBranding } from '@/lib/export/proposal-docx'
@@ -109,7 +109,7 @@ export default async function OpportunityDetailPage({
 
   // The pliego in Detalle: the overview is the header's subtitle, the opening
   // note goes under "Cierra", and ARCE's + the pliego's data form "Datos clave".
-  const viewConditions = tenderConditions?.status === 'READY' ? tenderConditions.conditions : null
+  const viewConditions = usableConditions(tenderConditions)
   const conditionsOverview = viewConditions?.overview ?? null
   const arceOpeningIso = arceOpening ? wallIsoOf(arceOpening) : null
   const openingInfo = viewConditions ? reconcileOpening(arceOpeningIso, viewConditions.dates.opening) : null
@@ -309,7 +309,7 @@ export default async function OpportunityDetailPage({
   const demotePrimaryCta = shouldDemotePrimaryCta(openState)
 
   // "Mi cotización" against the pliego (READY conditions, trusted values only).
-  const readyConditions = tenderConditions?.status === 'READY' ? tenderConditions.conditions : null
+  const readyConditions = usableConditions(tenderConditions)
   const quoteValidation = validateQuoteAgainstConditions(readyConditions?.quoting ?? null, quoteLines, items, {
     quotingMissing: readyConditions?.quotingMissing === true,
   })

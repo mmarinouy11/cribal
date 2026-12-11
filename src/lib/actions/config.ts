@@ -12,6 +12,7 @@ import type { CompanyScope } from '@/lib/authz/guards'
 import { runAction, type ActionResult } from '@/lib/authz/action-result'
 import { requireOrgManager } from '@/lib/authz/request-context'
 import { publicAiCallLimited, RATE_LIMIT_MESSAGE } from '@/lib/public-limits'
+import { logAiError } from '@/lib/ai/errors'
 
 /**
  * Force feeds to family-level and drop anything that is not a family feed. ARCE
@@ -298,8 +299,7 @@ Generá la configuración óptima para detectar licitaciones relevantes para est
     try {
       return parseGeneratedConfig(await callModel())
     } catch (error) {
-      const message = error instanceof Error ? error.message : String(error)
-      console.error(`[CRIBAL][CONFIG-IA] No se pudo generar configuración: ${message}`)
+      logAiError('configuración sugerida por IA', error)
       return SAFE_CONFIG_DEFAULTS
     }
   }

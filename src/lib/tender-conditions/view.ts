@@ -9,6 +9,15 @@ import { trustedValue } from './value-check'
 export type ConditionsStatus = 'PENDING' | 'RUNNING' | 'READY' | 'NO_DOCUMENTS' | 'FAILED'
 
 /** The stored structured data, or null when absent / of another shape. */
+/**
+ * The version to use: READY's, or the one kept while a regeneration runs or
+ * after it failed (a provider error never replaces a good version). Pure.
+ */
+export function usableConditions(state: { status: ConditionsStatus; conditions: StoredConditions | null } | null): StoredConditions | null {
+  if (!state?.conditions || state.status === 'NO_DOCUMENTS') return null
+  return state.conditions
+}
+
 export function readStoredConditions(value: unknown): StoredConditions | null {
   const parsed = storedConditionsSchema.safeParse(value)
   return parsed.success ? parsed.data : null

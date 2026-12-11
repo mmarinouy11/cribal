@@ -44,6 +44,8 @@ import { dedupeParticulars } from './dedupe'
 import { isAutoCheck, matchRequirements, planRemap, type RequirementMatch } from './remap'
 import { requirementHandling } from './requirements'
 import { readStoredConditions } from './view'
+import { MAX_ATTEMPTS } from './limits'
+import { aiErrorReason, classifyAiError, isProviderError, logAiError, needsAdmin, type ClassifiedAiError } from '@/lib/ai/errors'
 
 // One structured extraction of a call's objective conditions (global, shared by
 // every company): read the documents listed on the cached ARCE detail page,
@@ -218,6 +220,20 @@ export class ExtractionError extends Error {
   }
 }
 
+/**
+ * The provider failed (no credit, bad key, throttled, down, no answer) — not
+ * the answer. The whole generation fails and the previous version stays.
+ */
+export class ProviderError extends Error {
+  constructor(
+    readonly failure: ClassifiedAiError,
+    readonly usage: TokenUsage
+  ) {
+    super(`proveedor de IA: ${aiErrorReason(failure.type)} (${failure.type}${failure.httpStatus ? ` ${failure.httpStatus}` : ''}): ${failure.message}`)
+    this.name = 'ProviderError'
+  }
+}
+
 export interface Extraction {
   data: TenderConditionsData
   usage: TokenUsage
@@ -288,14 +304,25 @@ export async function extractConditions(
     { type: 'text', text: buildConditionsMessage(call, docs), cache_control: { type: 'ephemeral' } },
   ]
   const ask = async (tool: string, messages: Anthropic.MessageParam[]) => {
-    const response = await client.messages.create({
-      model: MODEL,
-      max_tokens: 8000,
-      system,
-      tools: TOOLS,
-      tool_choice: { type: 'tool', name: tool },
-      messages,
-    })
+    let response: Anthropic.Message
+    try {
+      response = await client.messages.create({
+        model: MODEL,
+        max_tokens: 8000,
+        system,
+        tools: TOOLS,
+        tool_choice: { type: 'tool', name: tool },
+        messages,
+      })
+    } catch (error) {
+      // A provider failure in ANY call aborts the whole extraction (never a block "missing").
+      const failure = classifyAiError(error)
+      if (isProviderError(failure.type)) {
+        logAiError(`condiciones del llamado (${tool})`, error)
+        throw new ProviderError(failure, { ...usage })
+      }
+      throw error
+    }
     const u = response.usage
     const write = u.cache_creation_input_tokens ?? 0
     const read = u.cache_read_input_tokens ?? 0
@@ -376,11 +403,13 @@ export async function extractConditions(
           particularsMissing = true
         }
       } catch (error) {
+        if (error instanceof ProviderError) throw error
         warnings.push(`particularidades: ${errorText(error)}`)
         particularsMissing = pState === 'unusable'
       }
     }
   } catch (error) {
+    if (error instanceof ProviderError) throw error
     throw fail(errorText(error))
   }
   if (particularsMissing) warnings.push('particularidades no extraídas')
@@ -423,6 +452,7 @@ export async function extractConditions(
     }
     quotingMissing = finalState === 'unusable' || (finalState === 'empty' && long)
   } catch (error) {
+    if (error instanceof ProviderError) throw error
     warnings.push(`cotización: ${errorText(error)}`)
     quotingMissing = true
   }
@@ -467,6 +497,7 @@ export async function extractConditions(
     }
     requirementsMissing = requirements.length === 0 && (expected || !reqs || reqs.unusable)
   } catch (error) {
+    if (error instanceof ProviderError) throw error
     // The rest is good: keep it, and say the requirements are missing.
     warnings.push(`requisitos: ${errorText(error)}`)
     requirementsMissing = true
@@ -482,6 +513,28 @@ export async function extractConditions(
     ...(particularsMissing ? { particularsMissing: true } : {}),
   }
   return { data, usage, warnings }
+}
+
+/**
+ * The update of a failed generation (pure): FAILED with the error, the tokens
+ * spent — and never `data`, so the previous version stays as it was. A credit
+ * / auth failure of the provider uses up the automatic attempts.
+ */
+export function failedRowUpdate(
+  message: string,
+  provider: ClassifiedAiError | null,
+  spent: TokenUsage,
+  carried: Pick<TokenUsage, 'inputTokens' | 'outputTokens'>
+): Prisma.TenderConditionsUpdateInput {
+  return {
+    status: 'FAILED',
+    error: message.slice(0, 2000),
+    ...(provider && needsAdmin(provider.type) ? { attempts: MAX_ATTEMPTS } : {}),
+    // Failed attempts count too: the next retry adds onto these.
+    ...(spent.inputTokens + spent.outputTokens > 0
+      ? { inputTokens: carried.inputTokens + spent.inputTokens, outputTokens: carried.outputTokens + spent.outputTokens }
+      : {}),
+  }
 }
 
 /** The text kept in `error` for a READY row with warnings (null when none). */
@@ -607,7 +660,7 @@ export async function generateTenderConditions(tenderId: string, opts: { force?:
       { title: tender.title ?? tenderId, organismo: null, items: tenderItemsFromJson(tender.tenderItems) },
       docs
     ).catch((error: unknown) => {
-      if (error instanceof ExtractionError) spent = error.usage
+      if (error instanceof ExtractionError || error instanceof ProviderError) spent = error.usage
       throw error
     })
     const { data, warnings } = extraction
@@ -619,7 +672,12 @@ export async function generateTenderConditions(tenderId: string, opts: { force?:
     // Marks stay with their requirement: match the new requirements with the
     // previous version and move every company's checks in the same transaction.
     const before = readStoredConditions(previous?.data)
-    const match = before ? matchRequirements(before.requirements, stored.requirements) : null
+    // Without requirements this version cannot say which ones are gone: the
+    // marks stay where they are (no matching, nothing "ya no figura").
+    const match = before && !stored.requirementsMissing ? matchRequirements(before.requirements, stored.requirements) : null
+    if (before && stored.requirementsMissing) {
+      console.warn(`[CRIBAL][CONDICIONES] ${tenderId}: requisitos no extraídos — las marcas de las empresas no se tocan`)
+    }
     if (before && match) stored.retiredRequirements = retiredRequirements(before, match, stored.requirements)
     const remap = await runUnscoped("keep every company's requirement marks when a call's shared conditions are replaced", () =>
       prisma.$transaction(async (tx) => {
@@ -704,22 +762,17 @@ export async function generateTenderConditions(tenderId: string, opts: { force?:
   } catch (error) {
     const message = error instanceof Error ? error.message : String(error)
     const tokens = spent.inputTokens + spent.outputTokens > 0 ? ` (${tokensText(spent)} gastados)` : ''
-    console.error(`[CRIBAL][CONDICIONES] ${tenderId}: falló — ${message}${tokens}`)
+    // The provider failed: FAILED, the previous version (data) untouched, no
+    // matching, no requirement_checks touched. Credit / auth: no automatic
+    // retries until an admin fixes it (Reintentar / backfill start over).
+    const provider = error instanceof ProviderError ? error.failure : null
+    console.error(
+      `[CRIBAL][CONDICIONES] ${tenderId}: falló — ${message}${tokens}${
+        provider && previous?.data ? ' — se conserva la versión anterior' : ''
+      }${provider && needsAdmin(provider.type) ? ' — sin reintentos automáticos hasta que un admin lo resuelva' : ''}`
+    )
     await prisma.tenderConditions
-      .update({
-        where: { globalTenderId: tenderId },
-        data: {
-          status: 'FAILED',
-          error: message.slice(0, 2000),
-          // Failed attempts count too: the next retry adds onto these.
-          ...(spent.inputTokens + spent.outputTokens > 0
-            ? {
-                inputTokens: carried.inputTokens + spent.inputTokens,
-                outputTokens: carried.outputTokens + spent.outputTokens,
-              }
-            : {}),
-        },
-      })
+      .update({ where: { globalTenderId: tenderId }, data: failedRowUpdate(message, provider, spent, carried) })
       .catch(() => undefined)
     return result('FAILED')
   }

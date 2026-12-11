@@ -76,7 +76,7 @@ export function ComplianceChecklist(props: ComplianceChecklistProps) {
 
   const list = useMemo(
     () =>
-      conditions && conditionsStatus === 'READY'
+      conditions && conditionsStatus !== 'NO_DOCUMENTS'
         ? buildChecklist({
             conditions,
             arceOpening: props.arceOpening,
@@ -109,7 +109,7 @@ export function ComplianceChecklist(props: ComplianceChecklistProps) {
   }
 
   let body: React.ReactNode
-  if (!conditions || conditionsStatus !== 'READY') {
+  if (!list) {
     body = (
       <p className="text-sm text-[#64748b]">
         {conditionsStatus === 'NO_DOCUMENTS'
@@ -121,7 +121,7 @@ export function ComplianceChecklist(props: ComplianceChecklistProps) {
               : 'Las condiciones del pliego se están generando…'}
       </p>
     )
-  } else if (list) {
+  } else {
     const blocking = list.exclusionaryPending.length
     body = (
       <div className="space-y-4">

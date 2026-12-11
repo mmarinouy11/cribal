@@ -13,6 +13,7 @@ import {
   runAction,
   type ActionResult,
 } from '@/lib/authz/action-result'
+import { logAiError } from '@/lib/ai/errors'
 
 const NICHE_NOT_FOUND = 'No encontramos ese nicho.'
 
@@ -122,8 +123,7 @@ ${JSON.stringify(failuresContext, null, 2)}`
       .trim()
 
   } catch (error) {
-    const message = error instanceof Error ? error.message : String(error)
-    console.error(`[CRIBAL][NICHOS] Error analizando nicho ${nicheId}: ${message}`)
+    logAiError(`análisis del nicho ${nicheId}`, error)
     throw new ActionError('FAILED', 'No se pudo completar el análisis del nicho')
   }
   if (!analysis) throw new ActionError('FAILED', 'La IA no devolvió análisis')
