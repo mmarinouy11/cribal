@@ -5,6 +5,7 @@ import type { Requirement, RequirementHandling } from '@/lib/tender-conditions/s
 import {
   BADGE_ORDER,
   effectiveDueAt,
+  isQuotingRequirement,
   reconcileOpening,
   requirementBadge,
   requirementHandling,
@@ -67,7 +68,12 @@ export interface ChecklistInput {
   now?: Date
 }
 
+/** The synthetic row that stands for every quoting requirement. */
+export const QUOTING_ROW_KEY = 'forma-de-cotizar'
+
 export interface Checklist {
+  /** "Forma de cotizar": the quoting requirements folded into one row (null without them). */
+  quoting: ChecklistRow | null
   inProposal: ChecklistRow[]
   external: ChecklistRow[]
   data: ChecklistRow[]
@@ -103,7 +109,7 @@ export function buildChecklist(input: ChecklistInput): Checklist {
   const now = input.now ?? new Date()
   const c = input.conditions
   const opening = reconcileOpening(input.arceOpening, c.dates.opening)
-  const rows: ChecklistRow[] = [...c.requirements]
+  const allRows: (ChecklistRow & { quotingRequirement: boolean })[] = [...c.requirements]
     .sort((a, b) => BADGE_ORDER[requirementBadge(a)] - BADGE_ORDER[requirementBadge(b)])
     .map((r) => {
       const handling = requirementHandling(r)
@@ -123,10 +129,40 @@ export function buildChecklist(input: ChecklistInput): Checklist {
         businessDaysLeft: dueDate && future ? getBusinessDaysUntilClosing(dueDate, now) : null,
         urgency: dueDate ? urgencyLevel(dueDate, now) : null,
         missingText: status === 'NOT_COVERED' ? `La propuesta no menciona: ${r.title}` : null,
+        quotingRequirement: isQuotingRequirement(r),
       }
     })
 
-  const inProposal = rows.filter((r) => r.handling === 'IN_PROPOSAL')
+  // The quoting requirements fold into one "Forma de cotizar" row: covered when
+  // the proposal covers all of them and the quote has no errors.
+  const quotingRows = allRows.filter((r) => r.quotingRequirement)
+  const quoteErrors = (input.quoteIssues ?? []).filter((i) => i.level === 'error')
+  const quoting: ChecklistRow | null = quotingRows.length
+    ? (() => {
+        const uncovered = quotingRows.filter((r) => r.status === 'NOT_COVERED')
+        const status: RowStatus = !input.coverage
+          ? 'NO_PROPOSAL'
+          : uncovered.length || quoteErrors.length
+            ? 'NOT_COVERED'
+            : 'COVERED'
+        const badge = quotingRows.map((r) => r.badge).sort((a, b) => BADGE_ORDER[a] - BADGE_ORDER[b])[0]
+        return {
+          key: QUOTING_ROW_KEY,
+          title: 'Forma de cotizar',
+          badge,
+          handling: 'IN_PROPOSAL',
+          status,
+          note: null,
+          due: null,
+          businessDaysLeft: null,
+          urgency: null,
+          missingText: uncovered.length ? `La propuesta no menciona: ${uncovered.map((r) => r.title).join('; ')}` : null,
+        }
+      })()
+    : null
+  const rows: ChecklistRow[] = [...allRows.filter((r) => !r.quotingRequirement), ...(quoting ? [quoting] : [])]
+
+  const inProposal = rows.filter((r) => r.handling === 'IN_PROPOSAL' && r.key !== QUOTING_ROW_KEY)
   const external = rows.filter((r) => r.handling === 'EXTERNAL')
   const data = rows.filter((r) => r.handling === 'DATA')
 
@@ -147,6 +183,7 @@ export function buildChecklist(input: ChecklistInput): Checklist {
   const markers = input.proposalText ? completionMarkers(input.proposalText) : []
   const dataRequests = pendingDataRequests(data, markers)
   return {
+    quoting,
     inProposal,
     external,
     data,

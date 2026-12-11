@@ -37,6 +37,8 @@ export const REQUIREMENT_CATEGORIES = [
   'TECNICO',
   'NORMA',
   'ADMINISTRATIVO',
+  /** How to quote: currency, VAT basis, unit / total price, partial quoting (shown in Datos clave, not as a requirement). */
+  'COTIZACION',
   'OTRO',
 ] as const
 

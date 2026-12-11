@@ -12,7 +12,9 @@ export function KeyDataCard({ facts }: { facts: KeyFact[] }) {
   return (
     <Card>
       <CardBody>
-        <h3 className="mb-3 font-semibold text-[#0c1e3c]">Datos clave</h3>
+        <h3 id="datos-clave" className="mb-3 scroll-mt-24 font-semibold text-[#0c1e3c]">
+          Datos clave
+        </h3>
         <dl className="grid grid-cols-1 gap-x-4 gap-y-3 sm:grid-cols-2 lg:grid-cols-3">
           {facts.map((f) => (
             <div key={f.key} className="min-w-0">
@@ -35,6 +37,12 @@ export function KeyDataCard({ facts }: { facts: KeyFact[] }) {
               </dd>
               {f.note && <p className="text-xs text-[#64748b]">Según ARCE; {f.note}.</p>}
               {f.citation && <CitationDetails citation={f.citation} />}
+              {f.related?.map((r) => (
+                <div key={r.key} id={`req-${r.key}`} className="mt-1 scroll-mt-24 text-xs text-[#475569]">
+                  {r.title}
+                  <CitationDetails citation={r.citation} label="Ver cita del requisito" />
+                </div>
+              ))}
             </div>
           ))}
         </dl>

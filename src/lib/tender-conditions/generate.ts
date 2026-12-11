@@ -40,6 +40,7 @@ import type { StoredConditions } from './stored'
 import { verifyCitations, type UnverifiedCitation, type VerificationCount } from './verify'
 import { verifyValues, type ValueMismatch } from './value-check'
 import { documentKind, openingFromRecord } from './document-kind'
+import { dedupeParticulars } from './dedupe'
 
 // One structured extraction of a call's objective conditions (global, shared by
 // every company): read the documents listed on the cached ARCE detail page,
@@ -500,14 +501,18 @@ export function replacedVersionLine(previous: { sourceHash: string | null; schem
 
 /** Provenance + verification, as stored (pure). */
 export function storedConditions(
-  data: TenderConditionsData,
+  input: TenderConditionsData,
   docs: readonly SourceDocument[]
 ): {
   stored: StoredConditions
   verification: VerificationCount & { valueMismatches: number }
   /** For the log: citations not found (with the closest fragment) and values not in their citation. */
-  diagnostics: { unverified: UnverifiedCitation[]; mismatches: ValueMismatch[] }
+  diagnostics: { unverified: UnverifiedCitation[]; mismatches: ValueMismatch[]; droppedParticulars: string[] }
 } {
+  let data = input
+  // Each datum once: a particular that repeats a requirement is dropped.
+  const deduped = dedupeParticulars(data.particulars ?? [], data.requirements)
+  if (deduped.dropped.length) data = { ...data, particulars: deduped.kept }
   const unverified: UnverifiedCitation[] = []
   const mismatches: ValueMismatch[] = []
   const verification = {
@@ -523,7 +528,7 @@ export function storedConditions(
       ...(acta ? { openingHeld: openingFromRecord(acta) } : {}),
     },
     verification,
-    diagnostics: { unverified, mismatches },
+    diagnostics: { unverified, mismatches, droppedParticulars: deduped.dropped.map((d) => `${d.particular.title} (repite «${d.requirement.title}»)`) },
   }
 }
 
@@ -617,6 +622,7 @@ export async function generateTenderConditions(tenderId: string, opts: { force?:
         )}): "${u.fragment.slice(0, 300)}"`
       )
     }
+    for (const d of diagnostics.droppedParticulars) console.log(`[CRIBAL][CONDICIONES] ${tenderId}: particularidad descartada: ${d}`)
     for (const m of diagnostics.mismatches) {
       console.warn(`[CRIBAL][CONDICIONES] ${tenderId}: valor fuera de su cita en ${m.field}: "${m.value}" — cita: "${m.quote.slice(0, 300)}"`)
     }

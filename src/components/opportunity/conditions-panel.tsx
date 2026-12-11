@@ -10,7 +10,8 @@ import { useCanManage } from '@/components/company/read-only-context'
 import { regenerateConditions, retryConditions } from '@/lib/actions/opportunities'
 import type { ConditionsAnalysis } from '@/lib/conditions'
 import type { Citation, Requirement } from '@/lib/tender-conditions/schema'
-import { effectiveDueAt, reconcileOpening } from '@/lib/tender-conditions/requirements'
+import { effectiveDueAt, isQuotingRequirement, reconcileOpening } from '@/lib/tender-conditions/requirements'
+import { dedupeParticulars } from '@/lib/tender-conditions/dedupe'
 import { RequirementBadgeChip } from './requirement-badge'
 import type { StoredConditions } from '@/lib/tender-conditions/stored'
 import { DOCUMENT_KIND_LABEL } from '@/lib/tender-conditions/document-kind'
@@ -98,8 +99,10 @@ function StructuredConditions({
 }) {
   const opening = reconcileOpening(arceOpening, c.dates.opening)
   const dueOf = (r: Requirement) => effectiveDueAt(r.dueAt, c.dates.opening?.value ?? null, opening)
-  const { visible, folded } = splitRequirements(c.requirements)
-  const particulars = c.particulars ?? []
+  // Quoting requirements are shown under Moneda / IVA in Datos clave; particulars
+  // that repeat a requirement are dropped (also for rows stored before the rule).
+  const { visible, folded } = splitRequirements(c.requirements.filter((r) => !isQuotingRequirement(r)))
+  const particulars = dedupeParticulars(c.particulars ?? [], c.requirements).kept
   // "Ver requisito" from the checklist links to Detalle #req-<key>: unfold when the target is folded.
   const [showFolded, setShowFolded] = useState(false)
   const foldedKeys = folded.map((r) => r.key).join(',')
@@ -132,7 +135,7 @@ function StructuredConditions({
         </Section>
       )}
 
-      {c.requirements.length > 0 && (
+      {visible.length + folded.length > 0 && (
         <Section title="Requisitos">
           <ul className="space-y-2">
             {visible.map((r) => (

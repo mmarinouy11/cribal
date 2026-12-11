@@ -20,6 +20,7 @@ export function deriveHandling(r: Pick<Requirement, 'category' | 'title' | 'deta
       return 'EXTERNAL'
     case 'TECNICO':
     case 'NORMA':
+    case 'COTIZACION':
     case 'OTRO':
       return 'IN_PROPOSAL'
     case 'DOCUMENTO': {
@@ -110,4 +111,21 @@ export function effectiveDueAt(
   const isOpening =
     (modelOpening !== null && sameWall(dueAt, modelOpening)) || sameWall(dueAt, opening.value) || dueAt === opening.pliegoValue
   return isOpening ? opening.value : dueAt
+}
+
+const QUOTING_WORDS =
+  /\b(moneda|monedas?\s+nacional|pesos uruguayos|dolares|impuestos?\s+incluidos?|con\s+impuestos|sin\s+impuestos|iva\s+(incluido|discriminado|desglosado)|con\s+iva|sin\s+iva|precio\s+(unitario|total)|precios\s+unitarios|cotizar\s+(todos|uno|en)|cotizacion(es)?\s+(parcial|total|se\s+haran|en)|cotizaciones\s+se\s+haran)\b/
+
+/**
+ * A requirement about how to quote (currency, VAT / taxes, unit / total price,
+ * partial quoting): category COTIZACION, or — for v3 rows that predate it —
+ * detected by its title and citation. Shown with Moneda / IVA in Datos clave
+ * and folded into "Forma de cotizar" in the checklist. Pure.
+ */
+export function isQuotingRequirement(r: Pick<Requirement, 'category' | 'title' | 'detail' | 'citation'>): boolean {
+  if (r.category === 'COTIZACION') return true
+  if (r.category !== 'OTRO' && r.category !== 'DOCUMENTO' && r.category !== 'ADMINISTRATIVO' && r.category !== 'TECNICO') return false
+  const title = normalizeForQuote(`${r.title} ${r.detail ?? ''}`)
+  // The title says it (a document or a technical item merely quoting a price clause does not).
+  return QUOTING_WORDS.test(title)
 }

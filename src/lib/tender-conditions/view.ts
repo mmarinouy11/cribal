@@ -1,7 +1,7 @@
 import { formatClosingDateTime, formatWallDate } from '@/lib/dates'
 import { storedConditionsSchema, type StoredConditions } from './stored'
 import type { Citation, Requirement } from './schema'
-import { BADGE_ORDER, reconcileOpening, requirementBadge } from './requirements'
+import { BADGE_ORDER, isQuotingRequirement, reconcileOpening, requirementBadge } from './requirements'
 import { trustedValue } from './value-check'
 
 // Reading the stored conditions for the ficha and the AI consumers. Pure.
@@ -40,6 +40,7 @@ export const CATEGORY_LABEL: Record<Requirement['category'], string> = {
   TECNICO: 'Requisitos técnicos',
   NORMA: 'Normas',
   ADMINISTRATIVO: 'Administrativos',
+  COTIZACION: 'Forma de cotizar',
   OTRO: 'Otros',
 }
 
@@ -162,6 +163,8 @@ export interface KeyFact {
   href?: string
   /** A pliego datum still being extracted ("Generando condiciones del pliego…"). */
   pending?: boolean
+  /** Requirements that say the same as this datum (COTIZACION under Moneda / IVA), with their citation. */
+  related?: { key: string; title: string; citation: Citation }[]
 }
 
 /** What ARCE says about the call, already in the shapes the card shows (wall ISO for dates). */
@@ -198,6 +201,7 @@ export function keyDataFacts(arce: ArceKeyData, c: StoredConditions | null, gene
   }
   const d = c?.dates
   const q = c?.quoting
+  const quotingReqs = c ? c.requirements.filter(isQuotingRequirement) : []
 
   if (arce.publicationDate) add({ key: 'publication', label: 'Fecha de publicación', value: arce.publicationDate })
   if (arce.source) add({ key: 'source', label: 'Fuente', value: arce.source })
@@ -220,7 +224,14 @@ export function keyDataFacts(arce: ArceKeyData, c: StoredConditions | null, gene
   } else if (q && (q.currency || q.vatBasis)) {
     const value = [q.currency && CURRENCY_LABEL[q.currency.value], q.vatBasis && VAT_LABEL[q.vatBasis.value]].filter(Boolean).join(' · ')
     add({ key: 'currency', label: 'Moneda / IVA', value, citation: (q.vatBasis ?? q.currency)?.citation ?? null })
+  } else if (c && quotingReqs.length) {
+    add({ key: 'currency', label: 'Moneda / IVA', value: quotingReqs[0].title, citation: quotingReqs[0].citation })
   } else if (!c) pending('currency', 'Moneda / IVA')
+  // The quoting requirements live here, under Moneda / IVA ("Ver cita" of each).
+  const currencyFact = out.find((f) => f.key === 'currency')
+  if (currencyFact && quotingReqs.length) {
+    currencyFact.related = quotingReqs.map((r) => ({ key: r.key, title: r.title, citation: r.citation }))
+  }
   if (q?.partialItemsAllowed) {
     add({
       key: 'partial',

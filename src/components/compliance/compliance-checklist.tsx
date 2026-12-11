@@ -175,23 +175,40 @@ export function ComplianceChecklist(props: ComplianceChecklistProps) {
           )}
         </div>
 
-        {(list.inProposal.length > 0 || list.quoteIssues.length > 0) && (
+        {(list.inProposal.length > 0 || list.quoteIssues.length > 0 || list.quoting) && (
           <Group title="Lo resuelve la propuesta" hint="Se verifica solo, con el texto de la propuesta y Mi cotización.">
-            {list.quoteIssues.length > 0 && (
+            {(list.quoting || list.quoteIssues.length > 0) && (
               <li className="px-3 py-2">
-                <div className="text-sm font-medium text-[#0c1e3c]">Forma de cotizar</div>
-                <ul className="mt-1 space-y-0.5">
-                  {list.quoteIssues.map((issue, i) => (
-                    <li
-                      key={i}
-                      className={`text-xs ${
-                        issue.level === 'error' ? 'text-red-700' : issue.level === 'warning' ? 'text-amber-700' : 'text-[#475569]'
-                      }`}
-                    >
-                      {issue.message}
-                    </li>
-                  ))}
-                </ul>
+                <div className="flex flex-wrap items-center gap-2">
+                  <span className="text-sm font-medium text-[#0c1e3c]">Forma de cotizar</span>
+                  {list.quoting && (
+                    <>
+                      <RequirementBadgeChip r={badgeProps(list.quoting)} />
+                      {(() => {
+                        const chip = STATUS_CHIP[list.quoting.status as keyof typeof STATUS_CHIP] ?? STATUS_CHIP.NO_PROPOSAL
+                        return <span className={`rounded px-1.5 py-0.5 text-[11px] font-medium ${chip.className}`}>{chip.label}</span>
+                      })()}
+                    </>
+                  )}
+                  <a href={`/oportunidades/${opportunityId}?tab=detalle#datos-clave`} className="text-xs text-[#0891b2] hover:underline">
+                    Ver en Datos clave
+                  </a>
+                </div>
+                {list.quoting?.missingText && <p className="mt-0.5 text-xs text-red-700">{list.quoting.missingText}</p>}
+                {list.quoteIssues.length > 0 && (
+                  <ul className="mt-1 space-y-0.5">
+                    {list.quoteIssues.map((issue, i) => (
+                      <li
+                        key={i}
+                        className={`text-xs ${
+                          issue.level === 'error' ? 'text-red-700' : issue.level === 'warning' ? 'text-amber-700' : 'text-[#475569]'
+                        }`}
+                      >
+                        {issue.message}
+                      </li>
+                    ))}
+                  </ul>
+                )}
               </li>
             )}
             {list.inProposal.map((row) => {
