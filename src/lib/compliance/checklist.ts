@@ -13,6 +13,7 @@ import {
 import { formatWallIso, wallIsoToDate } from '@/lib/tender-conditions/view'
 import { trustedValue } from '@/lib/tender-conditions/value-check'
 import { completionMarkers } from '@/lib/proposal/markers'
+import { tokenSimilarity } from '@/lib/tender-conditions/similarity'
 import type { CheckStatus } from './checks'
 import type { QuoteIssue } from './quote-validation'
 
@@ -72,6 +73,10 @@ export interface Checklist {
   data: ChecklistRow[]
   /** [COMPLETAR: …] markers still in the proposal text. */
   markers: string[]
+  /** DATA requirements of the pliego neither covered by the proposal nor named by a marker. */
+  dataRequests: ChecklistRow[]
+  /** markers + dataRequests: "N datos para completar" (they are listed under the proposal text). */
+  dataToComplete: number
   quoteIssues: QuoteIssue[]
   ready: number
   total: number
@@ -139,11 +144,15 @@ export function buildChecklist(input: ChecklistInput): Checklist {
     .filter((d): d is { label: string; value: string; date: Date } => d.date !== null && !isClosingInPast(d.date, now))
     .sort((a, b) => a.date.getTime() - b.date.getTime())[0]
 
+  const markers = input.proposalText ? completionMarkers(input.proposalText) : []
+  const dataRequests = pendingDataRequests(data, markers)
   return {
     inProposal,
     external,
     data,
-    markers: input.proposalText ? completionMarkers(input.proposalText) : [],
+    markers,
+    dataRequests,
+    dataToComplete: markers.length + dataRequests.length,
     quoteIssues: [...(input.quoteIssues ?? [])],
     ready: rows.filter(isRowReady).length,
     total: rows.length,
@@ -171,4 +180,20 @@ export function dueText(row: Pick<ChecklistRow, 'due' | 'businessDaysLeft'>, now
   const n = row.businessDaysLeft ?? 0
   if (n === 0) return 'vence hoy'
   return `vence en ${n} día${n === 1 ? '' : 's'} hábil${n === 1 ? '' : 'es'}`
+}
+
+/** A marker ("[COMPLETAR: número de cuenta bancaria]") that names a requested datum. */
+export function markerNamesRequest(marker: string, title: string): boolean {
+  return tokenSimilarity(marker, title) >= 0.5
+}
+
+/**
+ * DATA requirements still to fill: not covered by the proposal and not
+ * already asked for by a [COMPLETAR: …] marker (no double listing). Pure.
+ */
+export function pendingDataRequests<T extends { title: string; status?: RowStatus }>(
+  requests: readonly T[],
+  markers: readonly string[]
+): T[] {
+  return requests.filter((r) => r.status !== 'COVERED' && !markers.some((m) => markerNamesRequest(m, r.title)))
 }

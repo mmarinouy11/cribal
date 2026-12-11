@@ -46,10 +46,11 @@ function badgeProps(row: ChecklistRow) {
   }
 }
 
+/** The requirement in Detalle (Condiciones para presentarse), scrolled into view. */
 function PliegoLink({ opportunityId, rowKey }: { opportunityId: string; rowKey: string }) {
   return (
-    <a href={`/oportunidades/${opportunityId}?tab=chat#req-${rowKey}`} className="text-xs text-[#0891b2] hover:underline">
-      Ver en el pliego
+    <a href={`/oportunidades/${opportunityId}?tab=detalle#req-${rowKey}`} className="text-xs text-[#0891b2] hover:underline">
+      Ver requisito
     </a>
   )
 }
@@ -167,6 +168,11 @@ export function ComplianceChecklist(props: ComplianceChecklistProps) {
               · {blocking} excluyente{blocking === 1 ? '' : 's'} pendiente{blocking === 1 ? '' : 's'}
             </span>
           )}
+          {list.dataToComplete > 0 && (
+            <a href="#datos-para-completar" className="text-amber-700 hover:underline">
+              · {list.dataToComplete} dato{list.dataToComplete === 1 ? '' : 's'} para completar ↓
+            </a>
+          )}
         </div>
 
         {(list.inProposal.length > 0 || list.quoteIssues.length > 0) && (
@@ -282,32 +288,6 @@ export function ComplianceChecklist(props: ComplianceChecklistProps) {
           </Group>
         )}
 
-        {(list.data.length > 0 || list.markers.length > 0) && (
-          <Group title="Datos que faltan">
-            {list.data.map((row) => (
-              <li key={row.key} className="flex flex-wrap items-center gap-2 px-3 py-2">
-                <span className="text-sm text-[#0c1e3c]">{row.title}</span>
-                <RequirementBadgeChip r={badgeProps(row)} />
-                {row.status === 'COVERED' ? (
-                  <span className="rounded bg-emerald-100 px-1.5 py-0.5 text-[11px] font-medium text-emerald-800">En la propuesta</span>
-                ) : (
-                  <a href="/perfil" className="text-xs text-[#0891b2] hover:underline">
-                    Cargarlo en Mi empresa
-                  </a>
-                )}
-                <PliegoLink opportunityId={opportunityId} rowKey={row.key} />
-              </li>
-            ))}
-            {list.markers.map((m) => (
-              <li key={m} className="flex flex-wrap items-center gap-2 px-3 py-2">
-                <span className="rounded bg-yellow-100 px-1.5 py-0.5 text-sm text-yellow-900">[COMPLETAR: {m}]</span>
-                <a href="#propuesta-texto" className="text-xs text-[#0891b2] hover:underline">
-                  Completarlo en el texto
-                </a>
-              </li>
-            ))}
-          </Group>
-        )}
       </div>
     )
   }

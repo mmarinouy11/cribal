@@ -4,9 +4,8 @@ import { join } from 'node:path'
 import test from 'node:test'
 import { cleanOverview, normalizeMainInput } from '../normalize'
 import { CONDITIONS_INSTRUCTION, CONDITIONS_SYSTEM } from '../prompt'
-import { conditionsSchema, TOOL_INPUT_SCHEMA } from '../schema'
-import { storedConditions } from '../generate'
-import { keyFacts, overviewOf, splitRequirements } from '../view'
+import { TOOL_INPUT_SCHEMA } from '../schema'
+import { overviewOf, splitRequirements } from '../view'
 import type { Requirement } from '../schema'
 
 const fixture = () => JSON.parse(readFileSync(join(__dirname, 'fixtures', 'respuesta-modelo.json'), 'utf8')) as Record<string, unknown>
@@ -81,26 +80,4 @@ test('requirements: excluyentes and obligatorios visible, condicionales and opci
   ])
   assert.deepEqual(visible.map((r) => r.key), ['excluyente', 'obligatorio'])
   assert.deepEqual(folded.map((r) => r.key), ['condicional', 'opcional'])
-})
-
-test('Datos clave: ARCE opening first, unverified values flagged in place, each datum once', () => {
-  const data = conditionsSchema.parse(fixture())
-  // CD 126/2026: the model invented 19/12/2025 11:00 for the opening and 18/12/2025 for the visit.
-  data.dates.opening = { value: '2025-12-19T11:00', citation: { document: 'pliego.pdf', page: 1, quote: 'Apertura electrónica' } }
-  data.dates.siteVisit = { value: '2025-12-18', citation: { document: 'pliego.pdf', page: 1, quote: 'Visitas en Unidad Base de lunes a viernes de 8 a 13' } }
-  data.quoting.vatBasis = { value: 'CON_IVA', citation: { document: 'pliego.pdf', page: 1, quote: 'con IMPUESTOS INCLUIDOS' } }
-  const { stored } = storedConditions(data, [{ name: 'pliego.pdf', url: 'u', text: 'x', pages: null }])
-  const facts = keyFacts(stored, '2026-12-19T11:00')
-  assert.deepEqual(
-    facts.map((f) => f.key),
-    ['opening', 'questions', 'visit', 'currency', 'partial', 'validity', 'delivery']
-  )
-  const opening = facts[0]
-  assert.equal(opening.value, '19/12/2026 11:00')
-  assert.equal(opening.note, 'el pliego indica 19/12/2025 11:00')
-  assert.equal(opening.citation, null)
-  const visit = facts.find((f) => f.key === 'visit')
-  assert.equal(visit?.unverified, true)
-  assert.equal(facts.find((f) => f.key === 'currency')?.value, 'Pesos uruguayos · Precios con IVA incluido')
-  assert.equal(new Set(facts.map((f) => f.label)).size, facts.length)
 })

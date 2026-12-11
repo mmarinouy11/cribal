@@ -18,12 +18,10 @@ import {
   CATEGORY_LABEL,
   conditionsPanelMode,
   formatWallIso,
-  keyFacts,
-  overviewOf,
   splitRequirements,
   type ConditionsStatus,
-  type KeyFact,
 } from '@/lib/tender-conditions/view'
+import { CitationDetails, ValueNotInQuote } from './citation'
 
 const POLL_MS = 5000
 /** Stop polling after this long; a reload picks it up again. */
@@ -42,42 +40,6 @@ interface ConditionsPanelProps {
   legacy: ConditionsAnalysis | null
   /** ARCE's structured opening / reception date (wall ISO): the source of truth for the opening. */
   arceOpening: string | null
-}
-
-function CitationDetails({ citation }: { citation: Citation }) {
-  return (
-    <details className="mt-1 text-xs text-[#64748b]">
-      <summary className="cursor-pointer select-none text-[#0891b2] hover:underline">Ver cita</summary>
-      <div className="mt-1 space-y-1 rounded-md border border-[#e2e8f0] bg-[#f8fafc] p-2">
-        <div className="flex flex-wrap items-center gap-2">
-          <span className="font-medium text-[#334155]">
-            {citation.document}
-            {citation.page != null ? ` · pág. ${citation.page}` : ''}
-          </span>
-          {citation.verified === false && (
-            <span
-              className="rounded bg-amber-100 px-1.5 py-0.5 text-[11px] font-medium text-amber-800"
-              title="No encontramos este texto literal en el documento; verificalo en el pliego."
-            >
-              Sin verificar
-            </span>
-          )}
-        </div>
-        <blockquote className="whitespace-pre-wrap border-l-2 border-[#cbd5e1] pl-2 italic">“{citation.quote}”</blockquote>
-      </div>
-    </details>
-  )
-}
-
-function ValueNotInQuote() {
-  return (
-    <span
-      className="rounded bg-amber-100 px-1.5 py-0.5 text-[11px] font-medium text-amber-800"
-      title="La cita existe, pero no contiene este dato: no se usa para alertas ni para el checklist."
-    >
-      Valor no encontrado en la cita
-    </span>
-  )
 }
 
 function Fact({ label, value, citation }: { label: string; value: ReactNode; citation: Citation | null }) {
@@ -101,27 +63,6 @@ function Section({ title, children }: { title: string; children: ReactNode }) {
       <h4 className="mb-1 text-xs font-semibold uppercase tracking-wide text-[#6b7280]">{title}</h4>
       {children}
     </section>
-  )
-}
-
-function KeyFactsStrip({ facts }: { facts: KeyFact[] }) {
-  if (facts.length === 0) return null
-  return (
-    <Section title="Datos clave">
-      <dl className="grid grid-cols-1 gap-x-4 gap-y-2 rounded-md border border-[#e2e8f0] bg-[#f8fafc] p-3 sm:grid-cols-2 lg:grid-cols-3">
-        {facts.map((f) => (
-          <div key={f.key} className="min-w-0">
-            <dt className="text-[11px] font-semibold uppercase tracking-wide text-[#64748b]">{f.label}</dt>
-            <dd className="flex flex-wrap items-center gap-1.5 text-sm">
-              <span className={f.unverified ? 'text-[#94a3b8] line-through' : 'text-[#0c1e3c]'}>{f.value}</span>
-              {f.unverified && <ValueNotInQuote />}
-            </dd>
-            {f.note && <p className="text-xs text-[#64748b]">Según ARCE; {f.note}.</p>}
-            {f.citation && <CitationDetails citation={f.citation} />}
-          </div>
-        ))}
-      </dl>
-    </Section>
   )
 }
 
@@ -151,18 +92,15 @@ function RequirementItem({ r, due }: { r: Requirement; due: string | null }) {
 function StructuredConditions({
   c,
   arceOpening,
-  opportunityId,
 }: {
   c: StoredConditions
   arceOpening: string | null
-  opportunityId: string
 }) {
   const opening = reconcileOpening(arceOpening, c.dates.opening)
   const dueOf = (r: Requirement) => effectiveDueAt(r.dueAt, c.dates.opening?.value ?? null, opening)
   const { visible, folded } = splitRequirements(c.requirements)
-  const overview = overviewOf(c)
   const particulars = c.particulars ?? []
-  // "Ver en el pliego" from the checklist links to #req-<key>: unfold when the target is folded.
+  // "Ver requisito" from the checklist links to Detalle #req-<key>: unfold when the target is folded.
   const [showFolded, setShowFolded] = useState(false)
   const foldedKeys = folded.map((r) => r.key).join(',')
   const scrolled = useRef(false)
@@ -185,18 +123,6 @@ function StructuredConditions({
         </div>
       )}
 
-      <Section title="En pocas palabras">
-        {overview.legacyMarkdown ? (
-          <AiMarkdown className="text-[#334155]">{overview.text}</AiMarkdown>
-        ) : (
-          <p className="text-sm text-[#334155]">{overview.text}</p>
-        )}
-        <a href={`/oportunidades/${opportunityId}?tab=detalle`} className="mt-1 inline-block text-xs text-[#0891b2] hover:underline">
-          Ver ítems del llamado
-        </a>
-      </Section>
-
-      <KeyFactsStrip facts={keyFacts(c, arceOpening)} />
 
       {c.requirementsMissing && (
         <Section title="Requisitos">
@@ -353,14 +279,14 @@ export function ConditionsPanel({ opportunityId, state, legacy, arceOpening }: C
   let body: ReactNode
   switch (mode.kind) {
     case 'ready':
-      body = state?.conditions ? <StructuredConditions c={state.conditions} arceOpening={arceOpening} opportunityId={opportunityId} /> : null
+      body = state?.conditions ? <StructuredConditions c={state.conditions} arceOpening={arceOpening} /> : null
       break
     case 'generating':
       body = (
         <div className="space-y-4">
           <Generating label={mode.hasPrevious ? 'Actualizando las condiciones del pliego…' : 'Generando condiciones del pliego…'} />
           {state?.conditions ? (
-            <StructuredConditions c={state.conditions} arceOpening={arceOpening} opportunityId={opportunityId} />
+            <StructuredConditions c={state.conditions} arceOpening={arceOpening} />
           ) : (
             legacy && <LegacyConditions analysis={legacy} />
           )}
@@ -389,7 +315,7 @@ export function ConditionsPanel({ opportunityId, state, legacy, arceOpening }: C
             )}
           </div>
           {state?.conditions ? (
-            <StructuredConditions c={state.conditions} arceOpening={arceOpening} opportunityId={opportunityId} />
+            <StructuredConditions c={state.conditions} arceOpening={arceOpening} />
           ) : (
             legacy && <LegacyConditions analysis={legacy} />
           )}

@@ -14,6 +14,7 @@ import {
 import type { ProposalBranding } from '@/lib/export/proposal-docx'
 import { quoteDocument, unpricedItemCount, type QuoteExportLine } from '@/lib/quote/export'
 import { completionMarkers } from '@/lib/proposal/markers'
+import { pendingDataRequests } from '@/lib/compliance/checklist'
 import type { TenderItem } from '@/lib/scraper/arce-parser'
 import { AiMarkdown } from '@/components/ui/ai-markdown'
 
@@ -49,6 +50,8 @@ interface ProposalGeneratorProps {
   vatIncluded?: boolean
   /** What should be fixed before sending (quote errors, excluyentes pending): asks before exporting. */
   exportWarnings?: string[]
+  /** Company data the pliego asks for (DATA requirements the proposal does not cover yet). */
+  pliegoDataRequests?: { key: string; title: string }[]
 }
 
 const EDIT_SUGGESTIONS = [
@@ -69,6 +72,7 @@ export function ProposalGenerator({
   quoteChangedAfterText = false,
   vatIncluded = false,
   exportWarnings = [],
+  pliegoDataRequests = [],
 }: ProposalGeneratorProps) {
   const [proposal, setProposal] = useState<string>(savedProposal ?? '')
   const [messages, setMessages] = useState<ChatMessage[]>(initialMessages)
@@ -92,6 +96,9 @@ export function ProposalGenerator({
   const canExport = hasProposal || quote !== null
   // Data the AI could not take from any source (lib/proposal/markers.ts).
   const pendingData = completionMarkers(proposal)
+  // …and what the pliego asks for that no marker names yet (one list, under the text).
+  const pliegoPending = pendingDataRequests(pliegoDataRequests, pendingData)
+  const toComplete = pendingData.length + pliegoPending.length
 
   // Auto-resize the proposal editor to fit its content.
   useEffect(() => {
@@ -272,19 +279,42 @@ export function ProposalGenerator({
               </Button>
             )}
           </div>
-          {pendingData.length > 0 && (
-            <div role="status" className="rounded-lg border border-amber-200 bg-amber-50 px-3 py-2 text-sm text-[#92400e]">
+          {toComplete > 0 && (
+            <div
+              id="datos-para-completar"
+              role="status"
+              className="scroll-mt-24 rounded-lg border border-amber-200 bg-amber-50 px-3 py-2 text-sm text-[#92400e]"
+            >
               <p className="font-medium">
-                Hay {pendingData.length} {pendingData.length === 1 ? 'dato' : 'datos'} para completar antes de enviar
+                Hay {toComplete} {toComplete === 1 ? 'dato' : 'datos'} para completar antes de enviar
               </p>
-              <ul className="mt-1 list-disc pl-5 text-xs">
-                {pendingData.map((label) => (
-                  <li key={label}>{label}</li>
-                ))}
-              </ul>
-              <p className="mt-1 text-xs">
-                Reemplazá cada [COMPLETAR: …] en el texto; en el Word quedan resaltados en amarillo.
-              </p>
+              {pendingData.length > 0 && (
+                <>
+                  <ul className="mt-1 list-disc pl-5 text-xs">
+                    {pendingData.map((label) => (
+                      <li key={label}>{label}</li>
+                    ))}
+                  </ul>
+                  <p className="mt-1 text-xs">
+                    Reemplazá cada [COMPLETAR: …] en el texto; en el Word quedan resaltados en amarillo.
+                  </p>
+                </>
+              )}
+              {pliegoPending.length > 0 && (
+                <>
+                  <p className="mt-2 text-xs font-medium">El pliego pide:</p>
+                  <ul className="mt-0.5 list-disc pl-5 text-xs">
+                    {pliegoPending.map((r) => (
+                      <li key={r.key}>
+                        {r.title}{' '}
+                        <a href="/perfil" className="underline">
+                          cargarlo en Mi empresa
+                        </a>
+                      </li>
+                    ))}
+                  </ul>
+                </>
+              )}
             </div>
           )}
           {quote ? (
