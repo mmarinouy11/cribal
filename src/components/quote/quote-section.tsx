@@ -79,9 +79,11 @@ export interface QuoteSectionProps {
   readOnlyTooltip: string | null
   /** How the pliego asks to quote (READY conditions); null when unknown. */
   quoting?: Quoting | null
+  /** The extraction could not read how to quote: "sin datos del pliego". */
+  quotingMissing?: boolean
 }
 
-export function QuoteSection({ opportunityId, items, lines, references, readOnlyTooltip, quoting = null }: QuoteSectionProps) {
+export function QuoteSection({ opportunityId, items, lines, references, readOnlyTooltip, quoting = null, quotingMissing = false }: QuoteSectionProps) {
   const initial = useMemo(() => new Map(lines.map((l) => [l.itemNumber, l])), [lines])
   const [drafts, setDrafts] = useState<Record<number, Draft>>(() =>
     Object.fromEntries(items.map((i) => [i.itemNumber, draftOf(initial.get(i.itemNumber), i)]))
@@ -154,7 +156,7 @@ export function QuoteSection({ opportunityId, items, lines, references, readOnly
   const refMap = useMemo(() => new Map(Object.entries(references ?? {}).map(([k, v]) => [Number(k), v])), [references])
   const totals = quoteTotals(values, items, refMap)
   // Checked live against the pliego (trusted values only).
-  const validation = validateQuoteAgainstConditions(quoting, values, items)
+  const validation = validateQuoteAgainstConditions(quoting, values, items, { quotingMissing })
   const vatIncluded = validation.vatIncluded
   const visibleIssues = validation.issues.filter((i) => i.level !== 'info')
   const anySaving = Object.values(states).some((s) => s.kind === 'saving')

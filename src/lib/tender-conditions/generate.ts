@@ -11,21 +11,39 @@ import {
   CONDITIONS_INSTRUCTION,
   CONDITIONS_SYSTEM,
   CONDITIONS_TOOL_NAME,
+  PARTICULARS_TOOL_NAME,
+  QUOTING_INSTRUCTION,
+  QUOTING_TOOL_NAME,
   REQUIREMENTS_INSTRUCTION,
   REQUIREMENTS_TOOL_NAME,
   type SourceDocument,
 } from './prompt'
-import { REQUIREMENTS_TOOL_SCHEMA, SCHEMA_VERSION, TOOL_INPUT_SCHEMA, type TenderConditionsData } from './schema'
 import {
-  normalizeMainInput,
+  PARTICULARS_TOOL_SCHEMA,
+  QUOTING_TOOL_SCHEMA,
+  REQUIREMENTS_TOOL_SCHEMA,
+  SCHEMA_VERSION,
+  TOOL_INPUT_SCHEMA,
+  type TenderConditionsData,
+} from './schema'
+import {
+  normalizeParticularsInput,
+  normalizeQuotingInput,
   normalizeRequirementsInput,
+  normalizeSummaryInput,
   requirementsExpected,
+  REQUIREMENTS_EXPECTED_WORDS,
+  type BlockDiagnostics,
   type RequirementsResult,
 } from './normalize'
 import type { StoredConditions } from './stored'
-import { verifyCitations, type VerificationCount } from './verify'
-import { verifyValues } from './value-check'
+import { verifyCitations, type UnverifiedCitation, type VerificationCount } from './verify'
+import { verifyValues, type ValueMismatch } from './value-check'
 import { documentKind, openingFromRecord } from './document-kind'
+import { dedupeParticulars } from './dedupe'
+import { isAutoCheck, matchRequirements, planRemap, type RequirementMatch } from './remap'
+import { requirementHandling } from './requirements'
+import { readStoredConditions } from './view'
 
 // One structured extraction of a call's objective conditions (global, shared by
 // every company): read the documents listed on the cached ARCE detail page,
@@ -212,18 +230,28 @@ export interface ConditionsClient {
   messages: { create(params: Anthropic.MessageCreateParamsNonStreaming): Promise<Anthropic.Message> }
 }
 
-// Both tools in every call, in this order: the tools + system cache (with the
-// documents) then survives the tool_choice change between the two calls.
+// Every tool in every call, always in this order: the tools + system cache
+// (with the documents) then survives the tool_choice change between calls.
 const TOOLS: Anthropic.Tool[] = [
   {
     name: CONDITIONS_TOOL_NAME,
-    description: 'Registra el resumen, cómo cotizar, las fechas clave y los criterios de evaluación, con citas literales.',
+    description: 'Registra el resumen breve, las particularidades y los criterios de evaluación, con citas literales.',
     input_schema: TOOL_INPUT_SCHEMA as unknown as Anthropic.Tool.InputSchema,
+  },
+  {
+    name: QUOTING_TOOL_NAME,
+    description: 'Registra cómo se cotiza (moneda, IVA, cotización parcial, precio máximo, ajuste) y las fechas clave, con citas literales.',
+    input_schema: QUOTING_TOOL_SCHEMA as unknown as Anthropic.Tool.InputSchema,
   },
   {
     name: REQUIREMENTS_TOOL_NAME,
     description: 'Registra la lista de requisitos para presentar oferta, cada uno con su cita literal.',
     input_schema: REQUIREMENTS_TOOL_SCHEMA as unknown as Anthropic.Tool.InputSchema,
+  },
+  {
+    name: PARTICULARS_TOOL_NAME,
+    description: 'Registra solo las particularidades del llamado, con su cita literal.',
+    input_schema: PARTICULARS_TOOL_SCHEMA as unknown as Anthropic.Tool.InputSchema,
   },
 ]
 
@@ -231,14 +259,23 @@ function words(docs: readonly SourceDocument[]): number {
   return docs.reduce((n, d) => n + (d.text.match(/\S+/g)?.length ?? 0), 0)
 }
 
+function logRaw(diagnostics: BlockDiagnostics, step: string): void {
+  for (const [block, sample] of Object.entries(diagnostics.raw)) {
+    console.warn(`[CRIBAL][CONDICIONES] ${block} (${step}) no llegó con la forma esperada; valor crudo: ${sample}`)
+  }
+}
+
 /**
- * Two forced tool calls over the same cached context (call + documents in the
- * system prompt): first summary / quoting / dates / criteria, then the
- * requirements alone — a minimal schema the model does not serialise as text.
- * Each call gets ONE repair turn with its errors. An empty requirement list
- * that should not be empty is repaired too; if it stays empty the extraction
- * is READY with requirementsMissing and a warning, never a silent []. Tokens
- * of every call are counted (cache writes and reads included).
+ * Three forced tool calls over the same cached context (call + documents in
+ * the system prompt), each block with a small schema of its own:
+ *  1. registrar_condiciones — overview, particulars, evaluation criteria;
+ *  2. report_quoting — quoting and key dates;
+ *  3. report_requirements — the requirements.
+ * Every block that comes as text is recovered (lib normalize.ts) and its raw
+ * value logged. An unusable block — or an empty one where a long pliego must
+ * have it (particulars, quoting, requirements) — gets ONE repair turn with a
+ * dedicated tool; if it still fails the extraction is READY with a visible
+ * "missing" flag, never a silent empty block. Tokens of every call count.
  */
 export async function extractConditions(
   call: { title: string; organismo: string | null; items: Parameters<typeof buildConditionsMessage>[0]['items'] },
@@ -269,54 +306,132 @@ export async function extractConditions(
     const block = response.content.find((b): b is Anthropic.ToolUseBlock => b.type === 'tool_use' && b.name === tool)
     return { response, block }
   }
-  const repairTurn = (
+  /** The same conversation, the problem as the tool result, and another (or the same) tool forced. */
+  const repair = (
     first: Anthropic.MessageParam,
     attempt: Awaited<ReturnType<typeof ask>>,
     block: Anthropic.ToolUseBlock,
+    tool: string,
     problem: string
-  ): Anthropic.MessageParam[] => [
-    first,
-    { role: 'assistant', content: attempt.response.content },
-    { role: 'user', content: [{ type: 'tool_result', tool_use_id: block.id, is_error: true, content: problem }] },
-  ]
+  ) =>
+    ask(tool, [
+      first,
+      { role: 'assistant', content: attempt.response.content },
+      { role: 'user', content: [{ type: 'tool_result', tool_use_id: block.id, is_error: true, content: problem }] },
+    ])
   const errorText = (error: unknown) => (error instanceof Error ? error.message : String(error))
   const warnings: string[] = []
   const fail = (message: string) => new ExtractionError(message, { ...usage }, warnings)
+  const long = words(docs) > REQUIREMENTS_EXPECTED_WORDS
 
-  // 1. Summary, quoting, dates, criteria.
+  // 1. Overview, particulars, criteria.
   const mainTurn: Anthropic.MessageParam = { role: 'user', content: CONDITIONS_INSTRUCTION }
-  let main: ReturnType<typeof normalizeMainInput>
+  let summary: Extract<ReturnType<typeof normalizeSummaryInput>, { ok: true }>
+  let particularsMissing = false
   try {
     const attempt = await ask(CONDITIONS_TOOL_NAME, [mainTurn])
     if (!attempt.block) throw new Error('El modelo no devolvió la herramienta de condiciones')
-    main = normalizeMainInput(attempt.block.input)
-    if (!main.ok) {
-      const repaired = await ask(
+    let first = normalizeSummaryInput(attempt.block.input)
+    logRaw(first.diagnostics, 'condiciones')
+    if (!first.ok) {
+      const repaired = await repair(
+        mainTurn,
+        attempt,
+        attempt.block,
         CONDITIONS_TOOL_NAME,
-        repairTurn(
+        `La respuesta no es válida: ${first.error}. Corregí SOLO eso y volvé a llamar a ${CONDITIONS_TOOL_NAME} con todos los datos (las listas como arrays JSON, las citas de hasta 300 caracteres).`
+      )
+      const second = repaired.block ? normalizeSummaryInput(repaired.block.input) : null
+      if (!second?.ok) {
+        warnings.push(...first.warnings, ...(second?.warnings ?? []))
+        throw new Error(`Respuesta inválida (también tras reparar): ${second && !second.ok ? second.error : 'sin herramienta'}`)
+      }
+      warnings.push(`reparada tras: ${first.error}`)
+      first = second
+    }
+    summary = first
+    warnings.push(...summary.warnings)
+    // Particulars unusable (or empty in a long pliego): one turn with their own tool.
+    const pState = summary.diagnostics.state.particulars
+    if (pState === 'unusable' || (pState === 'empty' && long)) {
+      const problem =
+        pState === 'unusable'
+          ? '"particulars" no llegó como un array JSON.'
+          : 'La lista de particularidades llegó vacía; revisá si el pliego tiene datos que no son requisitos, cotización, fechas ni criterios.'
+      try {
+        const repaired = await repair(
           mainTurn,
           attempt,
           attempt.block,
-          `La respuesta no es válida: ${main.error}. Corregí SOLO eso y volvé a llamar a ${CONDITIONS_TOOL_NAME} con todos los datos (los campos sin dato en null, las citas de hasta 300 caracteres).`
+          PARTICULARS_TOOL_NAME,
+          `${problem} Llamá a ${PARTICULARS_TOOL_NAME} con "particulars" como array JSON de objetos (no texto); [] si de verdad no hay.`
         )
-      )
-      const second = repaired.block ? normalizeMainInput(repaired.block.input) : null
-      if (!second?.ok) {
-        warnings.push(...main.warnings, ...(second?.warnings ?? []))
-        throw new Error(`Respuesta inválida (también tras reparar): ${second ? second.error : 'sin herramienta'}`)
+        const read = repaired.block ? normalizeParticularsInput(repaired.block.input) : null
+        if (read) logRaw(read.diagnostics, 'particularidades')
+        const state = read?.diagnostics.state.particulars
+        if (read && state === 'ok') {
+          summary = { ...summary, data: { ...summary.data, particulars: read.particulars } }
+          warnings.push(`particularidades reparadas tras: ${problem}`, ...read.warnings)
+        } else if (pState === 'unusable' && state !== 'empty') {
+          particularsMissing = true
+        }
+      } catch (error) {
+        warnings.push(`particularidades: ${errorText(error)}`)
+        particularsMissing = pState === 'unusable'
       }
-      warnings.push(`reparada tras: ${main.error}`)
-      main = second
     }
   } catch (error) {
     throw fail(errorText(error))
   }
-  warnings.push(...main.warnings)
+  if (particularsMissing) warnings.push('particularidades no extraídas')
 
-  // 2. Requirements, on their own.
+  // 2. Quoting and key dates, on their own.
+  const quotingTurn: Anthropic.MessageParam = { role: 'user', content: QUOTING_INSTRUCTION }
+  let quotingPart = normalizeQuotingInput({}).data
+  let quotingMissing = false
+  try {
+    const attempt = await ask(QUOTING_TOOL_NAME, [quotingTurn])
+    const first = attempt.block ? normalizeQuotingInput(attempt.block.input) : null
+    if (first) logRaw(first.diagnostics, 'cotización')
+    const qState = first?.diagnostics.state.quoting ?? 'unusable'
+    let finalState = qState
+    if (first) {
+      quotingPart = first.data
+      warnings.push(...first.warnings)
+    }
+    if (attempt.block && (qState === 'unusable' || (qState === 'empty' && long))) {
+      const problem =
+        qState === 'unusable' ? '"quoting" no llegó como un objeto JSON.' : '"quoting" llegó vacío, pero el pliego es extenso.'
+      const repaired = await repair(
+        quotingTurn,
+        attempt,
+        attempt.block,
+        QUOTING_TOOL_NAME,
+        `${problem} Volvé a llamar a ${QUOTING_TOOL_NAME} con "quoting" y "dates" como objetos JSON (no texto): moneda, base de IVA y cotización parcial según el pliego; un campo sin dato es null.`
+      )
+      const second = repaired.block ? normalizeQuotingInput(repaired.block.input) : null
+      if (second) logRaw(second.diagnostics, 'cotización, reparación')
+      const sState = second?.diagnostics.state.quoting ?? 'unusable'
+      if (second && sState === 'ok') {
+        quotingPart = {
+          quoting: second.data.quoting,
+          dates: second.diagnostics.state.dates === 'ok' ? second.data.dates : quotingPart.dates,
+        }
+        warnings.push(`cotización reparada tras: ${problem}`, ...second.warnings)
+      }
+      finalState = second && sState === 'ok' ? 'ok' : qState
+    }
+    quotingMissing = finalState === 'unusable' || (finalState === 'empty' && long)
+  } catch (error) {
+    warnings.push(`cotización: ${errorText(error)}`)
+    quotingMissing = true
+  }
+  if (quotingMissing) warnings.push('forma de cotizar no extraída')
+
+  // 3. Requirements, on their own.
   const reqTurn: Anthropic.MessageParam = { role: 'user', content: REQUIREMENTS_INSTRUCTION }
   const expected = requirementsExpected(
-    [main.data.overview, ...main.data.particulars.map((p) => `${p.title} ${p.detail}`)].join(' '),
+    [summary.data.overview, ...summary.data.particulars.map((p) => `${p.title} ${p.detail}`)].join(' '),
     words(docs)
   )
   let requirements: RequirementsResult['requirements'] = []
@@ -330,14 +445,12 @@ export async function extractConditions(
       const problem = !reqs || reqs.unusable
         ? '"requirements" no llegó como un array JSON.'
         : 'La lista de requisitos llegó vacía, pero los documentos piden requisitos.'
-      const repaired = await ask(
+      const repaired = await repair(
+        reqTurn,
+        attempt,
+        attempt.block,
         REQUIREMENTS_TOOL_NAME,
-        repairTurn(
-          reqTurn,
-          attempt,
-          attempt.block,
-          `${problem} Volvé a llamar a ${REQUIREMENTS_TOOL_NAME} con "requirements" como array JSON de objetos (no texto), uno por requisito, con su cita literal.`
-        )
+        `${problem} Volvé a llamar a ${REQUIREMENTS_TOOL_NAME} con "requirements" como array JSON de objetos (no texto), uno por requisito, con su cita literal.`
       )
       const second = repaired.block ? normalizeRequirementsInput(repaired.block.input) : null
       if (second?.rawSample) console.warn(`[CRIBAL][CONDICIONES] requirements (reparación) no llegó como array; valor crudo: ${second.rawSample}`)
@@ -360,7 +473,14 @@ export async function extractConditions(
   }
   if (requirementsMissing) warnings.push('requisitos no extraídos')
 
-  const data: TenderConditionsData = { ...main.data, requirements, ...(requirementsMissing ? { requirementsMissing: true } : {}) }
+  const data: TenderConditionsData = {
+    ...summary.data,
+    ...quotingPart,
+    requirements,
+    ...(requirementsMissing ? { requirementsMissing: true } : {}),
+    ...(quotingMissing ? { quotingMissing: true } : {}),
+    ...(particularsMissing ? { particularsMissing: true } : {}),
+  }
   return { data, usage, warnings }
 }
 
@@ -382,14 +502,42 @@ export function replacedVersionLine(previous: { sourceHash: string | null; schem
   return `versión anterior reemplazada (hash ${previous.sourceHash?.slice(0, 12) ?? '—'}, esquema v${previous.schemaVersion}, ${size} bytes, ${requirements} requisito(s))`
 }
 
+/**
+ * The requirements no longer in the pliego, accumulated across versions (key
+ * and title), so the marks kept on them can still be named. Pure.
+ */
+export function retiredRequirements(
+  before: StoredConditions,
+  match: Pick<RequirementMatch, 'removed'>,
+  current: readonly { key: string }[]
+): { key: string; title: string }[] {
+  const live = new Set(current.map((r) => r.key))
+  const out = new Map<string, string>()
+  for (const r of [...(before.retiredRequirements ?? []), ...match.removed.map((r) => ({ key: r.key, title: r.title }))]) {
+    if (!live.has(r.key)) out.set(r.key, r.title)
+  }
+  return [...out].slice(-100).map(([key, title]) => ({ key, title }))
+}
+
 /** Provenance + verification, as stored (pure). */
 export function storedConditions(
-  data: TenderConditionsData,
+  input: TenderConditionsData,
   docs: readonly SourceDocument[]
-): { stored: StoredConditions; verification: VerificationCount & { valueMismatches: number } } {
+): {
+  stored: StoredConditions
+  verification: VerificationCount & { valueMismatches: number }
+  /** For the log: citations not found (with the closest fragment) and values not in their citation. */
+  diagnostics: { unverified: UnverifiedCitation[]; mismatches: ValueMismatch[]; droppedParticulars: string[] }
+} {
+  let data = input
+  // Each datum once: a particular that repeats a requirement is dropped.
+  const deduped = dedupeParticulars(data.particulars ?? [], data.requirements)
+  if (deduped.dropped.length) data = { ...data, particulars: deduped.kept }
+  const unverified: UnverifiedCitation[] = []
+  const mismatches: ValueMismatch[] = []
   const verification = {
-    ...verifyCitations(data, new Map(docs.map((d) => [d.name, d.text]))),
-    valueMismatches: verifyValues(data),
+    ...verifyCitations(data, new Map(docs.map((d) => [d.name, d.text])), unverified),
+    valueMismatches: verifyValues(data, mismatches),
   }
   const acta = docs.find((d) => d.kind === 'ACTA_APERTURA')
   return {
@@ -400,6 +548,7 @@ export function storedConditions(
       ...(acta ? { openingHeld: openingFromRecord(acta) } : {}),
     },
     verification,
+    diagnostics: { unverified, mismatches, droppedParticulars: deduped.dropped.map((d) => `${d.particular.title} (repite «${d.requirement.title}»)`) },
   }
 }
 
@@ -466,26 +615,82 @@ export async function generateTenderConditions(tenderId: string, opts: { force?:
     // The row keeps what the whole cycle cost (earlier failed attempts too).
     const inputTokens = carried.inputTokens + spent.inputTokens
     const outputTokens = carried.outputTokens + spent.outputTokens
-    const { stored, verification } = storedConditions(data, docs)
-    await prisma.tenderConditions.update({
-      where: { globalTenderId: tenderId },
-      data: {
-        status: 'READY',
-        schemaVersion: SCHEMA_VERSION,
-        sourceHash: hash,
-        summaryMd: data.overview ?? data.summaryMd ?? null,
-        data: stored as unknown as Prisma.InputJsonValue,
-        inputTokens,
-        outputTokens,
-        generatedAt: new Date(),
-        error: warningsText(warnings),
-      },
-    })
+    const { stored, verification, diagnostics } = storedConditions(data, docs)
+    // Marks stay with their requirement: match the new requirements with the
+    // previous version and move every company's checks in the same transaction.
+    const before = readStoredConditions(previous?.data)
+    const match = before ? matchRequirements(before.requirements, stored.requirements) : null
+    if (before && match) stored.retiredRequirements = retiredRequirements(before, match, stored.requirements)
+    const remap = await runUnscoped("keep every company's requirement marks when a call's shared conditions are replaced", () =>
+      prisma.$transaction(async (tx) => {
+        await tx.tenderConditions.update({
+          where: { globalTenderId: tenderId },
+          data: {
+            status: 'READY',
+            schemaVersion: SCHEMA_VERSION,
+            sourceHash: hash,
+            summaryMd: data.overview ?? data.summaryMd ?? null,
+            data: stored as unknown as Prisma.InputJsonValue,
+            inputTokens,
+            outputTokens,
+            generatedAt: new Date(),
+            error: warningsText(warnings),
+          },
+        })
+        if (!before || !match) return null
+        const opportunities = await tx.opportunity.findMany({
+          where: { OR: [{ externalId: tenderId }, { opportunityId: tenderId }, { opportunityId: `arce|${tenderId}` }] },
+          select: { id: true },
+        })
+        const rows = await tx.requirementCheck.findMany({
+          where: { opportunityId: { in: opportunities.map((o) => o.id) } },
+          select: { id: true, opportunityId: true, requirementKey: true, status: true, note: true },
+        })
+        // A requirement that changed handling loses its automatic coverage rows (never a person's mark).
+        const oldHandling = new Map(before.requirements.map((r) => [r.key, requirementHandling(r)]))
+        const dropAuto = rows.filter(
+          (r) =>
+            match.handlingChanged.includes(match.mapping.get(r.requirementKey) ?? '') &&
+            isAutoCheck(r, oldHandling.get(r.requirementKey) ?? null)
+        )
+        if (dropAuto.length) await tx.requirementCheck.deleteMany({ where: { id: { in: dropAuto.map((r) => r.id) } } })
+        const dropped = new Set(dropAuto.map((r) => r.id))
+        const kept = rows.filter((r) => !dropped.has(r.id))
+        const plan = planRemap(kept, match.mapping)
+        // Two phases (a temporary key first) so swapped keys never collide.
+        for (const p of plan) await tx.requirementCheck.update({ where: { id: p.id }, data: { requirementKey: `~remap~${p.id}` } })
+        for (const p of plan) await tx.requirementCheck.update({ where: { id: p.id }, data: { requirementKey: p.key } })
+        const removedKeys = new Set(match.removed.map((r) => r.key))
+        const orphaned = kept.filter((r) => removedKeys.has(r.requirementKey) && !isAutoCheck(r, oldHandling.get(r.requirementKey) ?? null))
+        return { moved: plan.length, autoDropped: dropAuto.length, orphaned: orphaned.length }
+      })
+    )
+    if (match && (match.mapping.size || match.removed.length)) {
+      const renamed = [...match.mapping].filter(([o, n]) => o !== n).map(([o, n]) => `${o} → ${n}`)
+      console.log(
+        `[CRIBAL][CONDICIONES] ${tenderId}: requisitos emparejados con la versión anterior: ${renamed.length} renombrado(s)${
+          renamed.length ? ` (${renamed.join(', ')})` : ''
+        }, ${match.removed.length} ya no figuran; marcas movidas: ${remap?.moved ?? 0}, coberturas automáticas borradas: ${
+          remap?.autoDropped ?? 0
+        }, marcas de requisitos que ya no figuran: ${remap?.orphaned ?? 0}`
+      )
+    }
     console.log(
-      `[CRIBAL][CONDICIONES] ${tenderId}: listo (${docs.length} documento(s), ${verification.verified}/${verification.total} citas verificadas, ${verification.valueMismatches} valor(es) fuera de su cita, ${tokensText(spent)}${
+      `[CRIBAL][CONDICIONES] ${tenderId}: listo (${docs.length} documento(s), ${verification.verified}/${verification.total} citas verificadas (${verification.approx ?? 0} aproximadas), ${verification.valueMismatches} valor(es) fuera de su cita, ${tokensText(spent)}${
         carried.inputTokens + carried.outputTokens > 0 ? `; con intentos anteriores: ${inputTokens}+${outputTokens}` : ''
       })`
     )
+    for (const u of diagnostics.unverified) {
+      console.warn(
+        `[CRIBAL][CONDICIONES] ${tenderId}: cita no verificada en ${u.document}: "${u.quote.slice(0, 300)}" — lo más parecido (${u.similarity.toFixed(
+          2
+        )}): "${u.fragment.slice(0, 300)}"`
+      )
+    }
+    for (const d of diagnostics.droppedParticulars) console.log(`[CRIBAL][CONDICIONES] ${tenderId}: particularidad descartada: ${d}`)
+    for (const m of diagnostics.mismatches) {
+      console.warn(`[CRIBAL][CONDICIONES] ${tenderId}: valor fuera de su cita en ${m.field}: "${m.value}" — cita: "${m.quote.slice(0, 300)}"`)
+    }
     if (stored.openingHeld) {
       const o = stored.openingHeld
       console.log(

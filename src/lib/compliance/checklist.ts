@@ -5,6 +5,7 @@ import type { Requirement, RequirementHandling } from '@/lib/tender-conditions/s
 import {
   BADGE_ORDER,
   effectiveDueAt,
+  isQuotingRequirement,
   reconcileOpening,
   requirementBadge,
   requirementHandling,
@@ -13,6 +14,8 @@ import {
 import { formatWallIso, wallIsoToDate } from '@/lib/tender-conditions/view'
 import { trustedValue } from '@/lib/tender-conditions/value-check'
 import { completionMarkers } from '@/lib/proposal/markers'
+import { tokenSimilarity } from '@/lib/tender-conditions/similarity'
+import { AUTO_PREFIX } from '@/lib/tender-conditions/remap'
 import type { CheckStatus } from './checks'
 import type { QuoteIssue } from './quote-validation'
 
@@ -66,12 +69,31 @@ export interface ChecklistInput {
   now?: Date
 }
 
+/** The synthetic row that stands for every quoting requirement. */
+export const QUOTING_ROW_KEY = 'forma-de-cotizar'
+
+/** A mark on a requirement that the current pliego no longer has. */
+export interface OrphanMark {
+  key: string
+  title: string
+  status: CheckStatus
+  note: string | null
+}
+
 export interface Checklist {
+  /** Marks kept on requirements that "ya no figuran en el pliego actual" (folded group). */
+  orphans: OrphanMark[]
+  /** "Forma de cotizar": the quoting requirements folded into one row (null without them). */
+  quoting: ChecklistRow | null
   inProposal: ChecklistRow[]
   external: ChecklistRow[]
   data: ChecklistRow[]
   /** [COMPLETAR: …] markers still in the proposal text. */
   markers: string[]
+  /** DATA requirements of the pliego neither covered by the proposal nor named by a marker. */
+  dataRequests: ChecklistRow[]
+  /** markers + dataRequests: "N datos para completar" (they are listed under the proposal text). */
+  dataToComplete: number
   quoteIssues: QuoteIssue[]
   ready: number
   total: number
@@ -89,7 +111,11 @@ export function isRowReady(row: ChecklistRow): boolean {
 }
 
 function rowStatus(r: Requirement, handling: RequirementHandling, input: ChecklistInput): RowStatus {
-  if (handling === 'EXTERNAL') return input.checks.get(r.key)?.status ?? 'PENDING'
+  if (handling === 'EXTERNAL') {
+    // Only a person's mark counts here (an automatic coverage row is the proposal's).
+    const check = input.checks.get(r.key)
+    return check && !check.note?.startsWith(AUTO_PREFIX) ? check.status : 'PENDING'
+  }
   if (!input.coverage) return 'NO_PROPOSAL'
   return input.coverage.covered.has(r.key) ? 'COVERED' : 'NOT_COVERED'
 }
@@ -98,7 +124,7 @@ export function buildChecklist(input: ChecklistInput): Checklist {
   const now = input.now ?? new Date()
   const c = input.conditions
   const opening = reconcileOpening(input.arceOpening, c.dates.opening)
-  const rows: ChecklistRow[] = [...c.requirements]
+  const allRows: (ChecklistRow & { quotingRequirement: boolean })[] = [...c.requirements]
     .sort((a, b) => BADGE_ORDER[requirementBadge(a)] - BADGE_ORDER[requirementBadge(b)])
     .map((r) => {
       const handling = requirementHandling(r)
@@ -118,10 +144,40 @@ export function buildChecklist(input: ChecklistInput): Checklist {
         businessDaysLeft: dueDate && future ? getBusinessDaysUntilClosing(dueDate, now) : null,
         urgency: dueDate ? urgencyLevel(dueDate, now) : null,
         missingText: status === 'NOT_COVERED' ? `La propuesta no menciona: ${r.title}` : null,
+        quotingRequirement: isQuotingRequirement(r),
       }
     })
 
-  const inProposal = rows.filter((r) => r.handling === 'IN_PROPOSAL')
+  // The quoting requirements fold into one "Forma de cotizar" row: covered when
+  // the proposal covers all of them and the quote has no errors.
+  const quotingRows = allRows.filter((r) => r.quotingRequirement)
+  const quoteErrors = (input.quoteIssues ?? []).filter((i) => i.level === 'error')
+  const quoting: ChecklistRow | null = quotingRows.length
+    ? (() => {
+        const uncovered = quotingRows.filter((r) => r.status === 'NOT_COVERED')
+        const status: RowStatus = !input.coverage
+          ? 'NO_PROPOSAL'
+          : uncovered.length || quoteErrors.length
+            ? 'NOT_COVERED'
+            : 'COVERED'
+        const badge = quotingRows.map((r) => r.badge).sort((a, b) => BADGE_ORDER[a] - BADGE_ORDER[b])[0]
+        return {
+          key: QUOTING_ROW_KEY,
+          title: 'Forma de cotizar',
+          badge,
+          handling: 'IN_PROPOSAL',
+          status,
+          note: null,
+          due: null,
+          businessDaysLeft: null,
+          urgency: null,
+          missingText: uncovered.length ? `La propuesta no menciona: ${uncovered.map((r) => r.title).join('; ')}` : null,
+        }
+      })()
+    : null
+  const rows: ChecklistRow[] = [...allRows.filter((r) => !r.quotingRequirement), ...(quoting ? [quoting] : [])]
+
+  const inProposal = rows.filter((r) => r.handling === 'IN_PROPOSAL' && r.key !== QUOTING_ROW_KEY)
   const external = rows.filter((r) => r.handling === 'EXTERNAL')
   const data = rows.filter((r) => r.handling === 'DATA')
 
@@ -139,11 +195,29 @@ export function buildChecklist(input: ChecklistInput): Checklist {
     .filter((d): d is { label: string; value: string; date: Date } => d.date !== null && !isClosingInPast(d.date, now))
     .sort((a, b) => a.date.getTime() - b.date.getTime())[0]
 
+  const markers = input.proposalText ? completionMarkers(input.proposalText) : []
+  const dataRequests = pendingDataRequests(data, markers)
+  // Marks whose requirement is gone (kept, never deleted): named from the retired list.
+  const live = new Set(c.requirements.map((r) => r.key))
+  const retired = new Map((c.retiredRequirements ?? []).map((r) => [r.key, r.title]))
+  const orphans: OrphanMark[] = [...input.checks]
+    .filter(([key, check]) => !live.has(key) && !key.startsWith('~') && !check.note?.startsWith(AUTO_PREFIX))
+    .map(([key, check]) => ({
+      key,
+      title: retired.get(key) ?? retired.get(key.split('~')[0]) ?? key.split('~')[0].replace(/-/g, ' '),
+      status: check.status,
+      note: check.note,
+    }))
+
   return {
+    orphans,
+    quoting,
     inProposal,
     external,
     data,
-    markers: input.proposalText ? completionMarkers(input.proposalText) : [],
+    markers,
+    dataRequests,
+    dataToComplete: markers.length + dataRequests.length,
     quoteIssues: [...(input.quoteIssues ?? [])],
     ready: rows.filter(isRowReady).length,
     total: rows.length,
@@ -171,4 +245,20 @@ export function dueText(row: Pick<ChecklistRow, 'due' | 'businessDaysLeft'>, now
   const n = row.businessDaysLeft ?? 0
   if (n === 0) return 'vence hoy'
   return `vence en ${n} día${n === 1 ? '' : 's'} hábil${n === 1 ? '' : 'es'}`
+}
+
+/** A marker ("[COMPLETAR: número de cuenta bancaria]") that names a requested datum. */
+export function markerNamesRequest(marker: string, title: string): boolean {
+  return tokenSimilarity(marker, title) >= 0.5
+}
+
+/**
+ * DATA requirements still to fill: not covered by the proposal and not
+ * already asked for by a [COMPLETAR: …] marker (no double listing). Pure.
+ */
+export function pendingDataRequests<T extends { title: string; status?: RowStatus }>(
+  requests: readonly T[],
+  markers: readonly string[]
+): T[] {
+  return requests.filter((r) => r.status !== 'COVERED' && !markers.some((m) => markerNamesRequest(m, r.title)))
 }

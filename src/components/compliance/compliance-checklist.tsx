@@ -46,10 +46,11 @@ function badgeProps(row: ChecklistRow) {
   }
 }
 
+/** The requirement in Detalle (Condiciones para presentarse), scrolled into view. */
 function PliegoLink({ opportunityId, rowKey }: { opportunityId: string; rowKey: string }) {
   return (
-    <a href={`/oportunidades/${opportunityId}?tab=chat#req-${rowKey}`} className="text-xs text-[#0891b2] hover:underline">
-      Ver en el pliego
+    <a href={`/oportunidades/${opportunityId}?tab=detalle#req-${rowKey}`} className="text-xs text-[#0891b2] hover:underline">
+      Ver requisito
     </a>
   )
 }
@@ -70,6 +71,8 @@ function Group({ title, hint, children }: { title: string; hint?: string; childr
     </section>
   )
 }
+
+const ORPHAN_STATUS: Record<CheckStatus, string> = { DONE: 'Hecho', NA: 'No aplica', PENDING: 'Pendiente' }
 
 const STATUS_CHIP: Record<'COVERED' | 'NOT_COVERED' | 'NO_PROPOSAL', { label: string; className: string }> = {
   COVERED: { label: 'Cubierto', className: 'bg-emerald-100 text-emerald-800' },
@@ -167,25 +170,47 @@ export function ComplianceChecklist(props: ComplianceChecklistProps) {
               · {blocking} excluyente{blocking === 1 ? '' : 's'} pendiente{blocking === 1 ? '' : 's'}
             </span>
           )}
+          {list.dataToComplete > 0 && (
+            <a href="#datos-para-completar" className="text-amber-700 hover:underline">
+              · {list.dataToComplete} dato{list.dataToComplete === 1 ? '' : 's'} para completar ↓
+            </a>
+          )}
         </div>
 
-        {(list.inProposal.length > 0 || list.quoteIssues.length > 0) && (
+        {(list.inProposal.length > 0 || list.quoteIssues.length > 0 || list.quoting) && (
           <Group title="Lo resuelve la propuesta" hint="Se verifica solo, con el texto de la propuesta y Mi cotización.">
-            {list.quoteIssues.length > 0 && (
+            {(list.quoting || list.quoteIssues.length > 0) && (
               <li className="px-3 py-2">
-                <div className="text-sm font-medium text-[#0c1e3c]">Forma de cotizar</div>
-                <ul className="mt-1 space-y-0.5">
-                  {list.quoteIssues.map((issue, i) => (
-                    <li
-                      key={i}
-                      className={`text-xs ${
-                        issue.level === 'error' ? 'text-red-700' : issue.level === 'warning' ? 'text-amber-700' : 'text-[#475569]'
-                      }`}
-                    >
-                      {issue.message}
-                    </li>
-                  ))}
-                </ul>
+                <div className="flex flex-wrap items-center gap-2">
+                  <span className="text-sm font-medium text-[#0c1e3c]">Forma de cotizar</span>
+                  {list.quoting && (
+                    <>
+                      <RequirementBadgeChip r={badgeProps(list.quoting)} />
+                      {(() => {
+                        const chip = STATUS_CHIP[list.quoting.status as keyof typeof STATUS_CHIP] ?? STATUS_CHIP.NO_PROPOSAL
+                        return <span className={`rounded px-1.5 py-0.5 text-[11px] font-medium ${chip.className}`}>{chip.label}</span>
+                      })()}
+                    </>
+                  )}
+                  <a href={`/oportunidades/${opportunityId}?tab=detalle#datos-clave`} className="text-xs text-[#0891b2] hover:underline">
+                    Ver en Datos clave
+                  </a>
+                </div>
+                {list.quoting?.missingText && <p className="mt-0.5 text-xs text-red-700">{list.quoting.missingText}</p>}
+                {list.quoteIssues.length > 0 && (
+                  <ul className="mt-1 space-y-0.5">
+                    {list.quoteIssues.map((issue, i) => (
+                      <li
+                        key={i}
+                        className={`text-xs ${
+                          issue.level === 'error' ? 'text-red-700' : issue.level === 'warning' ? 'text-amber-700' : 'text-[#475569]'
+                        }`}
+                      >
+                        {issue.message}
+                      </li>
+                    ))}
+                  </ul>
+                )}
               </li>
             )}
             {list.inProposal.map((row) => {
@@ -282,31 +307,24 @@ export function ComplianceChecklist(props: ComplianceChecklistProps) {
           </Group>
         )}
 
-        {(list.data.length > 0 || list.markers.length > 0) && (
-          <Group title="Datos que faltan">
-            {list.data.map((row) => (
-              <li key={row.key} className="flex flex-wrap items-center gap-2 px-3 py-2">
-                <span className="text-sm text-[#0c1e3c]">{row.title}</span>
-                <RequirementBadgeChip r={badgeProps(row)} />
-                {row.status === 'COVERED' ? (
-                  <span className="rounded bg-emerald-100 px-1.5 py-0.5 text-[11px] font-medium text-emerald-800">En la propuesta</span>
-                ) : (
-                  <a href="/perfil" className="text-xs text-[#0891b2] hover:underline">
-                    Cargarlo en Mi empresa
-                  </a>
-                )}
-                <PliegoLink opportunityId={opportunityId} rowKey={row.key} />
-              </li>
-            ))}
-            {list.markers.map((m) => (
-              <li key={m} className="flex flex-wrap items-center gap-2 px-3 py-2">
-                <span className="rounded bg-yellow-100 px-1.5 py-0.5 text-sm text-yellow-900">[COMPLETAR: {m}]</span>
-                <a href="#propuesta-texto" className="text-xs text-[#0891b2] hover:underline">
-                  Completarlo en el texto
-                </a>
-              </li>
-            ))}
-          </Group>
+        {list.orphans.length > 0 && (
+          <details className="rounded-md border border-[#e2e8f0] px-3 py-2">
+            <summary className="cursor-pointer text-xs font-semibold uppercase tracking-wide text-[#6b7280]">
+              Ya no figuran en el pliego actual ({list.orphans.length})
+            </summary>
+            <p className="mt-1 text-xs text-[#94a3b8]">
+              El pliego se actualizó y estos requisitos ya no aparecen; conservamos tus marcas.
+            </p>
+            <ul className="mt-1.5 space-y-1">
+              {list.orphans.map((o) => (
+                <li key={o.key} className="text-sm text-[#475569]">
+                  <span className="line-through decoration-[#cbd5e1]">{o.title}</span>{' '}
+                  <span className="text-xs text-[#64748b]">· {ORPHAN_STATUS[o.status]}</span>
+                  {o.note && <span className="text-xs text-[#94a3b8]"> · {o.note}</span>}
+                </li>
+              ))}
+            </ul>
+          </details>
         )}
       </div>
     )

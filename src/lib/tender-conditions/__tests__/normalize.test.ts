@@ -113,16 +113,27 @@ type Params = Anthropic.MessageCreateParamsNonStreaming
 const toolOf = (p: Params) => (p.tool_choice?.type === 'tool' ? p.tool_choice.name : '')
 
 /** Answers each call from a script keyed by the forced tool; records the calls. */
-function fakeClient(script: { main: unknown[]; reqs: unknown[] }): ConditionsClient & { calls: Params[] } {
+function fakeClient(script: {
+  main: unknown[]
+  reqs: unknown[]
+  quoting?: unknown[]
+  particulars?: unknown[]
+}): ConditionsClient & { calls: Params[] } {
   const calls: Params[] = []
-  const left = { registrar_condiciones: [...script.main], report_requirements: [...script.reqs] }
+  const left: Record<string, unknown[]> = {
+    registrar_condiciones: [...script.main],
+    report_requirements: [...script.reqs],
+    report_quoting: [...(script.quoting ?? [])],
+    report_particulars: [...(script.particulars ?? [])],
+  }
   return {
     calls,
     messages: {
       create: async (params) => {
         calls.push(params)
-        const tool = toolOf(params) as keyof typeof left
-        const input = left[tool].shift()
+        const tool = toolOf(params)
+        // The quoting call answers with the fixture's quoting / dates unless scripted.
+        const input = left[tool].length ? left[tool].shift() : tool === 'report_quoting' ? quotingPart() : undefined
         return {
           id: `msg_${calls.length}`,
           type: 'message',
@@ -140,41 +151,48 @@ function fakeClient(script: { main: unknown[]; reqs: unknown[] }): ConditionsCli
 
 const CALL = { title: 'Llamado', organismo: null, items: [] }
 const DOCS = [{ name: 'pliego.pdf', url: 'https://x/pliego.pdf', text: 'texto', pages: null }]
+const quotingPart = (): Obj => {
+  const b = base()
+  return { quoting: b.quoting, dates: b.dates }
+}
 const mainPart = (): Obj => {
   const b = base()
   delete b.requirements
-  return b
+  delete b.quoting
+  delete b.dates
+  return { ...b, particulars: [] }
 }
 const reqList = () => reqs(base())
 /** What production returned for 1389707 / 1390749: not JSON at all. */
 const NOT_JSON = 'Requisitos: 1) Inscripción en RUPE; 2) Garantía de mantenimiento de oferta; 3) Visita obligatoria.'
 
-test('extraction: two calls (conditions, then requirements) over the same cached context', async () => {
+test('extraction: three calls (conditions, quoting, requirements) over the same cached context', async () => {
   const client = fakeClient({ main: [mainPart()], reqs: [{ requirements: reqList() }] })
   const r = await extractConditions(CALL, DOCS, client)
-  assert.deepEqual(client.calls.map(toolOf), ['registrar_condiciones', 'report_requirements'])
+  assert.deepEqual(client.calls.map(toolOf), ['registrar_condiciones', 'report_quoting', 'report_requirements'])
   // Same tools and system in both: the documents are cached once and read by the second call.
   assert.deepEqual(client.calls[0].tools, client.calls[1].tools)
-  assert.deepEqual(client.calls[0].system, client.calls[1].system)
+  assert.deepEqual(client.calls[0].tools, client.calls[2].tools)
+  assert.deepEqual(client.calls[0].system, client.calls[2].system)
   const system = client.calls[0].system as Anthropic.TextBlockParam[]
   assert.deepEqual(system[1].cache_control, { type: 'ephemeral' })
   assert.match(system[1].text, /=== DOCUMENTO: pliego\.pdf ===/)
   assert.equal(r.data.requirements.length, 4)
   assert.equal(r.data.requirementsMissing, undefined)
-  assert.equal(r.usage.inputTokens, 2000)
-  assert.equal(r.usage.outputTokens, 200)
+  assert.equal(r.usage.inputTokens, 3000)
+  assert.equal(r.usage.outputTokens, 300)
 })
 
 test('requirements as text that is not JSON → repair turn with report_requirements → full array', async () => {
   const client = fakeClient({ main: [mainPart()], reqs: [{ requirements: NOT_JSON }, { requirements: reqList() }] })
   const r = await extractConditions(CALL, DOCS, client)
-  assert.deepEqual(client.calls.map(toolOf), ['registrar_condiciones', 'report_requirements', 'report_requirements'])
-  const repair = client.calls[2].messages[2].content as Anthropic.ToolResultBlockParam[]
-  assert.equal(repair[0].tool_use_id, 'tool_2')
+  assert.deepEqual(client.calls.map(toolOf), ['registrar_condiciones', 'report_quoting', 'report_requirements', 'report_requirements'])
+  const repair = client.calls[3].messages[2].content as Anthropic.ToolResultBlockParam[]
+  assert.equal(repair[0].tool_use_id, 'tool_3')
   assert.match(String(repair[0].content), /no llegó como un array JSON/)
   assert.equal(r.data.requirements.length, 4)
   assert.ok(r.warnings.some((w) => w.startsWith('requisitos reparados')))
-  assert.equal(r.usage.inputTokens, 3000)
+  assert.equal(r.usage.inputTokens, 4000)
 })
 
 test('requirements still unusable after the repair → READY with requirementsMissing and a visible warning', async () => {
@@ -191,13 +209,13 @@ test('an empty list is repaired when the summary talks about requirements; accep
   mentions.summaryMd = 'Se exige inscripción en RUPE y garantía de mantenimiento de oferta.'
   const withMention = fakeClient({ main: [mentions], reqs: [{ requirements: [] }, { requirements: reqList() }] })
   const r1 = await extractConditions(CALL, DOCS, withMention)
-  assert.equal(withMention.calls.length, 3)
+  assert.equal(withMention.calls.length, 4)
   assert.equal(r1.data.requirements.length, 4)
   const plain = mainPart()
   plain.summaryMd = 'Compra de papel.'
   const quiet = fakeClient({ main: [plain], reqs: [{ requirements: [] }] })
   const r2 = await extractConditions(CALL, DOCS, quiet)
-  assert.equal(quiet.calls.length, 2)
+  assert.equal(quiet.calls.length, 3)
   assert.deepEqual(r2.data.requirements, [])
   assert.equal(r2.data.requirementsMissing, undefined)
 })
@@ -220,7 +238,7 @@ test('recovering a list sent as text: JSON with text around, double escapes, sin
 test('extraction: the conditions call is repaired once; still invalid → ExtractionError with every token', async () => {
   const ok = fakeClient({ main: [{ quoting: null }, mainPart()], reqs: [{ requirements: reqList() }] })
   const r = await extractConditions(CALL, DOCS, ok)
-  assert.equal(ok.calls.length, 3)
+  assert.equal(ok.calls.length, 4)
   assert.match(r.warnings[0], /^reparada tras: overview: falta el resumen/)
   const bad = fakeClient({ main: ['nada', { summaryMd: '' }], reqs: [] })
   await assert.rejects(extractConditions(CALL, DOCS, bad), (error: unknown) => {

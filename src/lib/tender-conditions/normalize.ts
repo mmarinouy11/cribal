@@ -82,9 +82,9 @@ function fixCitation(value: unknown, path: string, warnings: string[]): unknown 
   return out
 }
 
-/** The first balanced [...] of a text (brackets inside JSON strings ignored), or null. */
-export function firstBalancedArray(text: string): string | null {
-  const start = text.indexOf('[')
+/** The first balanced open…close span of a text (brackets inside JSON strings ignored), or null. */
+function firstBalanced(text: string, open: '[' | '{', close: ']' | '}'): string | null {
+  const start = text.indexOf(open)
   if (start < 0) return null
   let depth = 0
   let inString = false
@@ -98,8 +98,8 @@ export function firstBalancedArray(text: string): string | null {
       continue
     }
     if (ch === '"') inString = true
-    else if (ch === '[') depth++
-    else if (ch === ']') {
+    else if (ch === open) depth++
+    else if (ch === close) {
       depth--
       if (depth === 0) return text.slice(start, i + 1)
     }
@@ -107,13 +107,29 @@ export function firstBalancedArray(text: string): string | null {
   return null
 }
 
-function parseArray(text: string, depth = 0): unknown[] | null {
+/** The first balanced [...] of a text (brackets inside JSON strings ignored), or null. */
+export function firstBalancedArray(text: string): string | null {
+  return firstBalanced(text, '[', ']')
+}
+
+type JsonKind = 'array' | 'object'
+type Recovered<K extends JsonKind> = K extends 'array' ? unknown[] : Obj
+
+function parseAs<K extends JsonKind>(text: string, kind: K, wrapKey: string | undefined, depth = 0): Recovered<K> | null {
   try {
     const value: unknown = JSON.parse(text)
-    if (Array.isArray(value)) return value
     // Double-encoded ("\"[...]\""), or the whole tool input as a string.
-    if (typeof value === 'string' && depth < 2) return parseArray(value, depth + 1)
-    if (isObj(value) && Array.isArray(value.requirements)) return value.requirements
+    if (typeof value === 'string' && depth < 2) return parseAs(value, kind, wrapKey, depth + 1)
+    if (kind === 'array') {
+      if (Array.isArray(value)) return value as Recovered<K>
+      // { "requirements": [...] } / any object holding one list.
+      if (isObj(value)) {
+        const lists = Object.values(value).filter(Array.isArray)
+        if (lists.length === 1) return lists[0] as Recovered<K>
+      }
+      return null
+    }
+    if (isObj(value)) return (wrapKey && isObj(value[wrapKey]) ? value[wrapKey] : value) as Recovered<K>
   } catch {
     // not JSON as is
   }
@@ -121,22 +137,23 @@ function parseArray(text: string, depth = 0): unknown[] | null {
 }
 
 /**
- * Recover a list the model sent as text: plain JSON, JSON with text around it
- * (the first balanced [...]), double escapes (\\" → "), single quotes or
- * Python literals. Null when nothing parses. Pure.
+ * Recover a list or an object the model sent as text: plain JSON, JSON with
+ * text around it (the first balanced [...] / {...}), double encoding, double
+ * escapes (\\" → "), single quotes or Python literals. `wrapKey` unwraps
+ * { "quoting": {...} }. Null when nothing parses. Pure.
  */
-export function recoverJsonArray(text: string): unknown[] | null {
-  const direct = parseArray(text.trim())
+export function recoverJson<K extends JsonKind>(text: string, kind: K, wrapKey?: string): Recovered<K> | null {
+  const [open, close] = kind === 'array' ? (['[', ']'] as const) : (['{', '}'] as const)
+  const direct = parseAs(text.trim(), kind, wrapKey)
   if (direct) return direct
   const candidates = new Set<string>()
   const add = (t: string | null) => {
     if (t) candidates.add(t)
   }
-  const bracket = firstBalancedArray(text)
-  add(bracket)
+  add(firstBalanced(text, open, close))
   const unescaped = text.replace(/\\"/g, '"').replace(/\\n/g, '\n')
   add(unescaped)
-  add(firstBalancedArray(unescaped))
+  add(firstBalanced(unescaped, open, close))
   for (const c of [...candidates]) {
     if (!c.includes('"') || /'\s*:/.test(c)) {
       add(
@@ -149,10 +166,16 @@ export function recoverJsonArray(text: string): unknown[] | null {
     }
   }
   for (const c of candidates) {
-    const parsed = parseArray(c) ?? (firstBalancedArray(c) ? parseArray(firstBalancedArray(c) ?? '') : null)
+    const inner = firstBalanced(c, open, close)
+    const parsed = parseAs(c, kind, wrapKey) ?? (inner ? parseAs(inner, kind, wrapKey) : null)
     if (parsed) return parsed
   }
   return null
+}
+
+/** A list sent as text (see recoverJson). */
+export function recoverJsonArray(text: string): unknown[] | null {
+  return recoverJson(text, 'array')
 }
 
 /** First 800 characters of a raw value, for the log. */
@@ -161,27 +184,52 @@ export function rawSample(value: unknown): string {
   return text.slice(0, 800)
 }
 
+/** How a block of the answer came: with content, well-formed but empty, or unusable. */
+export type BlockState = 'ok' | 'empty' | 'unusable'
+
+/** Per block: its state and, when it was not the expected shape, its raw value (first 800 characters). */
+export interface BlockDiagnostics {
+  state: Record<string, BlockState>
+  raw: Record<string, string>
+}
+
+export function newDiagnostics(): BlockDiagnostics {
+  return { state: {}, raw: {} }
+}
+
 /**
  * The list at `key`: an array, or text a list can be recovered from; else []
  * with a warning. `raw` collects the raw value when it was not an array.
  */
-function readList(root: Obj, key: string, warnings: string[], raw?: { sample: string | null }): unknown[] {
+function readList(
+  root: Obj,
+  key: string,
+  warnings: string[],
+  raw?: { sample: string | null },
+  diag?: BlockDiagnostics
+): unknown[] {
   const value = root[key]
+  const done = (list: unknown[], state: BlockState) => {
+    if (diag) diag.state[key] = state
+    return list
+  }
   if (value === undefined || value === null) {
     warnings.push(`${key}: ausente, se toma como lista vacía`)
-    return []
+    return done([], 'unusable')
   }
-  if (Array.isArray(value)) return value
-  if (raw) raw.sample = rawSample(value)
+  if (Array.isArray(value)) return done(value, value.length ? 'ok' : 'empty')
+  const sample = rawSample(value)
+  if (raw) raw.sample = sample
+  if (diag) diag.raw[key] = sample
   if (typeof value === 'string') {
     const recovered = recoverJsonArray(value)
     if (recovered) {
       warnings.push(`${key}: llegó como texto, se recuperó la lista (${recovered.length})`)
-      return recovered
+      return done(recovered, recovered.length ? 'ok' : 'empty')
     }
   }
   warnings.push(`${key}: no es una lista (${typeof value}), se toma como lista vacía`)
-  return []
+  return done([], 'unusable')
 }
 
 function normalizeRequirement(value: unknown, path: string, warnings: string[]): unknown {
@@ -225,11 +273,24 @@ function normalizeCitedGroup<S extends z.AnyZodObject>(
   root: Obj,
   key: 'quoting' | 'dates',
   schema: S,
-  warnings: string[]
+  warnings: string[],
+  diag?: BlockDiagnostics
 ): z.infer<S> {
-  let group = unwrapJsonString(root[key])
+  const value = root[key]
+  let group: unknown = value
+  let unusable = false
+  if (typeof value === 'string') {
+    if (diag) diag.raw[key] = rawSample(value)
+    const recovered = recoverJson(value, 'object', key)
+    if (recovered) warnings.push(`${key}: llegó como texto, se recuperó el objeto`)
+    group = recovered
+  }
   if (!isObj(group)) {
-    if (group !== undefined && group !== null) warnings.push(`${key}: no es un objeto, todos sus campos quedan vacíos`)
+    unusable = true
+    if (value !== undefined && value !== null) {
+      if (diag && !(key in diag.raw)) diag.raw[key] = rawSample(value)
+      warnings.push(`${key}: no es un objeto, todos sus campos quedan vacíos`)
+    }
     group = {}
   }
   const out: Obj = {}
@@ -252,6 +313,7 @@ function normalizeCitedGroup<S extends z.AnyZodObject>(
       out[field] = null
     }
   }
+  if (diag) diag.state[key] = unusable ? 'unusable' : Object.values(out).some((v) => v !== null) ? 'ok' : 'empty'
   return out as z.infer<S>
 }
 
@@ -291,50 +353,106 @@ export function cleanOverview(text: string): { overview: string; dropped: number
 }
 
 /** The first tool's answer (summary, quoting, dates, criteria). */
-export function normalizeMainInput(
+function readParticulars(root: Obj, warnings: string[], diag?: BlockDiagnostics): Particular[] {
+  return keepValid(
+    readList(root, 'particulars', warnings, undefined, diag),
+    'particulars',
+    particularSchema,
+    (v, p) => {
+      const c = unwrapJsonString(v)
+      return isObj(c) ? { ...c, citation: fixCitation(c.citation, `${p}.citation`, warnings) } : c
+    },
+    warnings
+  )
+}
+
+function readCriteria(root: Obj, warnings: string[], diag?: BlockDiagnostics) {
+  return keepValid(
+    readList(root, 'evaluationCriteria', warnings, undefined, diag),
+    'evaluationCriteria',
+    criterionSchema,
+    (v, p) => {
+      const c = unwrapJsonString(v)
+      return isObj(c)
+        ? {
+            ...c,
+            weight: c.weight === undefined || c.weight === '' ? null : c.weight,
+            citation: fixCitation(c.citation, `${p}.citation`, warnings),
+          }
+        : c
+    },
+    warnings
+  )
+}
+
+type SummaryPart = Pick<MainConditions, 'overview' | 'particulars' | 'evaluationCriteria'>
+type QuotingPart = Pick<MainConditions, 'quoting' | 'dates'>
+
+/** The first tool (v4): overview, particulars and evaluation criteria. */
+export function normalizeSummaryInput(
   input: unknown
-): { ok: true; data: MainConditions; warnings: string[] } | { ok: false; error: string; warnings: string[] } {
+):
+  | { ok: true; data: SummaryPart; warnings: string[]; diagnostics: BlockDiagnostics }
+  | { ok: false; error: string; warnings: string[]; diagnostics: BlockDiagnostics } {
   const warnings: string[] = []
+  const diagnostics = newDiagnostics()
   const root = unwrapJsonString(input)
-  if (!isObj(root)) return { ok: false, error: 'La respuesta no es un objeto con las condiciones', warnings }
+  if (!isObj(root)) return { ok: false, error: 'La respuesta no es un objeto con las condiciones', warnings, diagnostics }
   // v3 sends `overview`; an answer in the v2 shape (`summaryMd`) is read as one.
   const raw = typeof root.overview === 'string' ? root.overview : typeof root.summaryMd === 'string' ? root.summaryMd : ''
   const { overview, dropped } = cleanOverview(raw)
   if (dropped > 0) warnings.push(`overview: ${dropped} línea(s) con fechas o tablas descartadas`)
-  if (!overview) return { ok: false, error: 'overview: falta el resumen (2 o 3 oraciones, sin fechas ni ítems)', warnings }
+  if (!overview) return { ok: false, error: 'overview: falta el resumen (2 o 3 oraciones, sin fechas ni ítems)', warnings, diagnostics }
   return {
     ok: true,
     warnings,
+    diagnostics,
+    data: { overview, particulars: readParticulars(root, warnings, diagnostics), evaluationCriteria: readCriteria(root, warnings, diagnostics) },
+  }
+}
+
+/** The quoting tool (v4): quoting and key dates — the whole input may come as text too. */
+export function normalizeQuotingInput(input: unknown): { data: QuotingPart; warnings: string[]; diagnostics: BlockDiagnostics } {
+  const warnings: string[] = []
+  const diagnostics = newDiagnostics()
+  let root = unwrapJsonString(input)
+  if (typeof root === 'string') root = recoverJson(root, 'object') ?? {}
+  const obj: Obj = isObj(root) ? root : {}
+  return {
+    warnings,
+    diagnostics,
     data: {
-      overview,
-      particulars: keepValid(
-        root.particulars === undefined ? [] : readList(root, 'particulars', warnings),
-        'particulars',
-        particularSchema,
-        (v, p) => {
-          const c = unwrapJsonString(v)
-          return isObj(c) ? { ...c, citation: fixCitation(c.citation, `${p}.citation`, warnings) } : c
-        },
-        warnings
-      ),
-      quoting: normalizeCitedGroup(root, 'quoting', quotingSchema, warnings),
-      dates: normalizeCitedGroup(root, 'dates', datesSchema, warnings),
-      evaluationCriteria: keepValid(
-        readList(root, 'evaluationCriteria', warnings),
-        'evaluationCriteria',
-        criterionSchema,
-        (v, p) => {
-          const c = unwrapJsonString(v)
-          return isObj(c)
-            ? {
-                ...c,
-                weight: c.weight === undefined || c.weight === '' ? null : c.weight,
-                citation: fixCitation(c.citation, `${p}.citation`, warnings),
-              }
-            : c
-        },
-        warnings
-      ),
+      quoting: normalizeCitedGroup(obj, 'quoting', quotingSchema, warnings, diagnostics),
+      dates: normalizeCitedGroup(obj, 'dates', datesSchema, warnings, diagnostics),
+    },
+  }
+}
+
+/** The particulars repair tool: only the list. */
+export function normalizeParticularsInput(input: unknown): { particulars: Particular[]; warnings: string[]; diagnostics: BlockDiagnostics } {
+  const warnings: string[] = []
+  const diagnostics = newDiagnostics()
+  const value = unwrapJsonString(input)
+  const root: Obj = Array.isArray(value) ? { particulars: value } : isObj(value) ? value : { particulars: value }
+  return { particulars: readParticulars(root, warnings, diagnostics), warnings, diagnostics }
+}
+
+/** A single answer with every main block (the v3 shape; kept for tests and old data). */
+export function normalizeMainInput(
+  input: unknown
+):
+  | { ok: true; data: MainConditions; warnings: string[]; diagnostics: BlockDiagnostics }
+  | { ok: false; error: string; warnings: string[]; diagnostics: BlockDiagnostics } {
+  const summary = normalizeSummaryInput(input)
+  if (!summary.ok) return summary
+  const quoting = normalizeQuotingInput(unwrapJsonString(input))
+  return {
+    ok: true,
+    data: { ...summary.data, ...quoting.data },
+    warnings: [...summary.warnings, ...quoting.warnings],
+    diagnostics: {
+      state: { ...summary.diagnostics.state, ...quoting.diagnostics.state },
+      raw: { ...summary.diagnostics.raw, ...quoting.diagnostics.raw },
     },
   }
 }

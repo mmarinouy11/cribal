@@ -94,28 +94,36 @@ export function textNumbersInQuote(value: string, quote: string): boolean | null
   return wanted.every((n) => found.includes(n))
 }
 
-function mark(citation: Citation, ok: boolean | null): number {
-  if (ok === null) return 0
-  citation.valueVerified = ok
-  return ok ? 0 : 1
+/** A value not written in its own citation, for the log. */
+export interface ValueMismatch {
+  field: string
+  value: string
+  quote: string
 }
 
-/** Mark valueVerified on every dated / numeric fact (in place); returns how many failed. */
-export function verifyValues(data: TenderConditionsData): number {
-  let failed = 0
-  const d = data.dates
-  for (const field of [d.siteVisit, d.questionsDeadline, d.opening]) {
-    if (field) failed += mark(field.citation, dateInQuote(field.value, field.citation.quote))
+/**
+ * Mark valueVerified on every dated / numeric fact (in place); returns how
+ * many failed. `mismatches` collects them (field, value, quote) for the log.
+ */
+export function verifyValues(data: TenderConditionsData, mismatches: ValueMismatch[] = []): number {
+  const mark = (field: string, value: string | number, citation: Citation, ok: boolean | null) => {
+    if (ok === null) return
+    citation.valueVerified = ok
+    if (!ok) mismatches.push({ field, value: String(value), quote: citation.quote })
   }
-  for (const field of [d.deliveryMaxDays, d.offerValidityDays]) {
-    if (field) failed += mark(field.citation, numberInQuote(field.value, field.citation.quote))
+  const d = data.dates
+  for (const [name, field] of [['dates.siteVisit', d.siteVisit], ['dates.questionsDeadline', d.questionsDeadline], ['dates.opening', d.opening]] as const) {
+    if (field) mark(name, field.value, field.citation, dateInQuote(field.value, field.citation.quote))
+  }
+  for (const [name, field] of [['dates.deliveryMaxDays', d.deliveryMaxDays], ['dates.offerValidityDays', d.offerValidityDays]] as const) {
+    if (field) mark(name, field.value, field.citation, numberInQuote(field.value, field.citation.quote))
   }
   const max = data.quoting.maxPrice
-  if (max) failed += mark(max.citation, textNumbersInQuote(max.value, max.citation.quote))
+  if (max) mark('quoting.maxPrice', max.value, max.citation, textNumbersInQuote(max.value, max.citation.quote))
   for (const r of data.requirements) {
-    if (r.dueAt) failed += mark(r.citation, dateInQuote(r.dueAt, r.citation.quote))
+    if (r.dueAt) mark(`requirements.${r.key}.dueAt`, r.dueAt, r.citation, dateInQuote(r.dueAt, r.citation.quote))
   }
-  return failed
+  return mismatches.length
 }
 
 /** A cited value usable for alerts, checklists and prompts: null when it is not in its citation. */

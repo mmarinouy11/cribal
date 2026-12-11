@@ -40,11 +40,9 @@ import { MarketPanel, type ItemAnalysisView, type MarketAnalysisView } from '@/c
 import { jobState, readMarketDoc, refineItemMarket } from '@/lib/market/analysis-doc'
 import { PliegoChat } from '@/components/opportunity/pliego-chat'
 import { scoreColorClass } from '@/components/ui/score-badge'
-import { getBusinessDaysUntilClosing, urgencyLevel, URGENCY_META } from '@/lib/urgency-utils'
 import { isClosingInPast, formatClosingDateTime, formatWallDate } from '@/lib/dates'
 import {
   fichaOpenState,
-  receptionSuffix,
   fichaClosedBannerText,
   shouldDemotePrimaryCta,
 } from '@/lib/opportunities/ficha-closing'
@@ -54,7 +52,9 @@ import { closingCellLabel, CLOSING_TONE_CLASS } from '@/lib/opportunities/closin
 import { cn } from '@/lib/cn'
 import { parseConditions } from '@/lib/conditions'
 import { loadTenderConditions } from '@/lib/tender-conditions/load'
-import { wallIsoOf } from '@/lib/tender-conditions/requirements'
+import { reconcileOpening, requirementHandling, wallIsoOf } from '@/lib/tender-conditions/requirements'
+import { formatWallIso, keyDataFacts } from '@/lib/tender-conditions/view'
+import { KeyDataCard } from '@/components/opportunity/key-data-card'
 import { prioritizeConditionsOnOpen } from '@/lib/tender-conditions/queue'
 import type { ProposalBranding } from '@/lib/export/proposal-docx'
 import { formatItemQuantity } from '@/lib/scraper/arce-parser'
@@ -69,24 +69,6 @@ type SearchParams = { [key: string]: string | string[] | undefined }
 
 function firstValue(value: string | string[] | undefined): string | undefined {
   return Array.isArray(value) ? value[0] : value
-}
-
-function MetaItem({ label, value }: { label: string; value: string }) {
-  return (
-    <div>
-      <div className="text-xs font-semibold uppercase tracking-wide text-[#6b7280]">{label}</div>
-      <div className="mt-0.5 text-sm text-[#0c1e3c]">{value}</div>
-    </div>
-  )
-}
-
-function DateRow({ label, value }: { label: string; value: string }) {
-  return (
-    <div className="flex justify-between gap-4 py-1 text-sm">
-      <span className="text-[#6b7280]">{label}</span>
-      <span className="text-[#0c1e3c]">{value}</span>
-    </div>
-  )
 }
 
 export default async function OpportunityDetailPage({
@@ -124,6 +106,34 @@ export default async function OpportunityDetailPage({
     tenderConditions?.status === 'NO_DOCUMENTS' ||
     tenderConditions?.status === 'RUNNING'
   if (!conditionsSettled) prioritizeConditionsOnOpen(arceTenderId(opportunity))
+
+  // The pliego in Detalle: the overview is the header's subtitle, the opening
+  // note goes under "Cierra", and ARCE's + the pliego's data form "Datos clave".
+  const viewConditions = tenderConditions?.status === 'READY' ? tenderConditions.conditions : null
+  const conditionsOverview = viewConditions?.overview ?? null
+  const arceOpeningIso = arceOpening ? wallIsoOf(arceOpening) : null
+  const openingInfo = viewConditions ? reconcileOpening(arceOpeningIso, viewConditions.dates.opening) : null
+  const openingNote = openingInfo?.pliegoValue ? `El pliego indica ${formatWallIso(openingInfo.pliegoValue)}.` : null
+  const keyData = keyDataFacts(
+    {
+      publicationDate: opportunity.publicationDate ? formatWallDate(opportunity.publicationDate) : null,
+      source: opportunity.sourceType || null,
+      clarifications: opportunity.clarificationsDate ? wallIsoOf(opportunity.clarificationsDate) : null,
+      prorrogas: opportunity.prorrogasDate ? wallIsoOf(opportunity.prorrogasDate) : null,
+      actOpening:
+        opportunity.openingDate &&
+        (!opportunity.closingDate || wallIsoOf(opportunity.openingDate) !== wallIsoOf(opportunity.closingDate))
+          ? wallIsoOf(opportunity.openingDate)
+          : null,
+      electronic: opportunity.isElectronic,
+      contactName: opportunity.contactName,
+      contactEmail: opportunity.contactEmail,
+      contactPhone: opportunity.contactPhone,
+      pliegoUrl: opportunity.pliegoUrl,
+    },
+    viewConditions,
+    tenderConditions?.status === 'PENDING' || tenderConditions?.status === 'RUNNING'
+  )
 
   // "También en": the same ARCE tender in the caller's other companies.
   const otherIds = access.accessible.map((c) => c.id).filter((id) => id !== scope.companyId)
@@ -288,18 +298,12 @@ export default async function OpportunityDetailPage({
 
   // Characteristics completed from global_tenders (source of truth).
   const items = await loadOpportunityItems(opportunity)
-  const businessDays = opportunity.closingDate
-    ? getBusinessDaysUntilClosing(opportunity.closingDate)
-    : null
   // Open/closed badge and urgency derive from the closing date (not the stored
   // stage-gate reason, which stays "open signal" after the tender closes).
   // A CERRADA status (resolved in ARCE, or no date and old) is closed even
   // without a closing date — never "Llamado abierto".
   const rawOpenState = fichaOpenState(opportunity.stageGatePassed, opportunity.closingDate)
   const openState = opportunity.status === 'CERRADA' && rawOpenState === 'abierto' ? 'cerrado' : rawOpenState
-  // Single app-wide urgency scale; null when there is no date or it already closed.
-  const urgency = terminal ? null : urgencyLevel(opportunity.closingDate, now)
-  const receptionDaysSuffix = receptionSuffix(opportunity.closingDate, businessDays, now, terminal)
   // "Cerró el <fecha>" only when that date is actually past (a call closed by
   // hand before its deadline must not read "cerró el" a future date).
   const closedBanner = fichaClosedBannerText(
@@ -307,14 +311,20 @@ export default async function OpportunityDetailPage({
     opportunity.closingDate && closingHasPassed ? formatClosingDateTime(opportunity.closingDate) : null
   )
   const demotePrimaryCta = shouldDemotePrimaryCta(openState)
-  const hasContact =
-    opportunity.contactEmail || opportunity.contactPhone || opportunity.contactName || opportunity.pliegoUrl
 
   // "Mi cotización" against the pliego (READY conditions, trusted values only).
   const readyConditions = tenderConditions?.status === 'READY' ? tenderConditions.conditions : null
-  const quoteValidation = validateQuoteAgainstConditions(readyConditions?.quoting ?? null, quoteLines, items)
+  const quoteValidation = validateQuoteAgainstConditions(readyConditions?.quoting ?? null, quoteLines, items, {
+    quotingMissing: readyConditions?.quotingMissing === true,
+  })
   // IN_PROPOSAL requirements the current text covers (the generator's excerpts, re-verified).
   const proposalCoverage = readyConditions ? coveredKeys(readyConditions.requirements, requirementChecks, savedProposal) : null
+  // DATA requirements the proposal does not cover yet (listed under the text, with its markers).
+  const pliegoDataRequests = readyConditions
+    ? readyConditions.requirements
+        .filter((r) => requirementHandling(r) === 'DATA' && !(proposalCoverage ?? []).includes(r.key))
+        .map((r) => ({ key: r.key, title: r.title }))
+    : []
   // Before exporting: quote errors and excluyentes still pending.
   const exportWarnings = [
     ...quoteValidation.issues.filter((i) => i.level === 'error').map((i) => i.message),
@@ -389,6 +399,7 @@ export default async function OpportunityDetailPage({
                     <p className="mt-1 text-sm text-[#6b7280]">
                       {opportunitySubtitle(opportunity)}
                     </p>
+                    {conditionsOverview && <p className="mt-2 text-sm text-[#334155]">{conditionsOverview}</p>}
                     {!opportunity.closingDate && (
                       <p className="mt-2 text-sm font-medium text-[#b45309]">{UNKNOWN_CLOSING_LABEL}</p>
                     )}
@@ -407,6 +418,7 @@ export default async function OpportunityDetailPage({
                           Cerró {formatClosingDateTime(opportunity.closingDate)}
                         </p>
                       ))}
+                    {openingNote && <p className="mt-0.5 text-xs text-[#64748b]">{openingNote}</p>}
                   </div>
 
                   <div className="flex flex-wrap gap-2">
@@ -419,14 +431,6 @@ export default async function OpportunityDetailPage({
                       Ver en ARCE →
                     </a>
                     <EnrichButton opportunityId={opportunity.id} />
-                  </div>
-
-                  <div className="grid grid-cols-2 gap-4 border-t border-[#e0f2fe] pt-4">
-                    <MetaItem
-                      label="Fecha de publicación"
-                      value={formatWallDate(opportunity.publicationDate)}
-                    />
-                    <MetaItem label="Fuente" value={opportunity.sourceType} />
                   </div>
 
                   <div className="border-t border-[#e0f2fe] pt-4">
@@ -466,9 +470,24 @@ export default async function OpportunityDetailPage({
                 </CardBody>
               </Card>
 
-              {/* Key dates — visual timeline while the opportunity is being worked,
-                  compact list otherwise. */}
-              {showTimeline ? (
+              <KeyDataCard facts={keyData} />
+
+              <ConditionsPanel
+                opportunityId={opportunity.id}
+                state={
+                  tenderConditions
+                    ? {
+                        status: tenderConditions.status,
+                        conditions: tenderConditions.conditions,
+                      }
+                    : null
+                }
+                legacy={parseConditions(opportunity.conditionsAnalysis)}
+                arceOpening={arceOpening ? wallIsoOf(arceOpening) : null}
+              />
+
+              {/* Visual timeline while the opportunity is being worked (its dates are in Datos clave). */}
+              {showTimeline && (
                 <Card>
                   <CardBody>
                     <h3 className="mb-4 font-semibold text-[#0c1e3c]">Línea de tiempo</h3>
@@ -482,59 +501,12 @@ export default async function OpportunityDetailPage({
                       />
                     ) : (
                       <div className="flex flex-wrap items-center gap-3">
-                        <p className="text-sm text-[#6b7280]">
-                          Datos del llamado no disponibles aún.
-                        </p>
+                        <p className="text-sm text-[#6b7280]">Datos del llamado no disponibles aún.</p>
                         <EnrichButton opportunityId={opportunity.id} />
                       </div>
                     )}
                   </CardBody>
                 </Card>
-              ) : (
-                opportunity.enrichedAt && (
-                  <Card>
-                    <CardBody>
-                      <div className="mb-3 flex items-center justify-between">
-                        <h3 className="font-semibold text-[#0c1e3c]">Fechas clave</h3>
-                        {urgency && (
-                          <span
-                            className="inline-flex items-center gap-1.5 rounded-full bg-[#f1f5f9] px-2.5 py-0.5 text-xs font-medium"
-                            style={{ color: URGENCY_META[urgency].color }}
-                          >
-                            <span
-                              className="inline-block h-1.5 w-1.5 rounded-full"
-                              style={{ backgroundColor: URGENCY_META[urgency].color }}
-                              aria-hidden
-                            />
-                            {URGENCY_META[urgency].label}
-                          </span>
-                        )}
-                      </div>
-                      <DateRow
-                        label="Recepción de ofertas"
-                        value={
-                          opportunity.closingDate
-                            ? `${formatClosingDateTime(opportunity.closingDate)}${
-                                receptionDaysSuffix ? ` · ${receptionDaysSuffix}` : ''
-                              }`
-                            : UNKNOWN_CLOSING_LABEL
-                        }
-                      />
-                      <DateRow label="Acto de apertura" value={formatClosingDateTime(opportunity.openingDate)} />
-                      <DateRow label="Prórrogas hasta" value={formatClosingDateTime(opportunity.prorrogasDate)} />
-                      <DateRow
-                        label="Aclaraciones hasta"
-                        value={formatClosingDateTime(opportunity.clarificationsDate)}
-                      />
-                      {opportunity.isElectronic !== null && (
-                        <DateRow
-                          label="Apertura electrónica"
-                          value={opportunity.isElectronic ? 'Sí' : 'No'}
-                        />
-                      )}
-                    </CardBody>
-                  </Card>
-                )
               )}
 
               {/* Tender items */}
@@ -574,35 +546,6 @@ export default async function OpportunityDetailPage({
                       </tbody>
                     </table>
                   </div>
-                </Card>
-              )}
-
-              {/* Contact */}
-              {hasContact && (
-                <Card>
-                  <CardBody className="space-y-1">
-                    <h3 className="mb-2 font-semibold text-[#0c1e3c]">Contacto</h3>
-                    {opportunity.contactName && (
-                      <DateRow label="Nombre" value={opportunity.contactName} />
-                    )}
-                    {opportunity.contactEmail && (
-                      <DateRow label="Email" value={opportunity.contactEmail} />
-                    )}
-                    {opportunity.contactPhone && (
-                      <DateRow label="Teléfono" value={opportunity.contactPhone} />
-                    )}
-                    {opportunity.pliegoUrl && (
-                      <a
-                        href={opportunity.pliegoUrl}
-                        target="_blank"
-                        rel="noopener noreferrer"
-                        className="mt-2 inline-flex items-center gap-1 text-sm text-[#0e7490] hover:underline"
-                      >
-                        <i className="ti ti-file-text" aria-hidden />
-                        Descargar pliego (PDF)
-                      </a>
-                    )}
-                  </CardBody>
                 </Card>
               )}
 
@@ -650,15 +593,6 @@ export default async function OpportunityDetailPage({
                 </CardBody>
               </Card>
 
-              <Card>
-                <CardBody className="flex flex-wrap items-center justify-between gap-2">
-                  <span className="text-sm font-semibold text-[#0c1e3c]">Condiciones para presentarse</span>
-                  <a href={`/oportunidades/${opportunity.id}?tab=chat`} className="text-sm text-[#0891b2] hover:underline">
-                    Ver en Consultar pliego
-                  </a>
-                </CardBody>
-              </Card>
-
               {opportunity.description && (
                 <Card>
                   <CardBody>
@@ -703,19 +637,6 @@ export default async function OpportunityDetailPage({
 
         {tab === 'chat' && (
           <div className="space-y-6">
-            <ConditionsPanel
-              opportunityId={opportunity.id}
-              state={
-                tenderConditions
-                  ? {
-                      status: tenderConditions.status,
-                      conditions: tenderConditions.conditions,
-                    }
-                  : null
-              }
-              legacy={parseConditions(opportunity.conditionsAnalysis)}
-              arceOpening={arceOpening ? wallIsoOf(arceOpening) : null}
-            />
             <PliegoChat
               opportunityId={opportunity.id}
               initialMessages={chatMessages}
@@ -752,6 +673,7 @@ export default async function OpportunityDetailPage({
               references={quoteReferences}
               readOnlyTooltip={marketBlock ? QUOTE_READ_ONLY_TOOLTIP[marketBlock] : null}
               quoting={readyConditions?.quoting ?? null}
+              quotingMissing={readyConditions?.quotingMissing === true}
             />
             <div id="propuesta-texto" className="scroll-mt-24" />
             <ProposalGenerator
@@ -765,6 +687,7 @@ export default async function OpportunityDetailPage({
               items={items}
               vatIncluded={quoteValidation.vatIncluded}
               exportWarnings={exportWarnings}
+              pliegoDataRequests={pliegoDataRequests}
             />
           </div>
         )}
