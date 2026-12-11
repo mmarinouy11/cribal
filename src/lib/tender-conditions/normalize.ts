@@ -1,4 +1,6 @@
 import type { z } from 'zod'
+import { jsonrepair } from 'jsonrepair'
+import { categoryFromTitle } from './requirements'
 import {
   conditionsSchema,
   criterionSchema,
@@ -6,6 +8,8 @@ import {
   quotingSchema,
   requirementSchema,
   particularSchema,
+  REQUIREMENT_CATEGORIES,
+  REQUIREMENT_HANDLINGS,
   type Particular,
   type Requirement,
   type TenderConditionsData,
@@ -137,9 +141,63 @@ function parseAs<K extends JsonKind>(text: string, kind: K, wrapKey: string | un
 }
 
 /**
+ * Escape the quotes a model left unescaped INSIDE a JSON string — e.g. a
+ * citation "…(ver Parte II. "Especificaciones Técnicas") Se considerará…"
+ * (1373339). A quote inside a string closes it only when the next
+ * non-space character can follow a string value (, : } ] or the end);
+ * otherwise it is text and gets escaped. Pure.
+ */
+export function escapeInnerQuotes(text: string): string {
+  let out = ''
+  let inString = false
+  let escaped = false
+  for (let i = 0; i < text.length; i++) {
+    const ch = text[i]
+    if (!inString) {
+      if (ch === '"') inString = true
+      out += ch
+      continue
+    }
+    if (escaped) {
+      escaped = false
+      out += ch
+      continue
+    }
+    if (ch === '\\') {
+      escaped = true
+      out += ch
+      continue
+    }
+    if (ch === '"') {
+      const next = text.slice(i + 1).match(/^\s*(.)/)?.[1]
+      if (next === undefined || next === ',' || next === ':' || next === '}' || next === ']') {
+        inString = false
+        out += ch
+      } else {
+        out += '\\"'
+      }
+      continue
+    }
+    out += ch
+  }
+  return out
+}
+
+/** jsonrepair, or null when it gives up. */
+function repaired(text: string): string | null {
+  try {
+    return jsonrepair(text)
+  } catch {
+    return null
+  }
+}
+
+/**
  * Recover a list or an object the model sent as text: plain JSON, JSON with
  * text around it (the first balanced [...] / {...}), double encoding, double
- * escapes (\\" → "), single quotes or Python literals. `wrapKey` unwraps
+ * escapes (\\" → "), single quotes or Python literals, unescaped quotes
+ * inside strings, and whatever jsonrepair fixes (trailing / missing commas,
+ * truncation…) — always before giving the block up. `wrapKey` unwraps
  * { "quoting": {...} }. Null when nothing parses. Pure.
  */
 export function recoverJson<K extends JsonKind>(text: string, kind: K, wrapKey?: string): Recovered<K> | null {
@@ -165,12 +223,24 @@ export function recoverJson<K extends JsonKind>(text: string, kind: K, wrapKey?:
       )
     }
   }
-  for (const c of candidates) {
-    const inner = firstBalanced(c, open, close)
-    const parsed = parseAs(c, kind, wrapKey) ?? (inner ? parseAs(inner, kind, wrapKey) : null)
-    if (parsed) return parsed
+  const tryAll = (list: Iterable<string>) => {
+    for (const c of list) {
+      const inner = firstBalanced(c, open, close)
+      const parsed = parseAs(c, kind, wrapKey) ?? (inner ? parseAs(inner, kind, wrapKey) : null)
+      if (parsed) return parsed
+    }
+    return null
   }
-  return null
+  const plain = tryAll(candidates)
+  if (plain) return plain
+  // Almost-valid JSON: inner quotes escaped, then jsonrepair.
+  const fixes = new Set<string>()
+  for (const c of candidates) {
+    const escapedQuotes = escapeInnerQuotes(c)
+    fixes.add(escapedQuotes)
+    for (const r of [repaired(escapedQuotes), repaired(c)]) if (r) fixes.add(r)
+  }
+  return tryAll(fixes)
 }
 
 /** A list sent as text (see recoverJson). */
@@ -242,13 +312,37 @@ function normalizeRequirement(value: unknown, path: string, warnings: string[]):
   }
   if (out.detail === undefined || out.detail === '') out.detail = null
   // An unknown handling is dropped (derived by category later), not the requirement.
-  if (out.handling !== undefined && !['IN_PROPOSAL', 'EXTERNAL', 'DATA'].includes(String(out.handling))) delete out.handling
+  if (out.handling !== undefined && !isOneOf(REQUIREMENT_HANDLINGS, String(out.handling))) delete out.handling
+  // An unknown category never drops the requirement: OTRO with a warning. A
+  // handling value in its place (1373339: "DATA") is used as the handling,
+  // and the category comes from the title.
+  const title = typeof out.title === 'string' ? out.title : ''
+  const category = typeof out.category === 'string' ? plainUpper(out.category) : ''
+  if (isOneOf(REQUIREMENT_CATEGORIES, category)) {
+    out.category = category
+  } else if (isOneOf(REQUIREMENT_HANDLINGS, category)) {
+    if (out.handling === undefined) out.handling = category
+    out.category = categoryFromTitle(title)
+    warnings.push(`${path}.category: "${category}" es un tratamiento; se usa como tal y la categoría sale del título (${out.category})`)
+  } else {
+    warnings.push(`${path}.category: ${out.category === undefined ? 'ausente' : `"${String(out.category)}" desconocida`}, se usa OTRO`)
+    out.category = 'OTRO'
+  }
   if (out.dueAt === undefined || out.dueAt === '') out.dueAt = null
   if (out.dueAt !== null && !requirementSchema.shape.dueAt.safeParse(out.dueAt).success) {
     warnings.push(`${path}.dueAt: fecha "${String(out.dueAt)}" no reconocida, se omite`)
     out.dueAt = null
   }
   return out
+}
+
+function isOneOf<T extends string>(list: readonly T[], value: string): value is T {
+  return (list as readonly string[]).includes(value)
+}
+
+/** "Técnico " → "TECNICO". */
+function plainUpper(value: string): string {
+  return value.normalize('NFD').replace(/[\u0300-\u036f]/g, '').trim().toUpperCase()
 }
 
 /** Keep the valid elements of a list; drop the others with a warning. */

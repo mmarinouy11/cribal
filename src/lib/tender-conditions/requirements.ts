@@ -1,4 +1,4 @@
-import type { Requirement, RequirementHandling } from './schema'
+import type { Requirement, RequirementCategory, RequirementHandling } from './schema'
 import { normalizeForQuote } from './verify'
 
 // Requirement helpers shared by the pliego panel and the compliance checklist.
@@ -132,4 +132,22 @@ export function isQuotingRequirement(r: Pick<Requirement, 'category' | 'title' |
   if (r.category !== 'OTRO') return false
   if (DOCUMENT_ACTION.test(normalizeForQuote(r.title))) return false
   return QUOTING_WORDS.test(normalizeForQuote(`${r.title} ${r.detail ?? ''}`))
+}
+
+/** Title words → category, for a requirement whose category is missing or unusable (first match wins). */
+const CATEGORY_WORDS: [RequirementCategory, RegExp][] = [
+  ['VISITA', /\bvisita/],
+  ['GARANTIA', /\bgarantia/],
+  ['MUESTRA', /\bmuestra/],
+  ['NORMA', /\b(norma|unit|iso)\b/],
+  ['ADMINISTRATIVO', /\b(rupe|inscripcion|registro|bps|dgi|bse)\b/],
+  ['DOCUMENTO', /\b(certificad\w*|constancia|declaracion|formulario|ficha|catalogo|adjunt\w*|present\w*|firmad\w*|documento)\b/],
+  ['TECNICO', /\b(tecnic\w*|especificacion\w*|instalacion|equipo\w*|potencia|capacidad)\b/],
+]
+
+/** The category a title suggests (OTRO when none; quoting words → COTIZACION). Pure. */
+export function categoryFromTitle(title: string): RequirementCategory {
+  const t = normalizeForQuote(title)
+  for (const [category, words] of CATEGORY_WORDS) if (words.test(t)) return category
+  return QUOTING_WORDS.test(t) ? 'COTIZACION' : 'OTRO'
 }

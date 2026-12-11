@@ -42,6 +42,8 @@ export const REQUIREMENT_CATEGORIES = [
   'OTRO',
 ] as const
 
+export type RequirementCategory = (typeof REQUIREMENT_CATEGORIES)[number]
+
 export const REQUIREMENT_HANDLINGS = ['IN_PROPOSAL', 'EXTERNAL', 'DATA'] as const
 export type RequirementHandling = (typeof REQUIREMENT_HANDLINGS)[number]
 

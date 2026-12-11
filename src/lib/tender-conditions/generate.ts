@@ -537,9 +537,18 @@ export function failedRowUpdate(
   }
 }
 
+/**
+ * One warning on one line, without "|" (the separator of the stored list —
+ * zod's enum messages carry "'A' | 'B'…", which split one warning into many
+ * "aviso:" lines in the backfill log). Pure.
+ */
+export function warningLine(warning: string): string {
+  return warning.replace(/\s*\|\s*/g, ' / ').replace(/\s+/g, ' ').trim()
+}
+
 /** The text kept in `error` for a READY row with warnings (null when none). */
 export function warningsText(warnings: readonly string[]): string | null {
-  return warnings.length ? `warnings: ${warnings.join(' | ')}`.slice(0, 2000) : null
+  return warnings.length ? `warnings: ${warnings.map(warningLine).join(' | ')}`.slice(0, 2000) : null
 }
 
 /**
@@ -757,7 +766,7 @@ export async function generateTenderConditions(tenderId: string, opts: { force?:
         } oferta(s))`
       )
     }
-    if (warnings.length) console.warn(`[CRIBAL][CONDICIONES] ${tenderId}: ${warnings.length} aviso(s): ${warnings.join(' | ')}`)
+    if (warnings.length) console.warn(`[CRIBAL][CONDICIONES] ${tenderId}: ${warnings.length} aviso(s): ${warnings.map(warningLine).join(' | ')}`)
     return result('READY')
   } catch (error) {
     const message = error instanceof Error ? error.message : String(error)
