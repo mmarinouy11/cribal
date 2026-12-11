@@ -29,7 +29,7 @@ test('terminal = CERRADA, DESESTIMADA or a registered outcome', () => {
 
 test('a terminal opportunity with a future closing: date only, no countdown nor urgency', () => {
   const open = closingCellLabel(soon, now)
-  assert.equal(open.kind === 'future' && open.secondary, 'en 2 días hábiles')
+  assert.equal(open.kind === 'future' && open.secondary, 'Cierra en 2 días hábiles')
   assert.equal(open.kind === 'future' && open.tone, 'URGENTE')
 
   assert.deepEqual(closingCellLabel(soon, now, { terminal: true }), {

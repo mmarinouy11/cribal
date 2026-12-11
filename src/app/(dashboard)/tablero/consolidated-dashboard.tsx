@@ -14,7 +14,8 @@ import { CompanyBadge, CompanyBadges } from '@/components/company/company-badge'
 import { SwitchCompanyLink } from '@/components/company/switch-company-link'
 import { buildTimelineDays } from '@/lib/dashboard/build-timeline'
 import { getBusinessDaysUntilClosing } from '@/lib/pipeline/urgency'
-import { urgencyLevel, URGENCY_META, closingCountdownLabel } from '@/lib/urgency-utils'
+import { urgencyLevel, URGENCY_META } from '@/lib/urgency-utils'
+import { closingLabel } from '@/lib/closing-label'
 import { HIDDEN_STORED_STATUSES, OPEN_STATUSES, effectiveStatus } from '@/lib/opportunities/active'
 import {
   consolidatedKpis,
@@ -27,7 +28,7 @@ import { opportunityPedido } from '@/lib/opportunities/opportunity-labels'
 import { loadPedidoItemNames } from '@/lib/opportunities/pedido-items'
 import { computeNicheScore } from '@/lib/niche-score'
 import { montevideoToday, addCivilDays, isClosingInPast, formatClosingDateTime } from '@/lib/dates'
-import { formatRelativeTime, formatSpanishDate, truncate } from '@/lib/format'
+import { formatRelativeTime, formatSpanishDate, truncateAtWord } from '@/lib/format'
 import { toDisplayCase } from '@/lib/text/display-case'
 import { getAccessLevel } from '@/lib/subscriptions/rules'
 import { daysLeftLabel } from '@/lib/subscriptions/display'
@@ -264,7 +265,7 @@ export async function ConsolidatedDashboard({
                         {pedido.text}
                       </p>
                       <p className="mt-0.5 text-[11px] font-semibold uppercase tracking-[0.4px]" style={{ color: URGENCY_META[urgency].color }}>
-                        {opp.closingDate ? closingCountdownLabel(opp.closingDate, now) : ''}
+                        {opp.closingDate ? closingLabel(opp.closingDate, now) : ''}
                       </p>
                       <p className="mt-0.5 text-xs text-[#94a3b8]">
                         {opp.organismo ?? '—'} · {formatClosingDateTime(opp.closingDate)}
@@ -314,7 +315,7 @@ export async function ConsolidatedDashboard({
                       </span>
                     </Td>
                     <Td className="max-w-[180px] truncate text-xs text-[#6b7280]" title={opp.organismo ?? undefined}>
-                      {truncate(opp.organismo ?? '—', 30)}
+                      {truncateAtWord(opp.organismo ?? '—', 30)}
                     </Td>
                     <Td>
                       <CompanyBadges names={g.rows.map((r) => nameOf.get(r.companyId) ?? '')} />

@@ -10,7 +10,7 @@ import { montevideoToday, addCivilDays, isClosingInPast, formatClosingDateTime }
 import { isOpportunityActive } from '../opportunities/active'
 import { opportunityPedido, type PedidoFields } from '../opportunities/opportunity-labels'
 import { loadPedidoItemNames } from '../opportunities/pedido-items'
-import { closingCountdownLabel } from '@/lib/urgency-utils'
+import { closingColor, closingLabel } from '@/lib/closing-label'
 
 // Statuses whose closing deserves a reminder: the user is actively working the
 // opportunity but has not bid yet. OFERTADA is excluded (already bid) and NUEVA is
@@ -19,7 +19,7 @@ const REMINDER_STATUSES: OpportunityStatus[] = [
   OpportunityStatus.PROCESANDO,
   OpportunityStatus.PENDIENTE_RESPUESTA,
 ]
-import { formatRelativeTime } from '../format'
+import { formatRelativeTime, repairCutText, SUMMARY_MAX_CHARS, truncateAtWord } from '../format'
 import { getSiteUrl } from '@/lib/site-url'
 import { getEmailFrom, getEmailReplyTo } from './sender'
 import { unsubscribeHeaders, unsubscribeUrl, type UnsubscribeTarget } from './unsubscribe'
@@ -190,19 +190,6 @@ function renderStats(totalFound: number, newToday: number, relevantCount: number
 
 const CATEGORY_CHIP_MAX = 28
 
-/**
- * Keep the category chip on one line without cutting a word in half: truncate at
- * the last word boundary that fits and add "…". A single over-long word is cut
- * hard (nothing else fits), still with the ellipsis.
- */
-function truncateCategoryChip(label: string): string {
-  if (label.length <= CATEGORY_CHIP_MAX) return label
-  const slice = label.slice(0, CATEGORY_CHIP_MAX - 1)
-  const lastSpace = slice.lastIndexOf(' ')
-  const base = lastSpace > 0 ? slice.slice(0, lastSpace) : slice
-  return `${base.trimEnd()}…`
-}
-
 /** The pedido (what is being requested) used as every card's title. */
 function pedidoTitle(fields: PedidoFields, itemNames: string[] | undefined): string {
   return escapeHtml(opportunityPedido(fields, itemNames).text)
@@ -242,7 +229,7 @@ function byClosingThenScore(
 function renderUrgentItem(opp: Opportunity, itemNames: Map<string, string[]>, now: Date): string {
   const closing = opp.closingDate ? escapeHtml(formatClosingDateTime(opp.closingDate)) : ''
   const organismo = opp.organismo ? escapeHtml(opp.organismo) : '—'
-  const countdown = opp.closingDate ? escapeHtml(closingCountdownLabel(opp.closingDate, now)) : ''
+  const countdown = opp.closingDate ? escapeHtml(closingLabel(opp.closingDate, now)) : ''
   const meta = [organismo, closing, `Puntaje ${opp.score}`].filter(Boolean).join(' · ')
   return `
       <a href="${fichaHref(opp.id)}" target="_blank" style="font-size:15px;font-weight:700;color:#0c1e3c;text-decoration:none;">${pedidoTitle(
@@ -251,7 +238,7 @@ function renderUrgentItem(opp: Opportunity, itemNames: Map<string, string[]>, no
       )}</a>
       ${
         countdown
-          ? `<div style="font-size:13px;font-weight:700;color:#dc2626;margin-top:4px;">${countdown}</div>`
+          ? `<div style="font-size:13px;font-weight:700;color:${closingColor(opp.closingDate as Date, now)};margin-top:4px;">${countdown}</div>`
           : ''
       }
       <div style="font-size:12px;color:#64748b;margin-top:2px;">${meta}</div>
@@ -285,11 +272,11 @@ function renderUrgentSection(
 function renderRelevantCard(opp: Opportunity, itemNames: Map<string, string[]>, now: Date): string {
   const badge = scoreBadgeColors(opp.score)
   const categoryText = categoryLabel(opp.category)
-  const category = categoryText ? escapeHtml(truncateCategoryChip(categoryText)) : ''
-  const summary = opp.summary ? escapeHtml(opp.summary) : ''
+  const category = categoryText ? escapeHtml(truncateAtWord(categoryText, CATEGORY_CHIP_MAX)) : ''
+  const summary = opp.summary ? escapeHtml(repairCutText(opp.summary, SUMMARY_MAX_CHARS)) : ''
   const play = opp.recommendedPlay ? escapeHtml(opp.recommendedPlay) : ''
   const organismo = opp.organismo ? escapeHtml(opp.organismo) : ''
-  const countdown = opp.closingDate ? escapeHtml(closingCountdownLabel(opp.closingDate, now)) : ''
+  const countdown = opp.closingDate ? escapeHtml(closingLabel(opp.closingDate, now)) : ''
   return `
       <table role="presentation" width="100%" cellpadding="0" cellspacing="0" border="0" style="margin-bottom:16px;">
         <tr>
@@ -307,7 +294,7 @@ function renderRelevantCard(opp: Opportunity, itemNames: Map<string, string[]>, 
             ${organismo ? `<div style="font-size:13px;color:#64748b;margin-top:4px;">${organismo}</div>` : ''}
             ${
               countdown
-                ? `<div style="font-size:13px;font-weight:600;color:#dc2626;margin-top:4px;">${countdown}</div>`
+                ? `<div style="font-size:13px;font-weight:600;color:${closingColor(opp.closingDate as Date, now)};margin-top:4px;">${countdown}</div>`
                 : `<div style="font-size:13px;font-weight:600;color:#b45309;margin-top:4px;">${escapeHtml(UNKNOWN_CLOSING_LABEL)}</div>`
             }
             ${summary ? `<div style="font-size:14px;color:#0c1e3c;margin-top:8px;">${summary}</div>` : ''}
@@ -390,7 +377,7 @@ function toOtherCard(
 function renderOtherCard(card: OtherCard, now: Date): string {
   const organismo = card.organismo ? escapeHtml(card.organismo) : ''
   const metaBits = [
-    card.closingDate ? escapeHtml(closingCountdownLabel(card.closingDate, now)) : '',
+    card.closingDate ? escapeHtml(closingLabel(card.closingDate, now)) : '',
     card.score !== null ? `Puntaje ${card.score}` : '',
   ].filter(Boolean)
   return `
@@ -533,7 +520,7 @@ function urgentTextLines(urgent: Opportunity[], itemNames: Map<string, string[]>
   const lines = ['CIERRAN PRONTO']
   for (const opp of [...urgent].sort(byClosingThenScore)) {
     const closing = opp.closingDate ? formatClosingDateTime(opp.closingDate) : ''
-    const countdown = opp.closingDate ? closingCountdownLabel(opp.closingDate, now) : ''
+    const countdown = opp.closingDate ? closingLabel(opp.closingDate, now) : ''
     const meta = [opp.organismo ?? '—', closing, `Puntaje ${opp.score}`].filter(Boolean).join(' · ')
     lines.push(`- ${opportunityPedido(opp, itemNames.get(opp.id)).text}${countdown ? ` — ${countdown}` : ''}`)
     lines.push(`  ${meta}`)
@@ -549,7 +536,7 @@ function relevantTextLines(relevant: Opportunity[], itemNames: Map<string, strin
   }
   const lines = [`RELEVANTES PARA POSTULAR (${relevant.length})`]
   for (const opp of [...relevant].sort(byClosingThenScore)) {
-    const countdown = opp.closingDate ? closingCountdownLabel(opp.closingDate, now) : UNKNOWN_CLOSING_LABEL
+    const countdown = opp.closingDate ? closingLabel(opp.closingDate, now) : UNKNOWN_CLOSING_LABEL
     lines.push(`- ${opportunityPedido(opp, itemNames.get(opp.id)).text} — Puntaje ${opp.score} — ${countdown}`)
     if (opp.organismo) lines.push(`  ${opp.organismo}`)
     lines.push(`  Ver en Cribal: ${fichaHref(opp.id)}`)
@@ -573,7 +560,7 @@ function otherTextLines(
   const shown = cards.slice(0, MAX_OTHER_TENDERS)
   for (const card of shown) {
     const bits = [
-      card.closingDate ? closingCountdownLabel(card.closingDate, now) : '',
+      card.closingDate ? closingLabel(card.closingDate, now) : '',
       card.score !== null ? `Puntaje ${card.score}` : '',
     ].filter(Boolean)
     lines.push(`- ${opportunityPedido(card.pedidoFields, card.itemNames).text}${bits.length ? ` — ${bits.join(' · ')}` : ''}`)

@@ -64,6 +64,7 @@ import type {
   PriceIntelligence,
 } from '@/lib/scraper/market-intelligence'
 import { AiMarkdown } from '@/components/ui/ai-markdown'
+import { repairCutText, SUMMARY_MAX_CHARS } from '@/lib/format'
 
 type SearchParams = { [key: string]: string | string[] | undefined }
 
@@ -387,7 +388,8 @@ export default async function OpportunityDetailPage({
                           <p className="mt-2 text-sm font-medium text-[#64748b]">Cierre del llamado: {closingCell.primary}</p>
                         ) : (
                           <p className={cn('mt-2 text-sm font-medium', CLOSING_TONE_CLASS[closingCell.tone])}>
-                            Cierra: {closingCell.primary} · {closingCell.secondary}
+                            {closingCell.secondary}
+                            {closingCell.secondary.startsWith('Cierra en') ? ` · ${closingCell.primary}` : ''}
                           </p>
                         )
                       ) : (
@@ -570,7 +572,7 @@ export default async function OpportunityDetailPage({
                       <div className="text-xs font-semibold uppercase tracking-wide text-[#6b7280]">
                         Resumen IA
                       </div>
-                      <AiMarkdown className="mt-1">{opportunity.summary}</AiMarkdown>
+                      <AiMarkdown className="mt-1">{repairCutText(opportunity.summary, SUMMARY_MAX_CHARS)}</AiMarkdown>
                     </div>
                   )}
 

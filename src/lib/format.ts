@@ -69,22 +69,31 @@ export function formatDuration(start: Date | null, end: Date | null): string {
   return `${minutes}m ${seconds}s`
 }
 
-/** Truncate a string to `max` chars, appending an ellipsis when cut. */
 /**
- * Display-only truncation at a word boundary: "Comercialización y distribución
- * de electrodomésticos" (max 32) → "Comercialización y distribución…". A single
- * word longer than `max` is cut hard. Trailing separators are dropped.
+ * THE text cut of the app and of every e-mail: at a word boundary, without
+ * leaving punctuation hanging, "…" only when it cut. "Comercialización y
+ * distribución de electrodomésticos" (max 32) → "Comercialización y
+ * distribución…". A single word longer than `max` is cut hard. Whitespace runs
+ * collapse to one space.
  */
 export function truncateAtWord(str: string, max: number): string {
-  const text = str.trim()
+  const text = str.replace(/\s+/g, ' ').trim()
   if (text.length <= max) return text
   const cut = text.slice(0, max + 1)
   const space = cut.lastIndexOf(' ')
   const head = space > 0 ? cut.slice(0, space) : text.slice(0, max)
-  return `${head.replace(/[\s,;:.\-–—/(]+$/u, '')}…`
+  return `${head.replace(/[\s,;:.\-–—/(\[{«"'“‘¿¡]+$/u, '')}…`
 }
 
-export function truncate(str: string, max: number): string {
-  if (str.length <= max) return str
-  return `${str.slice(0, max).trimEnd()}…`
+/** Length of the classifier's one-sentence summary (the prompt asks for it; the code cuts at a word). */
+export const SUMMARY_MAX_CHARS = 120
+
+/**
+ * A text the classifier stored cut at `max` characters mid-word (before the
+ * cut moved to truncateAtWord): shown cut at its last whole word. Shorter
+ * texts are left as they are.
+ */
+export function repairCutText(text: string, max: number): string {
+  const t = text.trim()
+  return t.length >= max && !/[.!?…)]$/.test(t) ? truncateAtWord(t, max - 1) : t
 }

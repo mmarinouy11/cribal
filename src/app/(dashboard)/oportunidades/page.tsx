@@ -21,7 +21,7 @@ import {
 import { ConsolidatedOpportunityList } from './consolidated-list'
 import { scopedWhere } from '@/lib/authz/guards'
 import { NoAccess } from '@/components/ui/no-access'
-import { truncate } from '@/lib/format'
+import { truncateAtWord } from '@/lib/format'
 import { formatWallDate } from '@/lib/dates'
 import { opportunityPedido, opportunityCallLabel } from '@/lib/opportunities/opportunity-labels'
 import { loadPedidoItemNames } from '@/lib/opportunities/pedido-items'
@@ -304,7 +304,7 @@ export default async function OpportunitiesPage({
                       className={cn('max-w-[180px] truncate text-xs', closed ? CLOSED_TEXT : 'text-[#6b7280]')}
                       title={opp.organismo ?? undefined}
                     >
-                      {truncate(opp.organismo ?? '—', 30)}
+                      {truncateAtWord(opp.organismo ?? '—', 30)}
                     </Td>
                     <Td>
                       <CategoryBadge category={opp.category} muted={closed} />

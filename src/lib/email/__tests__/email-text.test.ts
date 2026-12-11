@@ -41,7 +41,7 @@ test('digest text is present and carries the main Cribal + ARCE links', () => {
   const text = buildDigestText([opp], [], [opp], [], company, '30 de noviembre', 1, { now })
   assert.ok(text.length > 0)
   assert.ok(text.includes('RR Etiquetas'))
-  assert.ok(text.includes('CIERRA HOY'))
+  assert.ok(text.includes('Cierra hoy'))
   assert.ok(text.includes('Puntaje 9'))
   // Main links: the ficha on the site URL and the ARCE listing.
   assert.ok(text.includes('https://cribal.uy/oportunidades/opp?tab=detalle'))

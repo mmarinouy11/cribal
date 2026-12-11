@@ -1,4 +1,4 @@
-import { truncate } from '../format'
+import { truncateAtWord } from '../format'
 import { isGenericText } from '../pipeline/generic-text'
 // Sentence-case normalization for mostly-uppercase text (shared with niche titles).
 import { toDisplayCase as normalizeCase } from '../text/display-case'
@@ -50,7 +50,7 @@ function resolveTenderType(tenderType: string | null, title: string): string | n
  */
 export function opportunityObjeto(opp: OpportunityLabelFields, maxLength = 80): string {
   const objeto = opp.objectDescription?.trim() || opp.description?.trim() || opp.title.trim()
-  return truncate(normalizeCase(objeto), maxLength)
+  return truncateAtWord(normalizeCase(objeto), maxLength)
 }
 
 /**
@@ -205,10 +205,6 @@ function stripOrganismoPrefix(text: string, organismo: string | null): string {
 }
 
 
-function truncateEllipsis(text: string, max: number): string {
-  if (text.length <= max) return text
-  return `${text.slice(0, max - 1).trimEnd()}…`
-}
 
 /** Clean a raw pedido text: strip boilerplate prefixes and normalize casing. */
 function cleanPedidoText(opp: PedidoFields): { text: string; full: string } {
@@ -220,7 +216,7 @@ function cleanPedidoText(opp: PedidoFields): { text: string; full: string } {
   cleaned = collapseWhitespace(cleaned)
   cleaned = normalizeCase(cleaned)
   const full = cleaned || opp.title.trim()
-  return { text: truncateEllipsis(full, PEDIDO_MAX_CHARS), full }
+  return { text: truncateAtWord(full, PEDIDO_MAX_CHARS), full }
 }
 
 interface ItemGroup {
@@ -268,7 +264,7 @@ function formatItems(itemNames: string[]): { text: string; full: string } {
   const shownText = shown.map(formatGroup).join(', ')
   const text = extra > 0 ? `Ítems: ${shownText} (+${extra} más)` : `Ítems: ${shownText}`
   return {
-    text: truncateEllipsis(text, PEDIDO_MAX_CHARS),
+    text: truncateAtWord(text, PEDIDO_MAX_CHARS),
     full: `Ítems: ${groups.map(formatGroup).join(', ')}`,
   }
 }

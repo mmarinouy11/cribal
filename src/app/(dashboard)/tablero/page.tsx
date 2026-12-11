@@ -23,7 +23,8 @@ import { ClosingTimeline } from '@/components/dashboard/closing-timeline'
 import { buildTimelineDays } from '@/lib/dashboard/build-timeline'
 import { formatLastReviewLabel, formatNextReviewLabel } from '@/lib/review-schedule'
 import { getUrgentOpportunities, getBusinessDaysUntilClosing } from '@/lib/pipeline/urgency'
-import { urgencyLevel, URGENCY_META, closingCountdownLabel } from '@/lib/urgency-utils'
+import { urgencyLevel, URGENCY_META } from '@/lib/urgency-utils'
+import { closingLabel } from '@/lib/closing-label'
 import {
   HIDDEN_STORED_STATUSES,
   activeOpportunityWhere,
@@ -41,7 +42,7 @@ import {
   formatWallDate,
 } from '@/lib/dates'
 import { cn } from '@/lib/cn'
-import { formatDateDMY, formatSpanishDate, formatRelativeTime, formatDateTime, truncate } from '@/lib/format'
+import { formatDateDMY, formatSpanishDate, formatRelativeTime, formatDateTime, truncateAtWord } from '@/lib/format'
 import { opportunityPedido } from '@/lib/opportunities/opportunity-labels'
 import { toDisplayCase } from '@/lib/text/display-case'
 import { loadPedidoItemNames } from '@/lib/opportunities/pedido-items'
@@ -432,7 +433,7 @@ export default async function DashboardPage({ searchParams = {} }: { searchParam
               const pedido = opportunityPedido(opp, pedidoItems.get(opp.id))
               const urgency = urgencyLevel(opp.closingDate, now) ?? 'CRITICO'
               const countdown = opp.closingDate
-                ? closingCountdownLabel(opp.closingDate, now)
+                ? closingLabel(opp.closingDate, now)
                 : ''
               return (
                 <div key={opp.id} className="rounded-xl border border-red-100 bg-red-50 p-4">
@@ -540,7 +541,7 @@ export default async function DashboardPage({ searchParams = {} }: { searchParam
                       className={cn('max-w-[180px] truncate text-xs', closed ? CLOSED_TEXT : 'text-[#6b7280]')}
                       title={opp.organismo ?? undefined}
                     >
-                      {truncate(opp.organismo ?? '—', 30)}
+                      {truncateAtWord(opp.organismo ?? '—', 30)}
                     </Td>
                     <Td>
                       <CategoryBadge category={opp.category} muted={closed} />

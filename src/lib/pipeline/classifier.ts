@@ -4,6 +4,7 @@ import type { NormalizedTender } from './normalizer'
 import type { TenderItemsForMatch } from './keywordFilter'
 import type { UserExample } from '@/lib/register/validation'
 import { batchClassify, type IdentifiedResult } from '@/lib/ai/batch-classify'
+import { SUMMARY_MAX_CHARS, truncateAtWord } from '@/lib/format'
 
 export interface ClassificationResult {
   opportunityId: string
@@ -25,7 +26,7 @@ export interface ClassificationOutcome {
 const MODEL = 'claude-sonnet-4-6'
 const BATCH_SIZE = 8
 const MAX_PARALLEL = 3
-const MAX_SUMMARY_CHARS = 120
+const MAX_SUMMARY_CHARS = SUMMARY_MAX_CHARS
 
 const SYSTEM_PROMPT = `You evaluate Uruguayan public procurement tenders (ARCE) to decide whether each one is a real business opportunity for the configured company — whatever its line of business (products or services, any industry).
 
@@ -122,7 +123,7 @@ function extractClassifications(input: unknown): IdentifiedResult<Classification
     const o = entry as Record<string, unknown>
     const opportunityId = typeof o.opportunityId === 'string' ? o.opportunityId : ''
     if (!opportunityId) continue
-    const summary = typeof o.summary === 'string' ? o.summary.slice(0, MAX_SUMMARY_CHARS) : ''
+    const summary = typeof o.summary === 'string' ? truncateAtWord(o.summary, MAX_SUMMARY_CHARS) : ''
     out.push({
       id: opportunityId,
       result: {

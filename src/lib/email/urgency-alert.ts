@@ -2,7 +2,7 @@ import { Resend } from 'resend'
 import type { CompanyConfig, Opportunity } from '@prisma/client'
 import { prisma } from '@/lib/db/prisma'
 import { getBusinessDaysUntilClosing } from '@/lib/pipeline/urgency'
-import { closingCountdownLabel } from '@/lib/urgency-utils'
+import { closingColor, closingLabel } from '@/lib/closing-label'
 import { montevideoToday, formatClosingDateTime } from '@/lib/dates'
 import { opportunityPedido } from '@/lib/opportunities/opportunity-labels'
 import { emailShell, escapeHtml, renderFooter, renderHeader, shortDate } from './branding'
@@ -34,7 +34,7 @@ export function buildUrgencyHtml(
   const organismo = escapeHtml(opportunity.organismo ?? '—')
   const closingDate = opportunity.closingDate as Date
   const closing = escapeHtml(formatClosingDateTime(closingDate))
-  const countdown = escapeHtml(closingCountdownLabel(closingDate, now))
+  const countdown = escapeHtml(closingLabel(closingDate, now))
   const pedido = escapeHtml(opportunityPedido(opportunity).text)
 
   const content = `
@@ -45,7 +45,7 @@ export function buildUrgencyHtml(
           <td style="background:#fef2f2;border-left:4px solid #dc2626;border-radius:8px;padding:16px;">
             <div style="font-size:12px;font-weight:700;letter-spacing:0.5px;color:#dc2626;margin-bottom:12px;">CIERRAN PRONTO</div>
             <div style="font-size:16px;font-weight:700;color:#0c1e3c;">${pedido}</div>
-            <div style="font-size:13px;font-weight:700;color:#dc2626;margin-top:6px;">${countdown}</div>
+            <div style="font-size:13px;font-weight:700;color:${closingColor(closingDate, now)};margin-top:6px;">${countdown}</div>
             <div style="font-size:13px;color:#64748b;margin-top:4px;">${organismo} · ${closing} · Puntaje ${opportunity.score}</div>
             <div style="margin-top:14px;">
               <a href="${link}" target="_blank" style="display:inline-block;font-size:14px;font-weight:600;color:#ffffff;background:#0c1e3c;padding:9px 16px;border-radius:6px;text-decoration:none;">Ver en Cribal →</a>
@@ -74,7 +74,7 @@ export function buildUrgencyText(
 ): string {
   const closingDate = opportunity.closingDate as Date
   const closing = formatClosingDateTime(closingDate)
-  const countdown = closingCountdownLabel(closingDate, now)
+  const countdown = closingLabel(closingDate, now)
   const pedido = opportunityPedido(opportunity).text
   return [
     `Cribal — ${companyName}`,
@@ -103,9 +103,7 @@ export async function sendUrgencyAlert(
 
   const businessDays = getBusinessDaysUntilClosing(opportunity.closingDate)
 
-  const subject = `Cribal · ${company.companyName} — Cierra en ${businessDays} día${
-    businessDays === 1 ? '' : 's'
-  }: ${opportunity.title} · ${shortDate(new Date())}`
+  const subject = `Cribal · ${company.companyName} — ${closingLabel(opportunity.closingDate)}: ${opportunity.title} · ${shortDate(new Date())}`
 
   await getResend().emails.send({
     from: getEmailFrom(),
