@@ -81,7 +81,7 @@ test('requirement deadlines that are the opening use ARCE\'s date (CM 7/2026: 7 
 test('one token figure for the log and the backfill, cache parts apart', () => {
   assert.equal(
     tokensText({ inputTokens: 13665, outputTokens: 3055, cacheWriteTokens: 9000, cacheReadTokens: 4000 }),
-    '13665+3055 tokens; caché: 9000 escritos, 4000 leídos'
+    '13665+3055 tokens (665 sin caché, 9000 escritos en caché, 4000 leídos de caché) ≈ USD 0,08'
   )
-  assert.equal(tokensText({ inputTokens: 100, outputTokens: 10, cacheWriteTokens: 0, cacheReadTokens: 0 }), '100+10 tokens')
+  assert.equal(tokensText({ inputTokens: 100, outputTokens: 10, cacheWriteTokens: 0, cacheReadTokens: 0 }), '100+10 tokens (todo sin caché) ≈ USD 0,00')
 })

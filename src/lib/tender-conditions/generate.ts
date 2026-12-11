@@ -45,6 +45,7 @@ import { isAutoCheck, matchRequirements, planRemap, type RequirementMatch } from
 import { requirementHandling } from './requirements'
 import { readStoredConditions } from './view'
 import { MAX_ATTEMPTS } from './limits'
+import { uncachedInput, usageCostUsd, usdText } from '@/lib/ai/pricing'
 import { aiErrorReason, classifyAiError, isProviderError, logAiError, needsAdmin, type ClassifiedAiError } from '@/lib/ai/errors'
 
 // One structured extraction of a call's objective conditions (global, shared by
@@ -79,8 +80,21 @@ export const NO_TOKENS: TokenUsage = { inputTokens: 0, outputTokens: 0, cacheWri
  * and the backfill ("→ READY (…)"), so they always match. Pure.
  */
 export function tokensText(u: TokenUsage): string {
-  const cache = u.cacheWriteTokens + u.cacheReadTokens > 0 ? `; caché: ${u.cacheWriteTokens} escritos, ${u.cacheReadTokens} leídos` : ''
-  return `${u.inputTokens}+${u.outputTokens} tokens${cache}`
+  const cached = u.cacheWriteTokens + u.cacheReadTokens > 0
+  const split = cached
+    ? ` (${uncachedInput(u)} sin caché, ${u.cacheWriteTokens} escritos en caché, ${u.cacheReadTokens} leídos de caché)`
+    : u.inputTokens > 0
+      ? ' (todo sin caché)'
+      : ''
+  return `${u.inputTokens}+${u.outputTokens} tokens${split} ≈ ${usdText(generationCostUsd(u))}`
+}
+
+/** A generation above this (USD) is flagged in the log. */
+export const COST_WARNING_USD = 0.5
+
+/** Estimated cost of a generation's model calls (pure). */
+export function generationCostUsd(u: TokenUsage): number {
+  return usageCostUsd(MODEL, u)
 }
 
 /** One generation run: its outcome and the tokens of THIS run (every model call, also failed ones). */
@@ -303,6 +317,7 @@ export async function extractConditions(
     { type: 'text', text: CONDITIONS_SYSTEM },
     { type: 'text', text: buildConditionsMessage(call, docs), cache_control: { type: 'ephemeral' } },
   ]
+  let calls = 0
   const ask = async (tool: string, messages: Anthropic.MessageParam[]) => {
     let response: Anthropic.Message
     try {
@@ -326,6 +341,16 @@ export async function extractConditions(
     const u = response.usage
     const write = u.cache_creation_input_tokens ?? 0
     const read = u.cache_read_input_tokens ?? 0
+    // Every call shares the cached prefix (tools + system with the documents):
+    // the first one writes it, the others — repairs included — must read it.
+    calls++
+    if (calls > 1 && read === 0) {
+      console.warn(
+        `[CRIBAL][CONDICIONES] caché no leído en la llamada ${calls} (${tool}): ${u.input_tokens} sin caché, ${write} escritos — el prefijo cambió o venció`
+      )
+    } else if (calls === 1 && write === 0 && read === 0 && u.input_tokens > 4000) {
+      console.warn(`[CRIBAL][CONDICIONES] el documento no entró en caché (${u.input_tokens} tokens sin caché en la primera llamada)`)
+    }
     usage.inputTokens += u.input_tokens + write + read
     usage.outputTokens += u.output_tokens
     usage.cacheWriteTokens += write
@@ -688,6 +713,9 @@ export async function generateTenderConditions(tenderId: string, opts: { force?:
       console.warn(`[CRIBAL][CONDICIONES] ${tenderId}: requisitos no extraídos — las marcas de las empresas no se tocan`)
     }
     if (before && match) stored.retiredRequirements = retiredRequirements(before, match, stored.requirements)
+    // What this version cost: this run's calls (cache split) — the row's
+    // inputTokens / outputTokens also carry earlier failed attempts.
+    stored.cost = { usd: Number(generationCostUsd(spent).toFixed(4)), ...spent }
     const remap = await runUnscoped("keep every company's requirement marks when a call's shared conditions are replaced", () =>
       prisma.$transaction(async (tx) => {
         await tx.tenderConditions.update({
@@ -765,6 +793,10 @@ export async function generateTenderConditions(tenderId: string, opts: { force?:
           o.offersCount ?? '?'
         } oferta(s))`
       )
+    }
+    const usd = generationCostUsd(spent)
+    if (usd > COST_WARNING_USD) {
+      console.warn(`[CRIBAL][CONDICIONES] ${tenderId}: generación cara — ${usdText(usd)} (más de ${usdText(COST_WARNING_USD)}): ${tokensText(spent)}`)
     }
     if (warnings.length) console.warn(`[CRIBAL][CONDICIONES] ${tenderId}: ${warnings.length} aviso(s): ${warnings.map(warningLine).join(' | ')}`)
     return result('READY')
