@@ -1,24 +1,20 @@
 import { Resend } from 'resend'
 import { UNKNOWN_CLOSING_LABEL } from '@/lib/opportunities/closing-evidence'
-import { OpportunityStatus, type CompanyConfig, type NicheCategory, type Opportunity } from '@prisma/client'
+import { type CompanyConfig, type NicheCategory, type Opportunity } from '@prisma/client'
 import type { NormalizedTender } from '../pipeline/normalizer'
 import { prisma } from '../db/prisma'
 import { getUrgentOpportunities, getBusinessDaysUntilClosing } from '../pipeline/urgency'
+import { dueGestiones, dueLabel, GESTION_BUSINESS_DAYS, type GestionItem } from './gestiones'
+import { loadGestionSources } from './gestiones-load'
 import { NICHE_CATEGORY_LABELS } from '../niches/labels'
 import { categoryLabel } from '../categories'
-import { montevideoToday, addCivilDays, isClosingInPast, formatClosingDateTime } from '../dates'
+import { isClosingInPast, formatClosingDateTime } from '../dates'
 import { isOpportunityActive } from '../opportunities/active'
 import { opportunityPedido, type PedidoFields } from '../opportunities/opportunity-labels'
 import { loadPedidoItemNames } from '../opportunities/pedido-items'
 import { closingColor, closingLabel } from '@/lib/closing-label'
+import { isClosingToday } from '@/lib/urgency-utils'
 
-// Statuses whose closing deserves a reminder: the user is actively working the
-// opportunity but has not bid yet. OFERTADA is excluded (already bid) and NUEVA is
-// excluded (not being worked).
-const REMINDER_STATUSES: OpportunityStatus[] = [
-  OpportunityStatus.PROCESANDO,
-  OpportunityStatus.PENDIENTE_RESPUESTA,
-]
 import { formatRelativeTime, repairCutText, SUMMARY_MAX_CHARS, truncateAtWord } from '../format'
 import { getSiteUrl } from '@/lib/site-url'
 import { getEmailFrom, getEmailReplyTo } from './sender'
@@ -30,7 +26,6 @@ import {
   renderFooter,
   renderHeader,
   scoreBadgeColors,
-  shortDate,
 } from './branding'
 
 /**
@@ -75,38 +70,6 @@ export function selectOtherTenders(
   return { others, dropped }
 }
 
-interface DueReminder {
-  opp: Opportunity
-  stage: '3d' | '1d'
-}
-
-/**
- * Working opportunities closing within 3 business days that still need a
- * reminder: one at the 3-day mark and one at the 1-day mark, never repeated.
- */
-async function getDueClosingReminders(companyId: string): Promise<DueReminder[]> {
-  const opps = await prisma.opportunity.findMany({
-    where: {
-      companyId,
-      source: { not: 'onboarding' },
-      status: { in: REMINDER_STATUSES },
-      closingDate: { gte: montevideoToday(), lte: addCivilDays(montevideoToday(), 6) },
-    },
-  })
-  const now = new Date()
-  const due: DueReminder[] = []
-  for (const opp of opps) {
-    if (!opp.closingDate) continue
-    // Never remind about an opportunity that already closed (closingDate earlier
-    // today is still >= montevideoToday but is in the past at send time).
-    if (isClosingInPast(opp.closingDate, now)) continue
-    const businessDays = getBusinessDaysUntilClosing(opp.closingDate)
-    if (businessDays <= 1 && !opp.closeReminder1dSentAt) due.push({ opp, stage: '1d' })
-    else if (businessDays <= 3 && !opp.closeReminder3dSentAt) due.push({ opp, stage: '3d' })
-  }
-  return due
-}
-
 /** Minimal niche shape the digest needs — high-signal niches detected in a run. */
 export interface NicheDigestItem {
   id: string
@@ -131,28 +94,31 @@ function getResend(): Resend {
 // Subject
 // ---------------------------------------------------------------------------
 
+/** What the digest carries, for its subject. */
+export interface DigestCounts {
+  /** New opportunities (relevant). */
+  relevant: number
+  /** Every new tender shown (relevant + others). */
+  newCount: number
+  /** "Próximos cierres": from tomorrow on. */
+  closings: number
+  /** "Gestiones que vencen". */
+  gestiones: number
+}
+
 /**
- * "Cribal · {companyName} — {headline} · {dd/mm}". The headline is the relevant
- * count when there are relevants, otherwise the new-tender count; niches are
- * appended only when some were detected. No emoji.
+ * "Cribal · {companyName} — 3 oportunidades nuevas · 2 cierres próximos ·
+ * 1 gestión por vencer": what the e-mail carries, only the non-empty parts.
+ * Never a countdown ("Cierra en 1 día") — closings are counted, not timed.
  */
-export function buildSubject(
-  companyName: string,
-  relevantCount: number,
-  newCount: number,
-  nicheCount: number,
-  date: Date
-): string {
-  let headline: string
-  if (relevantCount > 0) {
-    headline = `${relevantCount} relevante${relevantCount === 1 ? '' : 's'}`
-  } else {
-    headline = `${newCount} nuevo${newCount === 1 ? '' : 's'} llamado${newCount === 1 ? '' : 's'}`
-  }
-  if (nicheCount > 0) {
-    headline += ` · ${nicheCount} nicho${nicheCount === 1 ? '' : 's'}`
-  }
-  return `Cribal · ${companyName} — ${headline} · ${shortDate(date)}`
+export function buildSubject(companyName: string, counts: DigestCounts): string {
+  const plural = (n: number, one: string, many: string) => `${n} ${n === 1 ? one : many}`
+  const parts: string[] = []
+  if (counts.relevant > 0) parts.push(plural(counts.relevant, 'oportunidad nueva', 'oportunidades nuevas'))
+  else if (counts.newCount > 0) parts.push(plural(counts.newCount, 'llamado nuevo', 'llamados nuevos'))
+  if (counts.closings > 0) parts.push(plural(counts.closings, 'cierre próximo', 'cierres próximos'))
+  if (counts.gestiones > 0) parts.push(plural(counts.gestiones, 'gestión por vencer', 'gestiones por vencer'))
+  return `Cribal · ${companyName} — ${parts.join(' · ') || 'Resumen del día'}`
 }
 
 // ---------------------------------------------------------------------------
@@ -224,7 +190,7 @@ function byClosingThenScore(
   return (b.score ?? 0) - (a.score ?? 0)
 }
 
-// --- "Cierran pronto" --------------------------------------------------------
+// --- "Próximos cierres" (from tomorrow; today's are in the morning e-mail) ----
 
 function renderUrgentItem(opp: Opportunity, itemNames: Map<string, string[]>, now: Date): string {
   const closing = opp.closingDate ? escapeHtml(formatClosingDateTime(opp.closingDate)) : ''
@@ -255,12 +221,12 @@ function renderUrgentSection(
   const items = [...urgent]
     .sort(byClosingThenScore)
     .map((opp) => renderUrgentItem(opp, itemNames, now))
-    .join('<div style="height:1px;background:#fecaca;margin:14px 0;"></div>')
+    .join('<div style="height:1px;background:#e2e8f0;margin:14px 0;"></div>')
   return `
-      <table role="presentation" width="100%" cellpadding="0" cellspacing="0" border="0" style="margin-bottom:24px;">
+      <table role="presentation" width="100%" cellpadding="0" cellspacing="0" border="0" style="margin:24px 0;">
         <tr>
-          <td style="background:#fef2f2;border-left:4px solid #dc2626;border-radius:8px;padding:16px;">
-            <div style="font-size:12px;font-weight:700;letter-spacing:0.5px;color:#dc2626;margin-bottom:12px;">CIERRAN PRONTO</div>
+          <td style="background:#f8fafc;border-left:4px solid #0c1e3c;border-radius:8px;padding:16px;">
+            <div style="font-size:12px;font-weight:700;letter-spacing:0.5px;color:#0c1e3c;margin-bottom:12px;">PRÓXIMOS CIERRES (${urgent.length})</div>
             ${items}
           </td>
         </tr>
@@ -417,6 +383,28 @@ function renderOtherSection(
   return `${heading}${shown.map((card) => renderOtherCard(card, now)).join('')}${more}`
 }
 
+// --- "Gestiones que vencen" -------------------------------------------------
+
+function gestionLine(g: GestionItem, now: Date): string {
+  return `${g.title} · ${dueLabel(g.dueAt, now)} · ${g.ref}`
+}
+
+function renderGestionesSection(gestiones: readonly GestionItem[], now: Date): string {
+  if (gestiones.length === 0) return ''
+  const rows = gestiones
+    .map(
+      (g) => `
+        <div style="padding:8px 0;border-top:1px solid #e0f2fe;font-size:14px;color:#0c1e3c;">
+          ${g.exclusionary ? '<span style="display:inline-block;font-size:11px;font-weight:700;color:#b91c1c;background:#fee2e2;padding:2px 6px;border-radius:4px;margin-right:6px;">Excluyente</span>' : ''}<a href="${getSiteUrl()}/oportunidades/${g.opportunityId}?tab=propuesta" target="_blank" style="color:#0c1e3c;text-decoration:none;">${escapeHtml(gestionLine(g, now))}</a>
+        </div>`
+    )
+    .join('')
+  return `
+      <div style="font-size:18px;font-weight:700;color:#0c1e3c;margin:24px 0 8px 0;">Gestiones que vencen (${gestiones.length})</div>
+      <div style="font-size:12px;color:#64748b;margin-bottom:4px;">En los próximos ${GESTION_BUSINESS_DAYS} días hábiles, de los llamados que estás procesando. Marcalas como hechas en la pestaña Propuesta.</div>
+      ${rows}`
+}
+
 function nicheCategoryLabel(category: NicheCategory): string {
   return NICHE_CATEGORY_LABELS[category]
 }
@@ -454,8 +442,12 @@ export interface DigestRenderOptions {
   now?: Date
   /** One-click link to manage/stop notifications (shown in the footer). */
   unsubscribeUrl?: string
+  /** "Gestiones que vencen" (from tomorrow through the 3rd business day). */
+  gestiones?: GestionItem[]
 }
 
+// Order: 1) new opportunities (relevant cards, then the other new tenders),
+// 2) "Próximos cierres", 3) "Gestiones que vencen", then niches.
 function renderContent(
   relevant: Opportunity[],
   others: NormalizedTender[],
@@ -463,14 +455,16 @@ function renderContent(
   niches: NicheDigestItem[],
   itemNames: Map<string, string[]>,
   otherOpps: Map<string, Opportunity>,
-  now: Date
+  now: Date,
+  gestiones: readonly GestionItem[]
 ): string {
   return `
   <tr>
     <td style="background:#ffffff;padding:24px 28px;">
-      ${renderUrgentSection(urgent, itemNames, now)}
       ${renderRelevantSection(relevant, itemNames, now)}
       ${renderOtherSection(others, otherOpps, itemNames, now)}
+      ${renderUrgentSection(urgent, itemNames, now)}
+      ${renderGestionesSection(gestiones, now)}
       ${renderNichesSection(niches)}
     </td>
   </tr>`
@@ -505,7 +499,8 @@ export function buildDigestHtml(
       niches,
       itemNames,
       otherOpps,
-      now
+      now,
+      options.gestiones ?? []
     )}
     ${renderFooter(footerNote)}
   `)
@@ -517,7 +512,7 @@ export function buildDigestHtml(
 
 function urgentTextLines(urgent: Opportunity[], itemNames: Map<string, string[]>, now: Date): string[] {
   if (urgent.length === 0) return []
-  const lines = ['CIERRAN PRONTO']
+  const lines = [`PRÓXIMOS CIERRES (${urgent.length})`]
   for (const opp of [...urgent].sort(byClosingThenScore)) {
     const closing = opp.closingDate ? formatClosingDateTime(opp.closingDate) : ''
     const countdown = opp.closingDate ? closingLabel(opp.closingDate, now) : ''
@@ -573,6 +568,16 @@ function otherTextLines(
   return lines
 }
 
+function gestionesTextLines(gestiones: readonly GestionItem[], now: Date): string[] {
+  if (gestiones.length === 0) return []
+  const lines = [`GESTIONES QUE VENCEN (${gestiones.length})`]
+  for (const g of gestiones) {
+    lines.push(`- ${g.exclusionary ? '[Excluyente] ' : ''}${gestionLine(g, now)}`)
+    lines.push(`  ${getSiteUrl()}/oportunidades/${g.opportunityId}?tab=propuesta`)
+  }
+  return lines
+}
+
 function nichesTextLines(niches: NicheDigestItem[]): string[] {
   if (niches.length === 0) return []
   const lines = [`NICHOS DETECTADOS (${niches.length})`]
@@ -605,9 +610,10 @@ export function buildDigestText(
   const blocks: string[][] = [
     [`Cribal — ${company.companyName}`, dateLabel],
     [`${newToday} llamados nuevos · ${relevantCount} relevantes · ${totalFound} encontrados en total`],
-    urgentTextLines(urgentOpportunities, itemNames, now),
     relevantTextLines(savedOpportunities, itemNames, now),
     otherTextLines(otherTenders, otherOpps, itemNames, now),
+    urgentTextLines(urgentOpportunities, itemNames, now),
+    gestionesTextLines(options.gestiones ?? [], now),
     nichesTextLines(niches),
     ['—', `Abrir Cribal: ${getSiteUrl()}/tablero`, 'Inteligencia de oportunidades'],
   ]
@@ -618,6 +624,23 @@ export function buildDigestText(
     .filter((b) => b.length > 0)
     .map((b) => b.join('\n'))
     .join('\n\n')
+}
+
+/**
+ * Why the digest is not sent (null = send): nothing in any section, or the
+ * "only when relevant" mode with no relevant match and nothing due. Pure.
+ */
+export function digestSkipReason(c: {
+  relevant: number
+  others: number
+  closings: number
+  gestiones: number
+  onlyWhenRelevant: boolean
+}): string | null {
+  const due = c.closings + c.gestiones > 0
+  if (c.relevant === 0 && c.others === 0 && !due) return 'sin oportunidades nuevas, cierres ni gestiones'
+  if (c.onlyWhenRelevant && c.relevant === 0 && !due) return 'sin relevantes, cierres ni gestiones (modo solo relevantes)'
+  return null
 }
 
 /**
@@ -638,7 +661,6 @@ export async function sendDigest(
   // already passed at send time) or discarded/archived tender must never appear
   // in the email nor be counted. Unknown closing date → treated as open.
   const relevant = savedOpportunities.filter((o) => isOpportunityStillOpen(o, now))
-  const hasRelevant = relevant.length > 0
   const relevantDropped = savedOpportunities.length - relevant.length
 
   // Section 2 ("otros nuevos") lists classified tenders not shown as relevant. A
@@ -674,43 +696,40 @@ export async function sendDigest(
     console.log(`[CRIBAL][EMAIL] descartadas_en_digest=${digestDropped} (run ${runId})`)
   }
 
-  // "Algo que importa" = a new relevant opportunity, or a closing reminder due
-  // for an opportunity the user is working on.
-  const dueReminders = await getDueClosingReminders(company.id)
-  const hasReminderDue = dueReminders.length > 0
-
-  // In "only when relevant" mode, send only when there is a relevant match or a
-  // closing reminder is due.
-  if (company.emailOnlyWhenRelevant && !hasRelevant && !hasReminderDue) {
-    console.log(
-      `[CRIBAL][EMAIL] Omitiendo email para ${company.companyName} — sin relevantes ni recordatorios y modo solo-relevantes activo (run ${runId})`
-    )
-    return
-  }
-
-  // Nothing worth an email: no relevant, no visible new tender (after dropping
-  // hidden/closed ones), and no reminder due.
-  if (!hasRelevant && otherTenders.length === 0 && !hasReminderDue) {
-    console.log(
-      `[CRIBAL][EMAIL] Sin oportunidades, llamados nuevos ni recordatorios — no se envía email (run ${runId})`
-    )
-    return
-  }
-
-  // Urgent section: opportunities closing within 3 business days that have NOT
-  // already closed by the moment the email is sent.
+  // "Próximos cierres": open calls closing from TOMORROW through the 3rd
+  // business day (today's closings go in the 09:00 "Cierran hoy" e-mail).
   const urgentOpportunities = (await getUrgentOpportunities(company.id)).filter(
     (opp) =>
       opp.closingDate !== null &&
       !isClosingInPast(opp.closingDate, now) &&
-      getBusinessDaysUntilClosing(opp.closingDate) <= 3
+      !isClosingToday(opp.closingDate, now) &&
+      getBusinessDaysUntilClosing(opp.closingDate, now) <= 3
   )
+  // "Gestiones que vencen" of the calls being worked on (trusted dates, not marked).
+  const gestiones = dueGestiones(await loadGestionSources(company.id), 'next', now)
+
+  const skip = digestSkipReason({
+    relevant: relevant.length,
+    others: otherTenders.length,
+    closings: urgentOpportunities.length,
+    gestiones: gestiones.length,
+    onlyWhenRelevant: company.emailOnlyWhenRelevant,
+  })
+  if (skip) {
+    console.log(`[CRIBAL][EMAIL] No se envía el resumen de ${company.companyName}: ${skip} (run ${runId})`)
+    return
+  }
 
   const relevantCount = relevant.length
   // Counts never include discarded/closed tenders: the new-llamados headline and
   // the "Total encontrados" stat are based on what is actually shown.
   const newCount = relevantCount + otherTenders.length
-  const subject = buildSubject(company.companyName, relevantCount, newCount, niches.length, now)
+  const subject = buildSubject(company.companyName, {
+    relevant: relevantCount,
+    newCount,
+    closings: urgentOpportunities.length,
+    gestiones: gestiones.length,
+  })
 
   // Item names for the pedido titles (same grouping as the lists), loaded once
   // for every opportunity we render: relevant + urgent + the saved opps behind
@@ -736,6 +755,7 @@ export async function sendDigest(
       otherOpps,
       now,
       unsubscribeUrl: unsubscribeUrl(unsubTarget),
+      gestiones,
     }
     const html = buildDigestHtml(
       relevant,
@@ -769,15 +789,7 @@ export async function sendDigest(
     })
   }
 
-  // Mark the closing reminders included in this email so they are not repeated.
-  for (const { opp, stage } of dueReminders) {
-    await prisma.opportunity.update({
-      where: { id: opp.id },
-      data: stage === '1d' ? { closeReminder1dSentAt: now } : { closeReminder3dSentAt: now },
-    })
-  }
-
   console.log(
-    `[CRIBAL][EMAIL] Email enviado a ${company.notificationEmails.join(', ')} — ${relevantCount} relevantes, ${otherTenders.length} otros nuevos, ${dueReminders.length} recordatorios`
+    `[CRIBAL][EMAIL] Email enviado a ${company.notificationEmails.join(', ')} — ${relevantCount} relevantes, ${otherTenders.length} otros nuevos, ${urgentOpportunities.length} cierres próximos, ${gestiones.length} gestiones`
   )
 }

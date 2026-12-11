@@ -92,6 +92,29 @@ export function opportunityCallLabel(
   return [type, number].filter(Boolean).join(' ')
 }
 
+/** Initials of the usual tender types ("Compra Directa" → "CD"); others keep their first word. */
+const TYPE_INITIALS: [RegExp, string][] = [
+  [/^compra directa/i, 'CD'],
+  [/^licitaci[oó]n abreviada/i, 'LA'],
+  [/^licitaci[oó]n p[uú]blica/i, 'LP'],
+  [/^concurso de precios/i, 'CP'],
+  [/^compra por excepci[oó]n/i, 'CE'],
+  [/^convenio marco/i, 'CM'],
+  [/^pedido de precios|^pfi/i, 'PFI'],
+]
+
+/**
+ * The short reference of a call for e-mail lines: "CD 7044/2026 Corte
+ * Electoral" (type initials, number, organismo cut at a word).
+ */
+export function opportunityShortRef(opp: Pick<OpportunityLabelFields, 'title' | 'tenderType' | 'organismo'>, organismoMax = 40): string {
+  const number = extractCallNumber(opp.title)
+  const type = resolveTenderType(opp.tenderType, opp.title)
+  const initials = type ? (TYPE_INITIALS.find(([re]) => re.test(type))?.[1] ?? type.split(/\s+/)[0]) : ''
+  const organismo = opp.organismo?.trim() ? truncateAtWord(opp.organismo.trim(), organismoMax) : ''
+  return [[initials, number].filter(Boolean).join(' '), organismo].filter(Boolean).join(' ')
+}
+
 // ---------------------------------------------------------------------------
 // "Pedido": what is actually being requested (never the organismo)
 // ---------------------------------------------------------------------------
