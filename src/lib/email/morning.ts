@@ -4,6 +4,7 @@ import { prisma } from '@/lib/db/prisma'
 import { addCivilDays, isClosingInPast, montevideoToday } from '@/lib/dates'
 import { closingColor, closingLabel } from '@/lib/closing-label'
 import { truncateAtWord } from '@/lib/format'
+import { plural } from '@/lib/text/plural'
 import { opportunityPedido, opportunityShortRef } from '@/lib/opportunities/opportunity-labels'
 import { loadPedidoItemNames } from '@/lib/opportunities/pedido-items'
 import { hasAccessHolders } from '@/lib/pipeline/access-holders'
@@ -93,9 +94,9 @@ export function buildMorningSubject(batch: MorningBatch): string {
   const gestiones = batch.sections.reduce((n, s) => n + s.gestiones.length, 0)
   let what: string
   if (closings.length === 1) what = `Cierra hoy: ${truncateAtWord(closings[0].pedido, 70)}`
-  else if (closings.length > 1) what = `Cierran hoy: ${closings.length} llamados`
-  else what = `Vence hoy: ${gestiones} ${gestiones === 1 ? 'gestión' : 'gestiones'}`
-  if (closings.length > 0 && gestiones > 0) what += ` · ${gestiones} ${gestiones === 1 ? 'gestión' : 'gestiones'}`
+  else if (closings.length > 1) what = `Cierran hoy: ${plural(closings.length, 'llamado', 'llamados')}`
+  else what = `Vence hoy: ${plural(gestiones, 'gestión', 'gestiones')}`
+  if (closings.length > 0 && gestiones > 0) what += ` · ${plural(gestiones, 'gestión', 'gestiones')}`
   return `Cribal · ${who} — ${what}`
 }
 

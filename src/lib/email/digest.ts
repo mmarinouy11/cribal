@@ -16,6 +16,7 @@ import { loadPedidoItemNames } from '../opportunities/pedido-items'
 import { closingColor, closingLabel } from '@/lib/closing-label'
 import { isClosingToday } from '@/lib/urgency-utils'
 
+import { plural, pluralWord } from '@/lib/text/plural'
 import { formatRelativeTime, repairCutText, SUMMARY_MAX_CHARS, truncateAtWord } from '../format'
 import { getSiteUrl } from '@/lib/site-url'
 import { getEmailFrom, getEmailReplyTo } from './sender'
@@ -113,13 +114,17 @@ export interface DigestCounts {
  * Never a countdown ("Cierra en 1 día") — closings are counted, not timed.
  */
 export function buildSubject(companyName: string, counts: DigestCounts): string {
-  const plural = (n: number, one: string, many: string) => `${n} ${n === 1 ? one : many}`
   const parts: string[] = []
   if (counts.relevant > 0) parts.push(plural(counts.relevant, 'oportunidad nueva', 'oportunidades nuevas'))
   else if (counts.newCount > 0) parts.push(plural(counts.newCount, 'llamado nuevo', 'llamados nuevos'))
   if (counts.closings > 0) parts.push(plural(counts.closings, 'cierre próximo', 'cierres próximos'))
   if (counts.gestiones > 0) parts.push(plural(counts.gestiones, 'gestión por vencer', 'gestiones por vencer'))
   return `Cribal · ${companyName} — ${parts.join(' · ') || 'Resumen del día'}`
+}
+
+/** "1 llamado nuevo · 1 relevante · 1 encontrado" (the text version's header line). Pure. */
+export function digestHeadline(newToday: number, relevant: number, found: number): string {
+  return [plural(newToday, 'llamado nuevo', 'llamados nuevos'), plural(relevant, 'relevante', 'relevantes'), plural(found, 'encontrado', 'encontrados')].join(' · ')
 }
 
 // ---------------------------------------------------------------------------
@@ -140,9 +145,9 @@ function renderStats(totalFound: number, newToday: number, relevantCount: number
     <td style="background-color:#0c1e3c;padding:0 28px 20px;">
       <table role="presentation" width="100%" cellpadding="0" cellspacing="0" border="0">
         <tr>
-          ${cell(totalFound, 'Total encontrados', '#ffffff', false)}
-          ${cell(newToday, 'Nuevos hoy', '#ffffff', true)}
-          ${cell(relevantCount, 'Relevantes', '#06b6d4', false)}
+          ${cell(newToday, pluralWord(newToday, 'Llamado nuevo', 'Llamados nuevos'), '#ffffff', false)}
+          ${cell(relevantCount, pluralWord(relevantCount, 'Relevante', 'Relevantes'), '#06b6d4', true)}
+          ${cell(totalFound, pluralWord(totalFound, 'Encontrado', 'Encontrados'), '#ffffff', false)}
         </tr>
       </table>
     </td>
@@ -282,10 +287,8 @@ function renderRelevantSection(
   itemNames: Map<string, string[]>,
   now: Date
 ): string {
-  if (relevant.length === 0) {
-    // No empty block — just one explanatory line.
-    return `<div style="font-size:14px;color:#64748b;margin-bottom:8px;">Sin oportunidades relevantes hoy. Abajo, los llamados nuevos del período.</div>`
-  }
+  // No empty section.
+  if (relevant.length === 0) return ''
   const ordered = [...relevant].sort(byClosingThenScore)
   return `
       <div style="font-size:18px;font-weight:700;color:#0c1e3c;margin:0 0 16px 0;">Relevantes para postular (${relevant.length})</div>
@@ -370,16 +373,15 @@ function renderOtherSection(
   itemNames: Map<string, string[]>,
   now: Date
 ): string {
+  // No empty section.
+  if (others.length === 0) return ''
   const heading = `<div style="font-size:18px;font-weight:700;color:#0c1e3c;margin:24px 0 8px 0;">Otros llamados nuevos (${others.length})</div>`
-  if (others.length === 0) {
-    return `${heading}<div style="font-size:14px;color:#64748b;">No hay otros llamados nuevos hoy.</div>`
-  }
   const cards = others.map((t) => toOtherCard(t, otherOpps, itemNames)).sort(byClosingThenScore)
   const shown = cards.slice(0, MAX_OTHER_TENDERS)
   const rest = cards.length - shown.length
   const more =
     rest > 0
-      ? `<div style="padding-top:12px;"><a href="${getSiteUrl()}/oportunidades" target="_blank" style="font-size:13px;font-weight:600;color:#06b6d4;text-decoration:none;">y ${rest} llamado${rest === 1 ? '' : 's'} más — ver todos en Cribal →</a></div>`
+      ? `<div style="padding-top:12px;"><a href="${getSiteUrl()}/oportunidades" target="_blank" style="font-size:13px;font-weight:600;color:#06b6d4;text-decoration:none;">y ${plural(rest, 'llamado', 'llamados')} más — ver todos en Cribal →</a></div>`
       : ''
   return `${heading}${shown.map((card) => renderOtherCard(card, now)).join('')}${more}`
 }
@@ -419,7 +421,7 @@ function renderNicheItem(niche: NicheDigestItem): string {
         <tr>
           <td style="border:1px solid #e0f2fe;border-left:4px solid #8b5cf6;border-radius:8px;padding:14px;background:#ffffff;">
             <div style="font-size:15px;font-weight:600;color:#0c1e3c;">${escapeHtml(niche.label)}</div>
-            <div style="font-size:13px;color:#64748b;margin-top:4px;">${category} · ${niche.failureCount} llamado${niche.failureCount === 1 ? '' : 's'} fallido${niche.failureCount === 1 ? '' : 's'} · último ${relative}</div>
+            <div style="font-size:13px;color:#64748b;margin-top:4px;">${category} · ${plural(niche.failureCount, 'llamado fallido', 'llamados fallidos')} · último ${relative}</div>
             <div style="margin-top:6px;"><a href="${link}" target="_blank" style="font-size:13px;font-weight:600;color:#06b6d4;text-decoration:none;">Ver nicho →</a></div>
           </td>
         </tr>
@@ -527,9 +529,7 @@ function urgentTextLines(urgent: Opportunity[], itemNames: Map<string, string[]>
 }
 
 function relevantTextLines(relevant: Opportunity[], itemNames: Map<string, string[]>, now: Date): string[] {
-  if (relevant.length === 0) {
-    return ['Sin oportunidades relevantes hoy. Abajo, los llamados nuevos del período.']
-  }
+  if (relevant.length === 0) return []
   const lines = [`RELEVANTES PARA POSTULAR (${relevant.length})`]
   for (const opp of [...relevant].sort(byClosingThenScore)) {
     const countdown = opp.closingDate ? closingLabel(opp.closingDate, now) : UNKNOWN_CLOSING_LABEL
@@ -547,11 +547,8 @@ function otherTextLines(
   itemNames: Map<string, string[]>,
   now: Date
 ): string[] {
+  if (others.length === 0) return []
   const lines = [`OTROS LLAMADOS NUEVOS (${others.length})`]
-  if (others.length === 0) {
-    lines.push('No hay otros llamados nuevos hoy.')
-    return lines
-  }
   const cards = others.map((t) => toOtherCard(t, otherOpps, itemNames)).sort(byClosingThenScore)
   const shown = cards.slice(0, MAX_OTHER_TENDERS)
   for (const card of shown) {
@@ -565,7 +562,7 @@ function otherTextLines(
     lines.push(`  Ver en ARCE: ${card.arceUrl}`)
   }
   const rest = cards.length - shown.length
-  if (rest > 0) lines.push(`y ${rest} llamado${rest === 1 ? '' : 's'} más: ${getSiteUrl()}/oportunidades`)
+  if (rest > 0) lines.push(`y ${plural(rest, 'llamado', 'llamados')} más: ${getSiteUrl()}/oportunidades`)
   return lines
 }
 
@@ -584,7 +581,7 @@ function nichesTextLines(niches: NicheDigestItem[]): string[] {
   const lines = [`NICHOS DETECTADOS (${niches.length})`]
   for (const niche of niches) {
     lines.push(
-      `- ${niche.label} — ${nicheCategoryLabel(niche.category)} · ${niche.failureCount} llamado${niche.failureCount === 1 ? '' : 's'} fallido${niche.failureCount === 1 ? '' : 's'}`
+      `- ${niche.label} — ${nicheCategoryLabel(niche.category)} · ${plural(niche.failureCount, 'llamado fallido', 'llamados fallidos')}`
     )
     lines.push(`  Ver nicho: ${getSiteUrl()}/nichos/${niche.id}`)
   }
@@ -610,7 +607,7 @@ export function buildDigestText(
 
   const blocks: string[][] = [
     [`Cribal — ${company.companyName}`, dateLabel],
-    [`${newToday} llamados nuevos · ${relevantCount} relevantes · ${totalFound} encontrados en total`],
+    [digestHeadline(newToday, relevantCount, totalFound)],
     relevantTextLines(savedOpportunities, itemNames, now),
     otherTextLines(otherTenders, otherOpps, itemNames, now),
     urgentTextLines(urgentOpportunities, itemNames, now),
@@ -625,6 +622,21 @@ export function buildDigestText(
     .filter((b) => b.length > 0)
     .map((b) => b.join('\n'))
     .join('\n\n')
+}
+
+/**
+ * "Próximos cierres": open calls closing from TOMORROW through the 3rd
+ * business day, except those the digest already shows as new. Pure.
+ */
+export function upcomingClosings(candidates: readonly Opportunity[], shownIds: ReadonlySet<string>, now: Date): Opportunity[] {
+  return candidates.filter(
+    (opp) =>
+      !shownIds.has(opp.id) &&
+      opp.closingDate !== null &&
+      !isClosingInPast(opp.closingDate, now) &&
+      !isClosingToday(opp.closingDate, now) &&
+      getBusinessDaysUntilClosing(opp.closingDate, now) <= 3
+  )
 }
 
 /**
@@ -716,13 +728,15 @@ export async function prepareDigest(
 
   // "Próximos cierres": open calls closing from TOMORROW through the 3rd
   // business day (today's closings go in the 09:00 "Cierran hoy" e-mail).
-  const urgentOpportunities = (await getUrgentOpportunities(company.id, now)).filter(
-    (opp) =>
-      opp.closingDate !== null &&
-      !isClosingInPast(opp.closingDate, now) &&
-      !isClosingToday(opp.closingDate, now) &&
-      getBusinessDaysUntilClosing(opp.closingDate, now) <= 3
-  )
+  // An opportunity already shown as new (relevant card or "otros nuevos" row) is not repeated.
+  const shownIds = new Set([
+    ...relevant.map((o) => o.id),
+    ...otherTenders.flatMap((t) => {
+      const saved = otherOpps.get(t.opportunityId)
+      return saved ? [saved.id] : []
+    }),
+  ])
+  const urgentOpportunities = upcomingClosings(await getUrgentOpportunities(company.id, now), shownIds, now)
   // "Gestiones que vencen" of the calls being worked on (trusted dates, not marked).
   const gestiones = dueGestiones(await loadGestionSources(company.id), 'next', now)
 
@@ -773,7 +787,12 @@ export async function prepareDigest(
   return {
     skip: null,
     messages,
-    summary: `${relevantCount} relevantes, ${otherTenders.length} otros nuevos, ${urgentOpportunities.length} cierres próximos, ${gestiones.length} gestiones`,
+    summary: [
+      plural(relevantCount, 'relevante', 'relevantes'),
+      plural(otherTenders.length, 'otro nuevo', 'otros nuevos'),
+      plural(urgentOpportunities.length, 'cierre próximo', 'cierres próximos'),
+      plural(gestiones.length, 'gestión', 'gestiones'),
+    ].join(', '),
   }
 }
 

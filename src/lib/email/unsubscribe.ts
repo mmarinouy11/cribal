@@ -35,9 +35,16 @@ function sign(payloadB64: string, key: string): string {
   return b64url(createHmac('sha256', key).update(payloadB64).digest())
 }
 
-/** Build a signed token for an unsubscribe target. */
+let warnedNoSecret = false
+
+/** Build a signed token for an unsubscribe target (HMAC-SHA256 with the server secret). */
 export function signUnsubscribeToken(target: UnsubscribeTarget): string {
   const key = secret()
+  if (!key && !warnedNoSecret) {
+    // Never verifiable (verify refuses an empty key): the link would not work.
+    warnedNoSecret = true
+    console.error('[CRIBAL][EMAIL] NEXTAUTH_SECRET / CRON_SECRET no definidos: los enlaces de baja no van a funcionar')
+  }
   const payloadB64 = b64url(Buffer.from(JSON.stringify(target), 'utf8'))
   return `${payloadB64}.${sign(payloadB64, key)}`
 }

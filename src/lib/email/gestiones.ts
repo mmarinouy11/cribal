@@ -9,7 +9,8 @@ import type { CheckStatus } from '@/lib/compliance/checks'
 // (PROCESANDO / PENDIENTE_RESPUESTA) — the site visit, the questions deadline
 // and the deadlines of EXTERNAL requirements — that are trusted (the value is
 // in its citation, ARCE's, or calculated; lib/tender-conditions/arce-dates.ts),
-// not marked Hecho / No aplica, and due in the window. Excluyentes first. Pure.
+// not marked Hecho / No aplica, due in the window and not at the very date and
+// time of the call's closing (that is the closing itself). Excluyentes first. Pure.
 
 /** One call being worked on, with its conditions as shown (reconciled with ARCE). */
 export interface GestionSource {
@@ -20,6 +21,8 @@ export interface GestionSource {
   checks: ReadonlyMap<string, { status: CheckStatus }>
   /** ARCE's "Aclaraciones hasta" (wall ISO), which wins over the pliego's questions deadline. */
   arceClarifications: string | null
+  /** The call's closing (wall ISO): a step due exactly then is the closing itself, not a gestión of its own. */
+  closing?: string | null
 }
 
 export interface GestionItem {
@@ -86,6 +89,8 @@ export function dueGestiones(sources: readonly GestionSource[], window: GestionW
     const c = s.conditions
     const push = (title: string, dueAt: string, exclusionary: boolean) => {
       if (!inWindow(dueAt, window, now)) return
+      // Due at the very date and time of the closing: it is handing in the offer (already "Cierra …").
+      if (s.closing && dueAt.includes('T') && dueAt.slice(0, 16) === s.closing.slice(0, 16)) return
       if (out.some((i) => i.opportunityId === s.opportunityId && i.dueAt === dueAt && i.title === title)) return
       out.push({ opportunityId: s.opportunityId, ref: s.ref, title, dueAt, exclusionary })
     }

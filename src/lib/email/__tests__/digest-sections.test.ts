@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict'
 import test from 'node:test'
 import { OpportunityStatus, type CompanyConfig, type Opportunity } from '@prisma/client'
-import { buildDigestHtml, buildDigestText, buildSubject, digestSkipReason } from '../digest'
+import { buildDigestHtml, buildDigestText, buildSubject, digestSkipReason, upcomingClosings } from '../digest'
 import { dueGestiones, dueLabel, type GestionSource } from '../gestiones'
 import { opportunityShortRef } from '@/lib/opportunities/opportunity-labels'
 import type { StoredConditions } from '@/lib/tender-conditions/stored'
@@ -89,6 +89,14 @@ test('gestiones (digest): trusted, not marked, EXTERNAL, from tomorrow through 3
   assert.deepEqual(dueGestiones([corte], 'today', new Date('2026-12-09T21:00:00Z')), []) // 18:00: already past
 })
 
+test('a step due at the very date and time of the closing is not a gestión (it is the closing)', () => {
+  const withClosing = { ...corte, closing: '2026-12-10T10:00' }
+  assert.ok(!dueGestiones([withClosing], 'next', now).some((i) => i.title === 'Visita obligatoria'))
+  // Same day, another time: still listed; a date-only step on the closing day too.
+  assert.ok(dueGestiones([{ ...corte, closing: '2026-12-10T11:00' }], 'next', now).some((i) => i.title === 'Visita obligatoria'))
+  assert.ok(dueGestiones([{ ...corte, closing: '2026-12-11T11:00' }], 'next', now).some((i) => i.title === 'Inscripción en RUPE'))
+})
+
 test('short reference of a call: "CD 7044/2026 Corte Electoral"', () => {
   assert.equal(
     opportunityShortRef({ title: 'Compra Directa 7044/2026', tenderType: 'Compra Directa', organismo: 'Corte Electoral' }),
@@ -159,4 +167,36 @@ test('order: new opportunities, then próximos cierres, then gestiones (html and
   }
   // The closing in 8 business days is not red.
   assert.ok(!/color:#(?:dc2626|ef4444);[^"]*">Cierra en 8/.test(html))
+})
+
+test('próximos cierres: from tomorrow through 3 business days, never repeating an opportunity shown as new (1394219, 11/12)', () => {
+  const o = (id: string, at: string | null) => ({ id, closingDate: at ? wall(at) : null }) as unknown as Opportunity
+  const armada = o('armada-1394219', '2026-12-11T10:00')
+  const list = [armada, o('hoy', '2026-12-09T17:00'), o('viernes', '2026-12-11T12:00'), o('lunes', '2026-12-14T12:00'), o('martes', '2026-12-15T12:00'), o('sin-fecha', null)]
+  assert.deepEqual(upcomingClosings(list, new Set(), now).map((x) => x.id), ['armada-1394219', 'viernes', 'lunes'])
+  assert.deepEqual(upcomingClosings(list, new Set(['armada-1394219']), now).map((x) => x.id), ['viernes', 'lunes'])
+})
+
+test('no empty sections: no "(0)" heading nor "No hay …" filler (html and text)', () => {
+  const company = { companyName: 'Visuar Uruguay' } as unknown as CompanyConfig
+  const closingSoon = {
+    id: 'cierra',
+    opportunityId: 'arce|2',
+    title: 'Heladeras',
+    objectDescription: 'Heladeras',
+    status: OpportunityStatus.PROCESANDO,
+    closingDate: wall('2026-12-11T11:00'),
+    score: 7,
+    organismo: 'OSE',
+    url: 'https://www.comprasestatales.gub.uy/consultas/detalle/id/2',
+  } as unknown as Opportunity
+  // Only a closing: no relevant, no other new tenders, no gestiones.
+  const html = buildDigestHtml([], [], [closingSoon], [], company, '9 de diciembre', 0, { now })
+  const text = buildDigestText([], [], [closingSoon], [], company, '9 de diciembre', 0, { now })
+  for (const body of [html, text]) {
+    assert.ok(!/\(0\)/.test(body), 'empty section heading')
+    assert.ok(!/No hay otros|Sin oportunidades relevantes/i.test(body))
+    assert.ok(!/OTROS LLAMADOS NUEVOS|Otros llamados nuevos|Relevantes para postular|RELEVANTES PARA POSTULAR|Gestiones que vencen|GESTIONES QUE VENCEN/.test(body))
+    assert.ok(/PR[ÓO]XIMOS CIERRES \(1\)/.test(body))
+  }
 })

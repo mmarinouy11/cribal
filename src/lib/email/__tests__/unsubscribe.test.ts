@@ -99,3 +99,30 @@ test('removeEmailFromList removes only the target address and is idempotent', ()
   // Unknown address: no change.
   assert.deepEqual(removeEmailFromList(list, 'nobody@example.com'), list)
 })
+
+test('a token without its signature (the base64 payload alone, or with an empty signature) is rejected', () => {
+  for (const target of [newsletter, digest, { t: 'digests', companyIds: ['a', 'b'], email: 'ana@example.com' } as UnsubscribeTarget]) {
+    const [payload] = signUnsubscribeToken(target).split('.')
+    // What the digest text shows before the dot: {"t":"digest","companyId":…,"email":…} in base64.
+    assert.equal(verifyUnsubscribeToken(payload), null)
+    assert.equal(verifyUnsubscribeToken(`${payload}.`), null)
+    const raw = Buffer.from(JSON.stringify(target), 'utf8').toString('base64url')
+    assert.equal(verifyUnsubscribeToken(raw), null)
+  }
+})
+
+test('a consolidated (morning) token with other companies swapped in fails verification', () => {
+  const target: UnsubscribeTarget = { t: 'digests', companyIds: ['visuar'], email: 'ana@example.com' }
+  const [, sig] = signUnsubscribeToken(target).split('.')
+  const forged = Buffer.from(JSON.stringify({ ...target, companyIds: ['visuar', 'otra'] }), 'utf8').toString('base64url')
+  assert.equal(verifyUnsubscribeToken(`${forged}.${sig}`), null)
+})
+
+test('every unsubscribe link (digest, morning, newsletter) carries a valid HMAC signature', () => {
+  for (const target of [newsletter, digest, { t: 'digests', companyIds: ['a', 'b'], email: 'x@y.uy' } as UnsubscribeTarget]) {
+    const token = decodeURIComponent(new URL(unsubscribeUrl(target)).searchParams.get('token') ?? '')
+    const [payload, sig] = token.split('.')
+    assert.ok(payload && sig && sig.length >= 43, 'signature present (SHA-256, base64url)')
+    assert.deepEqual(verifyUnsubscribeToken(token), target)
+  }
+})
