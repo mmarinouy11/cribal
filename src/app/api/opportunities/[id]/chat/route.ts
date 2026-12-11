@@ -14,7 +14,7 @@ import { extractPliego } from '@/lib/pliego/extractor'
 import { formatClosingDateTime, formatWallDate } from '@/lib/dates'
 import type { TenderItem } from '@/lib/scraper/arce-parser'
 import { loadTenderConditions } from '@/lib/tender-conditions/load'
-import { conditionsPromptText } from '@/lib/tender-conditions/view'
+import { conditionsPromptText, usableConditions } from '@/lib/tender-conditions/view'
 
 // The chat calls Claude and may fetch/parse a PDF — keep it on the Node runtime.
 export const runtime = 'nodejs'
@@ -267,8 +267,8 @@ export async function POST(
   const items = await loadOpportunityItems(opportunity)
   // The call's shared conditions (with their citations' context) when ready.
   const conditions = await loadTenderConditions(opportunity).catch(() => null)
-  const conditionsText =
-    conditions?.status === 'READY' && conditions.conditions ? conditionsPromptText(conditions.conditions) : null
+  const usable = usableConditions(conditions)
+  const conditionsText = usable ? conditionsPromptText(usable) : null
   const systemPrompt = budgetedSystemPrompt(opportunity, items, market, pliegoText, conditionsText, historyChars)
 
   let answer: string

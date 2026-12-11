@@ -13,8 +13,8 @@ import {
 } from '@/lib/actions/proposals'
 import type { ProposalBranding } from '@/lib/export/proposal-docx'
 import { quoteDocument, unpricedItemCount, type QuoteExportLine } from '@/lib/quote/export'
-import { completionMarkers } from '@/lib/proposal/markers'
-import { pendingDataRequests } from '@/lib/compliance/checklist'
+import { proposalReview, reviewCount, type ReviewBase } from '@/lib/compliance/checklist'
+import { ReviewBeforeSending } from './review-before-sending'
 import type { TenderItem } from '@/lib/scraper/arce-parser'
 import { AiMarkdown } from '@/components/ui/ai-markdown'
 
@@ -48,11 +48,11 @@ interface ProposalGeneratorProps {
   quoteChangedAfterText?: boolean
   /** The pliego asks for prices with VAT included: the Word table shows them so. */
   vatIncluded?: boolean
-  /** What should be fixed before sending (quote errors, excluyentes pending): asks before exporting. */
-  exportWarnings?: string[]
-  /** Company data the pliego asks for (DATA requirements the proposal does not cover yet). */
-  pliegoDataRequests?: { key: string; title: string }[]
+  /** "Revisión antes de enviar" known by the server (coverage of the saved text, the gestiones). */
+  reviewBase?: ReviewBase
 }
+
+const NO_REVIEW: ReviewBase = { dataRequests: [], notMentioned: [], exclusionaryPending: [] }
 
 const EDIT_SUGGESTIONS = [
   'Hacé la propuesta más formal',
@@ -71,8 +71,7 @@ export function ProposalGenerator({
   items = [],
   quoteChangedAfterText = false,
   vatIncluded = false,
-  exportWarnings = [],
-  pliegoDataRequests = [],
+  reviewBase = NO_REVIEW,
 }: ProposalGeneratorProps) {
   const [proposal, setProposal] = useState<string>(savedProposal ?? '')
   const [messages, setMessages] = useState<ChatMessage[]>(initialMessages)
@@ -94,11 +93,11 @@ export function ProposalGenerator({
   const [confirmExport, setConfirmExport] = useState(false)
   const unpriced = quote ? unpricedItemCount(quoteLines, items) : 0
   const canExport = hasProposal || quote !== null
-  // Data the AI could not take from any source (lib/proposal/markers.ts).
-  const pendingData = completionMarkers(proposal)
-  // …and what the pliego asks for that no marker names yet (one list, under the text).
-  const pliegoPending = pendingDataRequests(pliegoDataRequests, pendingData)
-  const toComplete = pendingData.length + pliegoPending.length
+  // "Revisión antes de enviar": the markers of the text being edited, the
+  // pliego's data no marker names, what the text does not mention and the
+  // excluyentes pending — under the text and before exporting.
+  const review = proposalReview(reviewBase, proposal)
+  const toReview = reviewCount(review)
 
   // Auto-resize the proposal editor to fit its content.
   useEffect(() => {
@@ -152,7 +151,7 @@ export function ProposalGenerator({
 
   async function handleExport(force = false) {
     if (!canExport) return
-    if (!force && exportWarnings.length > 0) {
+    if (!force && toReview > 0) {
       setConfirmExport(true)
       return
     }
@@ -279,43 +278,16 @@ export function ProposalGenerator({
               </Button>
             )}
           </div>
-          {toComplete > 0 && (
-            <div
-              id="datos-para-completar"
-              role="status"
-              className="scroll-mt-24 rounded-lg border border-amber-200 bg-amber-50 px-3 py-2 text-sm text-[#92400e]"
-            >
-              <p className="font-medium">
-                Hay {toComplete} {toComplete === 1 ? 'dato' : 'datos'} para completar antes de enviar
-              </p>
-              {pendingData.length > 0 && (
-                <>
-                  <ul className="mt-1 list-disc pl-5 text-xs">
-                    {pendingData.map((label) => (
-                      <li key={label}>{label}</li>
-                    ))}
-                  </ul>
-                  <p className="mt-1 text-xs">
-                    Reemplazá cada [COMPLETAR: …] en el texto; en el Word quedan resaltados en amarillo.
-                  </p>
-                </>
-              )}
-              {pliegoPending.length > 0 && (
-                <>
-                  <p className="mt-2 text-xs font-medium">El pliego pide:</p>
-                  <ul className="mt-0.5 list-disc pl-5 text-xs">
-                    {pliegoPending.map((r) => (
-                      <li key={r.key}>
-                        {r.title}{' '}
-                        <a href="/perfil" className="underline">
-                          cargarlo en Mi empresa
-                        </a>
-                      </li>
-                    ))}
-                  </ul>
-                </>
-              )}
-            </div>
+          {hasProposal && (
+            <section id="revision-antes-de-enviar" className="scroll-mt-24 space-y-1.5">
+              <h3 className="text-sm font-semibold text-[#0c1e3c]">Revisión antes de enviar</h3>
+              <ReviewBeforeSending
+                review={review}
+                opportunityId={opportunityId}
+                onRegenerate={canManage ? () => void runGeneration() : undefined}
+                regenerating={isGenerating}
+              />
+            </section>
           )}
           {quote ? (
             <p className="text-xs text-[#6b7280]">
@@ -441,12 +413,7 @@ export function ProposalGenerator({
         onConfirm={() => void handleExport(true)}
         onCancel={() => setConfirmExport(false)}
       >
-        <p className="text-sm text-[#475569]">Hay puntos del pliego sin resolver:</p>
-        <ul className="mt-2 list-disc space-y-1 pl-5 text-sm text-[#991b1b]">
-          {exportWarnings.map((w) => (
-            <li key={w}>{w}</li>
-          ))}
-        </ul>
+        <ReviewBeforeSending review={review} opportunityId={opportunityId} />
       </ConfirmDialog>
 
       {toast && <Toast message={toast.message} type={toast.type} onClose={() => setToast(null)} />}

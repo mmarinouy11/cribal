@@ -27,6 +27,7 @@ import {
   type CodeFeed,
 } from '@/lib/market/lead-quota'
 import { articleJobState, jobState, MARKET_DOC_VERSION, readMarketDoc, refineItemMarket, runningDoc, type ItemMarket, type MarketDocV2 } from '@/lib/market/analysis-doc'
+import { logAiError } from '@/lib/ai/errors'
 
 // The award quota lives in lib/market/lead-quota.ts (pure, tested).
 export { pickLeads, type AwardLead } from '@/lib/market/lead-quota'
@@ -258,8 +259,7 @@ async function generateSummary(input: SummaryPromptInput): Promise<string | null
       .join('')
       .trim()
   } catch (error) {
-    const message = error instanceof Error ? error.message : String(error)
-    console.warn(`[CRIBAL][MERCADO] Error generando resumen IA: ${message}`)
+    logAiError('resumen IA del análisis de mercado', error)
     return null
   }
 }

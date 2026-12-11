@@ -114,3 +114,60 @@ export async function sendAdminAiBillingAlert(
     errorSummary,
   })
 }
+
+/** The 6-hour window of an instant, "YYYY-MM-DDTb" (b = 0..3), UTC. */
+export function sixHourSlot(now: Date = new Date()): string {
+  return `${now.toISOString().slice(0, 10)}T${Math.floor(now.getUTCHours() / 6)}`
+}
+
+/**
+ * Anthropic has no credit (or rejects the API key): the admin is e-mailed at
+ * most once per 6-hour window, whatever part of the app hit it (criba,
+ * conditions, market, proposal, chat). The window's AdminAlertLog row is the
+ * guard (alertDate = "<slot>:anthropic_credit"), as for the daily alerts.
+ */
+export async function sendAnthropicCreditAlert(
+  context: string,
+  failure: { type: string; httpStatus: number | null; message: string },
+  now: Date = new Date()
+): Promise<void> {
+  const slot = sixHourSlot(now)
+  const summary = `${context}: ${failure.type} (http ${failure.httpStatus ?? 'n/a'}) — ${failure.message}`.slice(0, 1000)
+  try {
+    await prisma.adminAlertLog.create({ data: { alertDate: `${slot}:anthropic_credit`, companiesAffected: 0, errorSummary: summary } })
+  } catch (error) {
+    if (error instanceof Prisma.PrismaClientKnownRequestError && error.code === 'P2002') return
+    throw error
+  }
+  const title = failure.type === 'auth' ? 'Anthropic rechaza la clave de la API' : 'Anthropic sin crédito'
+  const logMessage = `[CRIBAL][ADMIN] ${title} — ${summary}`
+  const to = process.env.ADMIN_ALERT_EMAIL
+  if (!to) {
+    console.warn(`${logMessage} (ADMIN_ALERT_EMAIL no definido — solo log)`)
+    return
+  }
+  const text = [
+    title,
+    `Dónde: ${context}`,
+    `Detalle: ${failure.message}`,
+    '',
+    'Mientras tanto las condiciones conservan su versión anterior y no se reintentan solas: cargá crédito (o corregí la clave) y reintentá.',
+    'Este aviso se envía como máximo una vez cada 6 horas.',
+  ].join('\n')
+  const html = `<h2>${title}</h2><ul><li><strong>Dónde:</strong> ${escapeHtml(context)}</li><li><strong>Detalle:</strong> ${escapeHtml(
+    failure.message
+  )}</li></ul><p>Mientras tanto las condiciones conservan su versión anterior y no se reintentan solas: cargá crédito (o corregí la clave) y reintentá.</p><p>Este aviso se envía como máximo una vez cada 6 horas.</p>`
+  await getResend().emails.send({
+    from: getEmailFrom(),
+    to,
+    subject: 'Cribal: sin crédito en Anthropic',
+    html,
+    text,
+    replyTo: getEmailReplyTo(),
+  })
+  console.log(`${logMessage} — aviso enviado a ${to}`)
+}
+
+function escapeHtml(s: string): string {
+  return s.replace(/[&<>"]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' })[c] as string)
+}

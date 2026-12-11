@@ -1,4 +1,4 @@
-import type { Requirement, RequirementHandling } from './schema'
+import type { Requirement, RequirementCategory, RequirementHandling } from './schema'
 import { normalizeForQuote } from './verify'
 
 // Requirement helpers shared by the pliego panel and the compliance checklist.
@@ -93,7 +93,7 @@ export function reconcileOpening(arce: string | null, model: { value: string } |
 }
 
 /** Same wall date, and same time when both have one. */
-function sameWall(a: string, b: string): boolean {
+export function sameWall(a: string, b: string): boolean {
   if (a.slice(0, 10) !== b.slice(0, 10)) return false
   return !(a.includes('T') && b.includes('T')) || a.slice(11, 16) === b.slice(11, 16)
 }
@@ -116,16 +116,38 @@ export function effectiveDueAt(
 const QUOTING_WORDS =
   /\b(moneda|monedas?\s+nacional|pesos uruguayos|dolares|impuestos?\s+incluidos?|con\s+impuestos|sin\s+impuestos|iva\s+(incluido|discriminado|desglosado)|con\s+iva|sin\s+iva|precio\s+(unitario|total)|precios\s+unitarios|cotizar\s+(todos|uno|en)|cotizacion(es)?\s+(parcial|total|se\s+haran|en)|cotizaciones\s+se\s+haran)\b/
 
+/** A requirement about handing in a document: never "how to quote", whatever price it mentions. */
+const DOCUMENT_ACTION = /\b(adjunt\w*|present\w*|firm\w*|membretad\w*|acompan\w*)\b/
+
 /**
- * A requirement about how to quote (currency, VAT / taxes, unit / total price,
- * partial quoting): category COTIZACION, or — for v3 rows that predate it —
- * detected by its title and citation. Shown with Moneda / IVA in Datos clave
- * and folded into "Forma de cotizar" in the checklist. Pure.
+ * A requirement about how to quote (currency, VAT / taxes, unit price, range,
+ * minimum quantity, brand / model fields…): category COTIZACION. The model's
+ * category wins; the keyword check only rescues rows without a category of
+ * their own (OTRO, e.g. v3 rows that predate COTIZACION), and never a title
+ * about attaching, presenting or signing. Shown as the "Forma de cotizar"
+ * group of Condiciones. Pure.
  */
 export function isQuotingRequirement(r: Pick<Requirement, 'category' | 'title' | 'detail' | 'citation'>): boolean {
   if (r.category === 'COTIZACION') return true
-  if (r.category !== 'OTRO' && r.category !== 'DOCUMENTO' && r.category !== 'ADMINISTRATIVO' && r.category !== 'TECNICO') return false
-  const title = normalizeForQuote(`${r.title} ${r.detail ?? ''}`)
-  // The title says it (a document or a technical item merely quoting a price clause does not).
-  return QUOTING_WORDS.test(title)
+  if (r.category !== 'OTRO') return false
+  if (DOCUMENT_ACTION.test(normalizeForQuote(r.title))) return false
+  return QUOTING_WORDS.test(normalizeForQuote(`${r.title} ${r.detail ?? ''}`))
+}
+
+/** Title words → category, for a requirement whose category is missing or unusable (first match wins). */
+const CATEGORY_WORDS: [RequirementCategory, RegExp][] = [
+  ['VISITA', /\bvisita/],
+  ['GARANTIA', /\bgarantia/],
+  ['MUESTRA', /\bmuestra/],
+  ['NORMA', /\b(norma|unit|iso)\b/],
+  ['ADMINISTRATIVO', /\b(rupe|inscripcion|registro|bps|dgi|bse)\b/],
+  ['DOCUMENTO', /\b(certificad\w*|constancia|declaracion|formulario|ficha|catalogo|adjunt\w*|present\w*|firmad\w*|documento)\b/],
+  ['TECNICO', /\b(tecnic\w*|especificacion\w*|instalacion|equipo\w*|potencia|capacidad)\b/],
+]
+
+/** The category a title suggests (OTRO when none; quoting words → COTIZACION). Pure. */
+export function categoryFromTitle(title: string): RequirementCategory {
+  const t = normalizeForQuote(title)
+  for (const [category, words] of CATEGORY_WORDS) if (words.test(t)) return category
+  return QUOTING_WORDS.test(t) ? 'COTIZACION' : 'OTRO'
 }

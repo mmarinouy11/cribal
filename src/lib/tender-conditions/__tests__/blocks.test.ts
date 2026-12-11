@@ -136,7 +136,7 @@ test('repairs that fail too: READY with visible "missing" flags, never silent em
   // Shown: Datos clave says so, and the quote check says "sin datos del pliego".
   const { stored } = storedConditions(r.data, LONG_DOCS)
   const currency = keyDataFacts(
-    { publicationDate: null, source: null, clarifications: null, prorrogas: null, actOpening: null, electronic: null, contactName: null, contactEmail: null, contactPhone: null, pliegoUrl: null },
+    { publicationDate: null, clarifications: null, prorrogas: null, closing: null, opening: null, electronic: null, contactName: null, contactEmail: null, contactPhone: null, pliegoUrl: null },
     stored
   ).find((f) => f.key === 'currency')
   assert.equal(currency?.value, QUOTING_MISSING_TEXT)

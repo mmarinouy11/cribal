@@ -39,7 +39,7 @@ REGLAS (obligatorias):
 - Fechas y horas en hora de pared de Montevideo: "YYYY-MM-DDTHH:mm" (o "YYYY-MM-DD" si no hay hora).
 - Si el documento no indica una fecha concreta, el valor es null; no la deduzcas de otra fecha. La cita de una fecha o de un número debe contener ese mismo dato.
 - "handling" de cada requisito: IN_PROPOSAL si se cumple con una declaración o un dato dentro de la propuesta (cumplimiento técnico, normas, plazos, forma de cotizar, la oferta misma); EXTERNAL si es una gestión fuera del documento (visitas, RUPE, certificados, garantías, muestras, subir al portal, firmar); DATA si es un dato de la empresa que hay que cargar.
-- "category" COTIZACION: requisitos sobre cómo cotizar (moneda, base de IVA o impuestos, precio unitario y total, cotización parcial o total de los ítems). Se muestran junto a la forma de cotizar, no como requisitos sueltos.
+- "category" COTIZACION: requisitos sobre cómo cotizar (moneda, base de IVA o impuestos, precio unitario y total, cotización parcial o total de los ítems, rango de precios, cantidad mínima, campos de marca / modelo / resumen a completar al cotizar). Adjuntar, presentar o firmar un documento (la oferta en PDF, membretada, firmada) es DOCUMENTO, no COTIZACION, aunque mencione el precio.
 - "particulars" nunca repite un requisito, la forma de cotizar ni una fecha: si algo es exigible, va SOLO como requisito.
 - "key" de cada requisito: un slug estable en minúsculas con guiones que describa el requisito (ej. "garantia-mantenimiento-oferta", "certificado-rupe").
 - quoting.currency: "UYU", "USD" o "ANY" (si admite cualquiera); vatBasis: "SIN_IVA", "CON_IVA" o "DESGLOSADO" (precio e IVA por separado).

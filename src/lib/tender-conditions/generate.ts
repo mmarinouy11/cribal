@@ -44,6 +44,11 @@ import { dedupeParticulars } from './dedupe'
 import { isAutoCheck, matchRequirements, planRemap, type RequirementMatch } from './remap'
 import { requirementHandling } from './requirements'
 import { readStoredConditions } from './view'
+import { MAX_ATTEMPTS } from './limits'
+import { applyArceDates, type ArceDates } from './arce-dates'
+import { arceDatesOf } from './load'
+import { uncachedInput, usageCostUsd, usdText } from '@/lib/ai/pricing'
+import { aiErrorReason, classifyAiError, isProviderError, logAiError, needsAdmin, type ClassifiedAiError } from '@/lib/ai/errors'
 
 // One structured extraction of a call's objective conditions (global, shared by
 // every company): read the documents listed on the cached ARCE detail page,
@@ -77,8 +82,21 @@ export const NO_TOKENS: TokenUsage = { inputTokens: 0, outputTokens: 0, cacheWri
  * and the backfill ("→ READY (…)"), so they always match. Pure.
  */
 export function tokensText(u: TokenUsage): string {
-  const cache = u.cacheWriteTokens + u.cacheReadTokens > 0 ? `; caché: ${u.cacheWriteTokens} escritos, ${u.cacheReadTokens} leídos` : ''
-  return `${u.inputTokens}+${u.outputTokens} tokens${cache}`
+  const cached = u.cacheWriteTokens + u.cacheReadTokens > 0
+  const split = cached
+    ? ` (${uncachedInput(u)} sin caché, ${u.cacheWriteTokens} escritos en caché, ${u.cacheReadTokens} leídos de caché)`
+    : u.inputTokens > 0
+      ? ' (todo sin caché)'
+      : ''
+  return `${u.inputTokens}+${u.outputTokens} tokens${split} ≈ ${usdText(generationCostUsd(u))}`
+}
+
+/** A generation above this (USD) is flagged in the log. */
+export const COST_WARNING_USD = 0.5
+
+/** Estimated cost of a generation's model calls (pure). */
+export function generationCostUsd(u: TokenUsage): number {
+  return usageCostUsd(MODEL, u)
 }
 
 /** One generation run: its outcome and the tokens of THIS run (every model call, also failed ones). */
@@ -199,6 +217,18 @@ export async function listTenderDocuments(tenderId: string, detailHtml: string |
   return links.slice(0, MAX_DOCUMENTS)
 }
 
+/** ARCE's closing / opening of a call (from any company's opportunity; public data). */
+async function arceDatesOfTender(tenderId: string): Promise<ArceDates> {
+  const opportunity = await runUnscoped("ARCE's dates of a public tender, to reconcile its pliego's dates", () =>
+    prisma.opportunity.findFirst({
+      where: { OR: [{ externalId: tenderId }, { opportunityId: tenderId }], closingDate: { not: null } },
+      select: { closingDate: true, openingDate: true },
+      orderBy: { updatedAt: 'desc' },
+    })
+  )
+  return opportunity ? arceDatesOf(opportunity) : { closing: null, opening: null }
+}
+
 /** Download and read every document (paced). */
 export async function readTenderDocuments(docs: readonly TenderDocument[]): Promise<DocumentRead[]> {
   const out: DocumentRead[] = []
@@ -215,6 +245,20 @@ export class ExtractionError extends Error {
   ) {
     super(message)
     this.name = 'ExtractionError'
+  }
+}
+
+/**
+ * The provider failed (no credit, bad key, throttled, down, no answer) — not
+ * the answer. The whole generation fails and the previous version stays.
+ */
+export class ProviderError extends Error {
+  constructor(
+    readonly failure: ClassifiedAiError,
+    readonly usage: TokenUsage
+  ) {
+    super(`proveedor de IA: ${aiErrorReason(failure.type)} (${failure.type}${failure.httpStatus ? ` ${failure.httpStatus}` : ''}): ${failure.message}`)
+    this.name = 'ProviderError'
   }
 }
 
@@ -287,18 +331,40 @@ export async function extractConditions(
     { type: 'text', text: CONDITIONS_SYSTEM },
     { type: 'text', text: buildConditionsMessage(call, docs), cache_control: { type: 'ephemeral' } },
   ]
+  let calls = 0
   const ask = async (tool: string, messages: Anthropic.MessageParam[]) => {
-    const response = await client.messages.create({
-      model: MODEL,
-      max_tokens: 8000,
-      system,
-      tools: TOOLS,
-      tool_choice: { type: 'tool', name: tool },
-      messages,
-    })
+    let response: Anthropic.Message
+    try {
+      response = await client.messages.create({
+        model: MODEL,
+        max_tokens: 8000,
+        system,
+        tools: TOOLS,
+        tool_choice: { type: 'tool', name: tool },
+        messages,
+      })
+    } catch (error) {
+      // A provider failure in ANY call aborts the whole extraction (never a block "missing").
+      const failure = classifyAiError(error)
+      if (isProviderError(failure.type)) {
+        logAiError(`condiciones del llamado (${tool})`, error)
+        throw new ProviderError(failure, { ...usage })
+      }
+      throw error
+    }
     const u = response.usage
     const write = u.cache_creation_input_tokens ?? 0
     const read = u.cache_read_input_tokens ?? 0
+    // Every call shares the cached prefix (tools + system with the documents):
+    // the first one writes it, the others — repairs included — must read it.
+    calls++
+    if (calls > 1 && read === 0) {
+      console.warn(
+        `[CRIBAL][CONDICIONES] caché no leído en la llamada ${calls} (${tool}): ${u.input_tokens} sin caché, ${write} escritos — el prefijo cambió o venció`
+      )
+    } else if (calls === 1 && write === 0 && read === 0 && u.input_tokens > 4000) {
+      console.warn(`[CRIBAL][CONDICIONES] el documento no entró en caché (${u.input_tokens} tokens sin caché en la primera llamada)`)
+    }
     usage.inputTokens += u.input_tokens + write + read
     usage.outputTokens += u.output_tokens
     usage.cacheWriteTokens += write
@@ -376,11 +442,13 @@ export async function extractConditions(
           particularsMissing = true
         }
       } catch (error) {
+        if (error instanceof ProviderError) throw error
         warnings.push(`particularidades: ${errorText(error)}`)
         particularsMissing = pState === 'unusable'
       }
     }
   } catch (error) {
+    if (error instanceof ProviderError) throw error
     throw fail(errorText(error))
   }
   if (particularsMissing) warnings.push('particularidades no extraídas')
@@ -423,6 +491,7 @@ export async function extractConditions(
     }
     quotingMissing = finalState === 'unusable' || (finalState === 'empty' && long)
   } catch (error) {
+    if (error instanceof ProviderError) throw error
     warnings.push(`cotización: ${errorText(error)}`)
     quotingMissing = true
   }
@@ -467,6 +536,7 @@ export async function extractConditions(
     }
     requirementsMissing = requirements.length === 0 && (expected || !reqs || reqs.unusable)
   } catch (error) {
+    if (error instanceof ProviderError) throw error
     // The rest is good: keep it, and say the requirements are missing.
     warnings.push(`requisitos: ${errorText(error)}`)
     requirementsMissing = true
@@ -484,9 +554,40 @@ export async function extractConditions(
   return { data, usage, warnings }
 }
 
+/**
+ * The update of a failed generation (pure): FAILED with the error, the tokens
+ * spent — and never `data`, so the previous version stays as it was. A credit
+ * / auth failure of the provider uses up the automatic attempts.
+ */
+export function failedRowUpdate(
+  message: string,
+  provider: ClassifiedAiError | null,
+  spent: TokenUsage,
+  carried: Pick<TokenUsage, 'inputTokens' | 'outputTokens'>
+): Prisma.TenderConditionsUpdateInput {
+  return {
+    status: 'FAILED',
+    error: message.slice(0, 2000),
+    ...(provider && needsAdmin(provider.type) ? { attempts: MAX_ATTEMPTS } : {}),
+    // Failed attempts count too: the next retry adds onto these.
+    ...(spent.inputTokens + spent.outputTokens > 0
+      ? { inputTokens: carried.inputTokens + spent.inputTokens, outputTokens: carried.outputTokens + spent.outputTokens }
+      : {}),
+  }
+}
+
+/**
+ * One warning on one line, without "|" (the separator of the stored list —
+ * zod's enum messages carry "'A' | 'B'…", which split one warning into many
+ * "aviso:" lines in the backfill log). Pure.
+ */
+export function warningLine(warning: string): string {
+  return warning.replace(/\s*\|\s*/g, ' / ').replace(/\s+/g, ' ').trim()
+}
+
 /** The text kept in `error` for a READY row with warnings (null when none). */
 export function warningsText(warnings: readonly string[]): string | null {
-  return warnings.length ? `warnings: ${warnings.join(' | ')}`.slice(0, 2000) : null
+  return warnings.length ? `warnings: ${warnings.map(warningLine).join(' | ')}`.slice(0, 2000) : null
 }
 
 /**
@@ -522,7 +623,8 @@ export function retiredRequirements(
 /** Provenance + verification, as stored (pure). */
 export function storedConditions(
   input: TenderConditionsData,
-  docs: readonly SourceDocument[]
+  docs: readonly SourceDocument[],
+  arce: ArceDates = { closing: null, opening: null }
 ): {
   stored: StoredConditions
   verification: VerificationCount & { valueMismatches: number }
@@ -539,6 +641,22 @@ export function storedConditions(
     ...verifyCitations(data, new Map(docs.map((d) => [d.name, d.text])), unverified),
     valueMismatches: verifyValues(data, mismatches),
   }
+  // A date that is ARCE's, or calculated from a relative rule, is not "out of
+  // its citation" (the stored version keeps the model's value: the
+  // reconciliation runs again when reading, with ARCE's current dates).
+  const reconciled = applyArceDates({ ...data, documents: [], verification }, arce)
+  const stillOut = (field: string) => {
+    const r = reconciled
+    if (field === 'dates.siteVisit') return r.dates.siteVisit?.citation.valueVerified === false
+    if (field === 'dates.questionsDeadline') return r.dates.questionsDeadline?.citation.valueVerified === false
+    if (field === 'dates.opening') return r.dates.opening?.citation.valueVerified === false
+    const key = /^requirements\.(.+)\.dueAt$/.exec(field)?.[1]
+    if (key) return r.requirements.find((q) => q.key === key)?.citation.valueVerified === false
+    return true
+  }
+  const kept = mismatches.filter((m) => stillOut(m.field))
+  mismatches.splice(0, mismatches.length, ...kept)
+  verification.valueMismatches = kept.length
   const acta = docs.find((d) => d.kind === 'ACTA_APERTURA')
   return {
     stored: {
@@ -607,7 +725,7 @@ export async function generateTenderConditions(tenderId: string, opts: { force?:
       { title: tender.title ?? tenderId, organismo: null, items: tenderItemsFromJson(tender.tenderItems) },
       docs
     ).catch((error: unknown) => {
-      if (error instanceof ExtractionError) spent = error.usage
+      if (error instanceof ExtractionError || error instanceof ProviderError) spent = error.usage
       throw error
     })
     const { data, warnings } = extraction
@@ -615,12 +733,20 @@ export async function generateTenderConditions(tenderId: string, opts: { force?:
     // The row keeps what the whole cycle cost (earlier failed attempts too).
     const inputTokens = carried.inputTokens + spent.inputTokens
     const outputTokens = carried.outputTokens + spent.outputTokens
-    const { stored, verification, diagnostics } = storedConditions(data, docs)
+    const { stored, verification, diagnostics } = storedConditions(data, docs, await arceDatesOfTender(tenderId))
     // Marks stay with their requirement: match the new requirements with the
     // previous version and move every company's checks in the same transaction.
     const before = readStoredConditions(previous?.data)
-    const match = before ? matchRequirements(before.requirements, stored.requirements) : null
+    // Without requirements this version cannot say which ones are gone: the
+    // marks stay where they are (no matching, nothing "ya no figura").
+    const match = before && !stored.requirementsMissing ? matchRequirements(before.requirements, stored.requirements) : null
+    if (before && stored.requirementsMissing) {
+      console.warn(`[CRIBAL][CONDICIONES] ${tenderId}: requisitos no extraídos — las marcas de las empresas no se tocan`)
+    }
     if (before && match) stored.retiredRequirements = retiredRequirements(before, match, stored.requirements)
+    // What this version cost: this run's calls (cache split) — the row's
+    // inputTokens / outputTokens also carry earlier failed attempts.
+    stored.cost = { usd: Number(generationCostUsd(spent).toFixed(4)), ...spent }
     const remap = await runUnscoped("keep every company's requirement marks when a call's shared conditions are replaced", () =>
       prisma.$transaction(async (tx) => {
         await tx.tenderConditions.update({
@@ -699,27 +825,26 @@ export async function generateTenderConditions(tenderId: string, opts: { force?:
         } oferta(s))`
       )
     }
-    if (warnings.length) console.warn(`[CRIBAL][CONDICIONES] ${tenderId}: ${warnings.length} aviso(s): ${warnings.join(' | ')}`)
+    const usd = generationCostUsd(spent)
+    if (usd > COST_WARNING_USD) {
+      console.warn(`[CRIBAL][CONDICIONES] ${tenderId}: generación cara — ${usdText(usd)} (más de ${usdText(COST_WARNING_USD)}): ${tokensText(spent)}`)
+    }
+    if (warnings.length) console.warn(`[CRIBAL][CONDICIONES] ${tenderId}: ${warnings.length} aviso(s): ${warnings.map(warningLine).join(' | ')}`)
     return result('READY')
   } catch (error) {
     const message = error instanceof Error ? error.message : String(error)
     const tokens = spent.inputTokens + spent.outputTokens > 0 ? ` (${tokensText(spent)} gastados)` : ''
-    console.error(`[CRIBAL][CONDICIONES] ${tenderId}: falló — ${message}${tokens}`)
+    // The provider failed: FAILED, the previous version (data) untouched, no
+    // matching, no requirement_checks touched. Credit / auth: no automatic
+    // retries until an admin fixes it (Reintentar / backfill start over).
+    const provider = error instanceof ProviderError ? error.failure : null
+    console.error(
+      `[CRIBAL][CONDICIONES] ${tenderId}: falló — ${message}${tokens}${
+        provider && previous?.data ? ' — se conserva la versión anterior' : ''
+      }${provider && needsAdmin(provider.type) ? ' — sin reintentos automáticos hasta que un admin lo resuelva' : ''}`
+    )
     await prisma.tenderConditions
-      .update({
-        where: { globalTenderId: tenderId },
-        data: {
-          status: 'FAILED',
-          error: message.slice(0, 2000),
-          // Failed attempts count too: the next retry adds onto these.
-          ...(spent.inputTokens + spent.outputTokens > 0
-            ? {
-                inputTokens: carried.inputTokens + spent.inputTokens,
-                outputTokens: carried.outputTokens + spent.outputTokens,
-              }
-            : {}),
-        },
-      })
+      .update({ where: { globalTenderId: tenderId }, data: failedRowUpdate(message, provider, spent, carried) })
       .catch(() => undefined)
     return result('FAILED')
   }

@@ -11,7 +11,7 @@ import { formatItemQuantity, type TenderItem } from '@/lib/scraper/arce-parser'
 import { toDisplayCase } from '@/lib/text/display-case'
 import type { QuoteLineView } from '@/lib/quote/load'
 import type { Quoting } from '@/lib/tender-conditions/schema'
-import { lineWithVat, validateQuoteAgainstConditions } from '@/lib/compliance/quote-validation'
+import { lineWithVat, quotingRulesText, validateQuoteAgainstConditions } from '@/lib/compliance/quote-validation'
 import {
   IVA_LABEL,
   IVA_RATES,
@@ -190,6 +190,18 @@ export function QuoteSection({ opportunityId, items, lines, references, readOnly
       </CardHeader>
       <CardBody className="space-y-4">
         <QuoteSummary totals={totals} />
+        {(() => {
+          // The pliego's forma de cotizar, checked live below (errors also on each line).
+          const rules = quotingRulesText(quoting)
+          return rules ? (
+            <p className="text-sm text-[#475569]">
+              <span className="font-medium text-[#0c1e3c]">Según el pliego:</span> {rules}.{' '}
+              <Link href={`/oportunidades/${opportunityId}?tab=detalle#forma-de-cotizar`} className="text-xs text-[#0e7490] underline">
+                Ver forma de cotizar
+              </Link>
+            </p>
+          ) : null
+        })()}
         {vatIncluded && (
           <p className="rounded-lg border border-[#bae6fd] bg-[#f0f9ff] px-3 py-2 text-sm text-[#075985]">
             El pliego pide precios con IVA incluido. Cargá el precio sin IVA como siempre: calculamos el precio y el total con

@@ -43,12 +43,17 @@ test('1389707: requirements as a JSON string + dates.siteVisit { value: null } �
   assert.ok(r.warnings.some((w) => w.startsWith('requirements: llegó como texto, se recuperó la lista (4)')))
 })
 
-test('requirements as an unparseable string → [] with a warning, still READY', () => {
+test('requirements as a truncated string → what can be repaired is validated; an incomplete element is dropped, still READY', () => {
   const raw = base()
   raw.requirements = '[{"key": "rupe", ...'
   const r = ok(raw)
   assert.deepEqual(r.data.requirements, [])
-  assert.ok(r.warnings.some((w) => w.includes('no es una lista')))
+  assert.ok(r.warnings.some((w) => w.includes('se recuperó la lista')))
+  assert.ok(r.warnings.some((w) => w.startsWith('requirements.0 descartado')))
+  // Text that is not JSON at all still says so.
+  const prose = base()
+  prose.requirements = 'Inscripción en RUPE y certificado de BPS'
+  assert.ok(ok(prose).warnings.some((w) => w.includes('no es una lista')))
 })
 
 test('1373339 / 1390749: a quote over 300 characters is cut at a word boundary and still verifies', () => {
@@ -65,13 +70,16 @@ test('1373339 / 1390749: a quote over 300 characters is cut at a word boundary a
   assert.equal(r.warnings.filter((w) => w.includes('cita recortada')).length, 2)
 })
 
-test('one invalid requirement / criterion is dropped, not the extraction', () => {
+test('one invalid requirement / criterion is dropped, not the extraction (an unknown category is OTRO, not invalid)', () => {
   const raw = base()
   reqs(raw)[1].category = 'INVENTADA'
+  reqs(raw)[2].citation = null
   ;(raw.evaluationCriteria as Obj[]).push({ criterion: '', weight: null, citation: null })
   const r = ok(raw)
   assert.equal(r.data.requirements.length, 3)
-  assert.ok(r.warnings.some((w) => w.startsWith('requirements.1 descartado: category')))
+  assert.equal(r.data.requirements[1].category, 'OTRO')
+  assert.ok(r.warnings.includes('requirements.1.category: "INVENTADA" desconocida, se usa OTRO'))
+  assert.ok(r.warnings.some((w) => w.startsWith('requirements.2 descartado: citation')))
   assert.ok(r.warnings.some((w) => w.startsWith('evaluationCriteria.1 descartado')))
 })
 

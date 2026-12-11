@@ -46,3 +46,24 @@ export function ValueNotInQuote() {
     </span>
   )
 }
+
+/** "Calculado" (the rule in its tooltip) or "según ARCE": a date that is not literally in its citation, and why it is valid. */
+export function ValueBasisBadge({ citation }: { citation: Citation }) {
+  const basis = citation.valueBasis
+  if (!basis) return null
+  if (basis.kind === 'CALCULATED') {
+    return (
+      <span
+        className="rounded bg-violet-100 px-1.5 py-0.5 text-[11px] font-medium text-violet-800"
+        title={`Calculado: ${basis.rule ?? 'a partir de la apertura'}.`}
+      >
+        Calculado
+      </span>
+    )
+  }
+  return (
+    <span className="rounded bg-[#e0f2fe] px-1.5 py-0.5 text-[11px] font-medium text-[#075985]" title="La fecha es la que publica ARCE para el llamado.">
+      según ARCE
+    </span>
+  )
+}

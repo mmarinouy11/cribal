@@ -15,6 +15,7 @@ import {
 } from '@/lib/authz/action-result'
 import { conditionsForPrompt, loadTenderConditions } from '@/lib/tender-conditions/load'
 import { trustedValue } from '@/lib/tender-conditions/value-check'
+import { usableConditions } from '@/lib/tender-conditions/view'
 import type { Requirement } from '@/lib/tender-conditions/schema'
 import { AUTO_PREFIX, isAutoCheck } from '@/lib/tender-conditions/remap'
 import {
@@ -120,7 +121,7 @@ Licitación:
     conditionsForPrompt(opportunity),
     loadTenderConditions(opportunity).catch(() => null),
   ])
-  const ready = shared?.status === 'READY' ? shared.conditions : null
+  const ready = usableConditions(shared)
   const quoting = ready?.quoting ?? null
   const vatIncluded = trustedValue(quoting?.vatBasis ?? null)?.value === 'CON_IVA'
   const requirements = ready ? proposalRequirements(ready.requirements) : []

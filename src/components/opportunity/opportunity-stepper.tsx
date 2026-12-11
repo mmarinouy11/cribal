@@ -6,7 +6,7 @@ import {
   statusLabel,
 } from '@/lib/opportunities/opportunity-status'
 
-// Compact progress stepper for the ficha, driven by the EFFECTIVE status:
+// Compact progress stepper for the ficha (no box: it lives in the header's status bar), driven by the EFFECTIVE status:
 // Nueva → Procesando → Pendiente respuesta → Ofertada → Cerrada. DESESTIMADA is not
 // a step — it renders as a separate muted tag (with the dismiss reason).
 
@@ -19,7 +19,7 @@ interface OpportunityStepperProps {
 export function OpportunityStepper({ effectiveStatus, outcome, dismissReason }: OpportunityStepperProps) {
   if (effectiveStatus === OpportunityStatus.DESESTIMADA) {
     return (
-      <div className="flex flex-wrap items-center gap-2 rounded-xl border border-[#e2e8f0] bg-[#f8fafc] px-4 py-3">
+      <div className="flex flex-wrap items-center gap-2">
         <span className="inline-flex items-center rounded-full bg-[#f1f5f9] px-2.5 py-0.5 text-[11px] font-medium text-[#94a3b8]">
           Desestimada
         </span>
@@ -33,7 +33,7 @@ export function OpportunityStepper({ effectiveStatus, outcome, dismissReason }: 
   // We keep no state history, so there is no "completed" styling: only the current
   // step is highlighted; every other step uses the same muted style.
   return (
-    <ol className="flex flex-wrap items-center gap-x-1 gap-y-2 rounded-xl border border-[#e0f2fe] bg-white px-4 py-3">
+    <ol className="flex flex-wrap items-center gap-x-1 gap-y-2" aria-label="Estado de la oportunidad">
       {STATUS_STEPS.map((step, index) => {
         const isCurrent = index === currentIndex
         const isCerrada = step === OpportunityStatus.CERRADA

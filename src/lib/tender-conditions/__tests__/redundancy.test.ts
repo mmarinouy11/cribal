@@ -5,7 +5,7 @@ import { isQuotingRequirement } from '../requirements'
 import { dedupeParticulars } from '../dedupe'
 import { keyDataFacts, type ArceKeyData } from '../view'
 import { storedConditions } from '../generate'
-import { buildChecklist, QUOTING_ROW_KEY } from '@/lib/compliance/checklist'
+import { buildChecklist } from '@/lib/compliance/checklist'
 
 const cite = (quote: string) => ({ document: 'pliego_1390749.pdf', page: 1, quote })
 const req = (over: Partial<Requirement> & Pick<Requirement, 'key' | 'title' | 'category'>): Requirement => ({
@@ -39,12 +39,22 @@ const ALCANCE: Particular = {
   citation: cite('Los equipos se entregarán instalados, incluyendo todos los insumos y materiales requeridos para la instalación.'),
 }
 
-test('quoting requirements: category COTIZACION, or detected in v3 rows by their title', () => {
+test('quoting requirements: the model\'s category wins; keywords only for rows without one (OTRO)', () => {
   assert.equal(isQuotingRequirement(MONEDA), true) // the real CD 126 title
   assert.equal(isQuotingRequirement({ ...MONEDA, category: 'COTIZACION', title: 'Forma de cotizar' }), true)
   assert.equal(isQuotingRequirement(req({ key: 'a', title: 'Indicar precio unitario y precio total por ítem', category: 'OTRO' })), true)
   assert.equal(isQuotingRequirement(req({ key: 'b', title: 'Cotizar todos los ítems del llamado', category: 'OTRO' })), true)
-  assert.equal(isQuotingRequirement(req({ key: 'c', title: 'Precios sin IVA', category: 'DOCUMENTO' })), true)
+  // A DOCUMENTO / ADMINISTRATIVO / TECNICO row stays what the model said.
+  assert.equal(isQuotingRequirement(req({ key: 'c', title: 'Precios sin IVA', category: 'DOCUMENTO' })), false)
+  // 1390749: attaching the signed offer is a document, even when its detail speaks of prices.
+  const pdf = req({
+    key: 'oferta-pdf',
+    title: 'Adjuntar oferta en formato PDF, hoja membretada y firmada',
+    category: 'DOCUMENTO',
+    detail: 'La oferta con precio unitario, en moneda nacional, con impuestos incluidos.',
+  })
+  assert.equal(isQuotingRequirement(pdf), false)
+  assert.equal(isQuotingRequirement({ ...pdf, category: 'OTRO' }), false)
   assert.equal(isQuotingRequirement(INSUMOS), false)
   assert.equal(isQuotingRequirement(RUPE), false)
   assert.equal(isQuotingRequirement(req({ key: 'd', title: 'Garantía de mantenimiento de oferta del 5 % del monto', category: 'GARANTIA' })), false)
@@ -74,10 +84,10 @@ test('CD 126: the particular "Alcance de la instalación" repeats the requiremen
 
 const NO_ARCE: ArceKeyData = {
   publicationDate: null,
-  source: null,
   clarifications: null,
   prorrogas: null,
-  actOpening: null,
+  closing: null,
+  opening: null,
   electronic: null,
   contactName: null,
   contactEmail: null,
@@ -85,7 +95,7 @@ const NO_ARCE: ArceKeyData = {
   pliegoUrl: null,
 }
 
-test('CD 126: the quoting requirement lives under Moneda / IVA in Datos clave, with its citation', () => {
+test('CD 126: Moneda / IVA is one line in Datos clave (the quoting requirement is not there)', () => {
   const data = {
     overview: 'x',
     particulars: [],
@@ -103,9 +113,9 @@ test('CD 126: the quoting requirement lives under Moneda / IVA in Datos clave, w
   const { stored } = storedConditions(data, [{ name: 'pliego_1390749.pdf', url: 'u', text: 'x', pages: null }])
   const currency = keyDataFacts(NO_ARCE, stored).find((f) => f.key === 'currency')
   assert.equal(currency?.value, 'Pesos uruguayos · Precios con IVA incluido')
-  assert.deepEqual(currency?.related?.map((r) => r.key), ['cotizar-moneda-nacional-con-impuestos'])
+  assert.equal(currency?.citation?.quote, 'con IMPUESTOS INCLUIDOS')
 
-  // In the checklist it folds into "Forma de cotizar", and its coverage counts for that row.
+  // In Propuesta it is an IN_PROPOSAL requirement: "El texto no menciona" until the text covers it.
   const checklist = (covered: string[]) =>
     buildChecklist({
       conditions: stored,
@@ -115,22 +125,9 @@ test('CD 126: the quoting requirement lives under Moneda / IVA in Datos clave, w
       proposalText: 'texto',
     })
   const notYet = checklist(['incluir-insumos-instalacion'])
-  assert.deepEqual(notYet.inProposal.map((r) => r.key), ['incluir-insumos-instalacion'])
-  assert.equal(notYet.quoting?.key, QUOTING_ROW_KEY)
-  assert.equal(notYet.quoting?.status, 'NOT_COVERED')
-  assert.equal(notYet.quoting?.missingText, 'La propuesta no menciona: Cotizar en moneda nacional (pesos uruguayos) con impuestos incluidos')
-  assert.equal(notYet.total, 3) // insumos, RUPE, forma de cotizar
+  assert.deepEqual(notYet.inProposal.map((r) => r.key), ['incluir-insumos-instalacion', 'cotizar-moneda-nacional-con-impuestos'])
+  assert.deepEqual(notYet.notMentioned.map((r) => r.key), ['cotizar-moneda-nacional-con-impuestos'])
+  assert.equal(notYet.total, 1) // the gestiones: RUPE only
   const done = checklist(['incluir-insumos-instalacion', 'cotizar-moneda-nacional-con-impuestos'])
-  assert.equal(done.quoting?.status, 'COVERED')
-  assert.equal(done.ready, 2)
-  // A quote error keeps "Forma de cotizar" not ready.
-  const withError = buildChecklist({
-    conditions: stored,
-    arceOpening: null,
-    checks: new Map(),
-    coverage: { covered: new Set(['cotizar-moneda-nacional-con-impuestos']) },
-    proposalText: 'texto',
-    quoteIssues: [{ level: 'error', message: 'Moneda distinta' }],
-  })
-  assert.equal(withError.quoting?.status, 'NOT_COVERED')
+  assert.deepEqual(done.notMentioned, [])
 })

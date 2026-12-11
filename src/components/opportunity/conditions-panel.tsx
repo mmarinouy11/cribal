@@ -21,8 +21,9 @@ import {
   formatWallIso,
   splitRequirements,
   type ConditionsStatus,
+  valueMismatchCount,
 } from '@/lib/tender-conditions/view'
-import { CitationDetails, ValueNotInQuote } from './citation'
+import { CitationDetails, ValueNotInQuote, ValueBasisBadge } from './citation'
 
 const POLL_MS = 5000
 /** Stop polling after this long; a reload picks it up again. */
@@ -58,9 +59,9 @@ function Fact({ label, value, citation }: { label: string; value: ReactNode; cit
   )
 }
 
-function Section({ title, children }: { title: string; children: ReactNode }) {
+function Section({ title, id, children }: { title: string; id?: string; children: ReactNode }) {
   return (
-    <section>
+    <section id={id} className={id ? 'scroll-mt-24' : undefined}>
       <h4 className="mb-1 text-xs font-semibold uppercase tracking-wide text-[#6b7280]">{title}</h4>
       {children}
     </section>
@@ -83,6 +84,7 @@ function RequirementItem({ r, due }: { r: Requirement; due: string | null }) {
           </span>
         )}
         {due && r.citation.valueVerified === false && <ValueNotInQuote />}
+        {due && <ValueBasisBadge citation={r.citation} />}
       </div>
       {r.detail && <p className="mt-1 text-sm text-[#475569]">{r.detail}</p>}
       <CitationDetails citation={r.citation} />
@@ -99,9 +101,11 @@ function StructuredConditions({
 }) {
   const opening = reconcileOpening(arceOpening, c.dates.opening)
   const dueOf = (r: Requirement) => effectiveDueAt(r.dueAt, c.dates.opening?.value ?? null, opening)
-  // Quoting requirements are shown under Moneda / IVA in Datos clave; particulars
-  // that repeat a requirement are dropped (also for rows stored before the rule).
+  // The quoting requirements are their own group, "Forma de cotizar", after the
+  // main requirements; particulars that repeat a requirement are dropped (also
+  // for rows stored before the rule).
   const { visible, folded } = splitRequirements(c.requirements.filter((r) => !isQuotingRequirement(r)))
+  const quoting = c.requirements.filter(isQuotingRequirement)
   const particulars = dedupeParticulars(c.particulars ?? [], c.requirements).kept
   // "Ver requisito" from the checklist links to Detalle #req-<key>: unfold when the target is folded.
   const [showFolded, setShowFolded] = useState(false)
@@ -164,6 +168,16 @@ function StructuredConditions({
         </Section>
       )}
 
+      {quoting.length > 0 && (
+        <Section title="Forma de cotizar" id="forma-de-cotizar">
+          <ul className="space-y-2">
+            {quoting.map((r) => (
+              <RequirementItem key={r.key} r={r} due={dueOf(r)} />
+            ))}
+          </ul>
+        </Section>
+      )}
+
       {c.particularsMissing && (
         <Section title="Particularidades">
           <p className="rounded-md border border-amber-200 bg-amber-50 p-2.5 text-sm text-amber-900">
@@ -214,7 +228,7 @@ function StructuredConditions({
           {' · '}
           {c.verification.verified} de {c.verification.total} citas verificadas en el texto del documento
           {c.verification.approx ? ` (${c.verification.approx} aproximadas)` : ''}
-          {c.verification.valueMismatches ? ` · ${c.verification.valueMismatches} dato(s) que no figuran en su cita` : ''}.
+          {valueMismatchCount(c) ? ` · ${valueMismatchCount(c)} dato(s) que no figuran en su cita` : ''}.
         </p>
       )}
     </div>

@@ -10,6 +10,16 @@ export const storedConditionsSchema = conditionsSchema.extend({
    * title), so the marks companies kept on them can still be named.
    */
   retiredRequirements: z.array(z.object({ key: z.string(), title: z.string() })).optional(),
+  /** What generating this version cost (every model call of the cycle, failed attempts included). */
+  cost: z
+    .object({
+      usd: z.number(),
+      inputTokens: z.number().int(),
+      outputTokens: z.number().int(),
+      cacheWriteTokens: z.number().int(),
+      cacheReadTokens: z.number().int(),
+    })
+    .optional(),
   /** Read from an opening record among the documents (the opportunity's state is not changed here). */
   openingHeld: z
     .object({

@@ -1,6 +1,6 @@
 import { Card, CardBody } from '@/components/ui/card'
 import type { KeyFact } from '@/lib/tender-conditions/view'
-import { CitationDetails, ValueNotInQuote } from './citation'
+import { CitationDetails, ValueBasisBadge, ValueNotInQuote } from './citation'
 
 /**
  * "Datos clave" of Detalle: ARCE's data and the pliego's, each datum once
@@ -21,7 +21,7 @@ export function KeyDataCard({ facts }: { facts: KeyFact[] }) {
               <dt className="text-[11px] font-semibold uppercase tracking-wide text-[#64748b]">{f.label}</dt>
               <dd className="flex flex-wrap items-center gap-1.5 text-sm">
                 {f.href ? (
-                  <a href={f.href} target="_blank" rel="noopener noreferrer" className="break-all text-[#0e7490] hover:underline">
+                  <a href={f.href} target="_blank" rel="noopener noreferrer" className="break-words text-[#0e7490] hover:underline">
                     {f.value}
                   </a>
                 ) : (
@@ -34,15 +34,10 @@ export function KeyDataCard({ facts }: { facts: KeyFact[] }) {
                   </span>
                 )}
                 {f.unverified && <ValueNotInQuote />}
+                {f.citation && <ValueBasisBadge citation={f.citation} />}
               </dd>
               {f.note && <p className="text-xs text-[#64748b]">Según ARCE; {f.note}.</p>}
               {f.citation && <CitationDetails citation={f.citation} />}
-              {f.related?.map((r) => (
-                <div key={r.key} id={`req-${r.key}`} className="mt-1 scroll-mt-24 text-xs text-[#475569]">
-                  {r.title}
-                  <CitationDetails citation={r.citation} label="Ver cita del requisito" />
-                </div>
-              ))}
             </div>
           ))}
         </dl>

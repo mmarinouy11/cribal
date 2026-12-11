@@ -26,6 +26,9 @@ interface OpportunityActionsProps {
   demotePrimaryCta?: boolean
 }
 
+/** Tooltip of "Procesar" (it used to be a line of help under the buttons). */
+const STATUS_HELP = 'Marcá que estás trabajando esta oportunidad: te avisamos por mail cuando se acerque el cierre.'
+
 const AUTO_CLOSING: OpportunityStatus[] = [
   OpportunityStatus.NUEVA,
   OpportunityStatus.PROCESANDO,
@@ -131,7 +134,7 @@ export function OpportunityActions({
     // Computed CERRADA (not stored): user may still register a late bid or dismiss.
     if (computedClosed) {
       return (
-        <div className="flex flex-col items-end gap-1">
+        <div className="flex flex-col items-start gap-1 sm:items-end">
           <div className="flex flex-wrap items-center gap-2">
             <Button variant="secondary" onClick={() => advance('OFERTADA')} disabled={isPending}>
               <i className="ti ti-send" aria-hidden />
@@ -152,6 +155,7 @@ export function OpportunityActions({
               variant={demotePrimaryCta ? 'secondary' : 'primary'}
               onClick={() => advance('PROCESANDO')}
               disabled={isPending}
+              title={STATUS_HELP}
             >
               <i className="ti ti-eye" aria-hidden />
               Procesar
@@ -209,20 +213,10 @@ export function OpportunityActions({
   // Read-only (viewer or admin "ver como"): no status actions at all.
   if (!canManage) return null
 
-  const showStatusHelp = status === OpportunityStatus.NUEVA && !computedClosed
-
   return (
-    <div className="rounded-xl border border-[#e0f2fe] bg-white p-5 shadow-sm">
-      {/* The current state (and outcome / dismiss reason) is shown by the stepper
-          above, so this bar is just the actions — no duplicate status chip. */}
-      <div className="flex flex-wrap items-start justify-end gap-2">{renderButtons()}</div>
-
-      {showStatusHelp && (
-        <p className="mt-2 text-xs text-[#6b7280]">
-          Marcá que estás trabajando esta oportunidad: te avisamos por mail cuando se acerque el
-          cierre.
-        </p>
-      )}
+    <div>
+      {/* The stepper beside it shows the current state: this is just the actions. */}
+      <div className="flex flex-wrap items-start justify-start gap-2 sm:justify-end">{renderButtons()}</div>
 
       <DismissDialog
         open={dialogOpen}

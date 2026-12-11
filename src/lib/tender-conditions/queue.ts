@@ -5,7 +5,8 @@ import { montevideoStartOfTodayInstant } from '@/lib/dates'
 import { OPEN_STATUSES } from '@/lib/opportunities/active'
 import { arceTenderId } from '@/lib/opportunities/closing-evidence'
 import { extractDocumentLinks } from './documents'
-import { generateTenderConditions } from './generate'
+import { generateTenderConditions, generationCostUsd, NO_TOKENS, tokensText } from './generate'
+import { usdText } from '@/lib/ai/pricing'
 import { SCHEMA_VERSION } from './schema'
 import { readStoredConditions } from './view'
 
@@ -18,7 +19,8 @@ import { readStoredConditions } from './view'
 // e-mail: every entry point catches its errors.
 
 export const CONCURRENCY = 2
-export const MAX_ATTEMPTS = 3
+export { MAX_ATTEMPTS } from './limits'
+import { MAX_ATTEMPTS } from './limits'
 export const DEFAULT_DAILY_CAP = 80
 const BASE_BACKOFF_MS = 10 * 60 * 1000
 const DETAIL_BASE = 'https://www.comprasestatales.gub.uy/consultas/detalle/id'
@@ -271,23 +273,52 @@ export async function runDailyConditionsJob(now: Date = new Date()): Promise<voi
     kickConditionsWorker()
 
     const since = new Date(now.getTime() - 24 * 60 * 60 * 1000)
-    const [done, failed] = await Promise.all([
-      prisma.tenderConditions.aggregate({
+    const [generated, failed] = await Promise.all([
+      prisma.tenderConditions.findMany({
         where: { generatedAt: { gte: since }, inputTokens: { not: null } },
-        _count: { _all: true },
-        _sum: { inputTokens: true, outputTokens: true },
+        select: { inputTokens: true, outputTokens: true, data: true },
       }),
       prisma.tenderConditions.count({ where: { status: 'FAILED', updatedAt: { gte: since } } }),
     ])
-    console.log(
-      `[CRIBAL][CONDICIONES] Resumen 24 h: ${done._count._all} generadas, ${done._sum.inputTokens ?? 0} tokens de entrada, ${
-        done._sum.outputTokens ?? 0
-      } de salida, ${failed} fallidas`
-    )
+    console.log(`[CRIBAL][CONDICIONES] Resumen 24 h: ${dailySummaryText(generated, failed)}`)
   } catch (error) {
     const message = error instanceof Error ? error.message : String(error)
     console.error(`[CRIBAL][CONDICIONES] Error en el job diario: ${message}`)
   }
+}
+
+/**
+ * The day's line: generations, tokens (with the cache split when known) and
+ * the estimated cost in USD of the versions generated. Pure.
+ */
+export function dailySummaryText(
+  rows: readonly { inputTokens: number | null; outputTokens: number | null; data: unknown }[],
+  failed: number
+): string {
+  const usage = { ...NO_TOKENS }
+  let usd = 0
+  let priced = 0
+  for (const row of rows) {
+    const cost = readStoredConditions(row.data)?.cost
+    if (cost) {
+      priced++
+      usd += cost.usd
+      usage.inputTokens += cost.inputTokens
+      usage.outputTokens += cost.outputTokens
+      usage.cacheWriteTokens += cost.cacheWriteTokens
+      usage.cacheReadTokens += cost.cacheReadTokens
+    } else {
+      // Rows generated before the cost was stored: their totals, priced as if uncached.
+      const u = { ...NO_TOKENS, inputTokens: row.inputTokens ?? 0, outputTokens: row.outputTokens ?? 0 }
+      usage.inputTokens += u.inputTokens
+      usage.outputTokens += u.outputTokens
+      usd += generationCostUsd(u)
+    }
+  }
+  const unpriced = rows.length - priced
+  return `${rows.length} generadas, ${tokensText(usage).replace(/ ≈ USD [\d.,]+$/, '')}, ≈ ${usdText(usd)}${
+    unpriced ? ` (${unpriced} sin desglose de caché, estimadas a precio completo)` : ''
+  }, ${failed} fallidas`
 }
 
 /**

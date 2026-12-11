@@ -469,44 +469,6 @@ export default async function DashboardPage({ searchParams = {} }: { searchParam
         </section>
       )}
 
-      {topNiches.length > 0 && (
-        <section className="space-y-3">
-          <div className="flex items-center justify-between">
-            <h2 className="flex items-center gap-2 text-[11px] font-medium uppercase tracking-[0.6px] text-[#94a3b8]">
-              <i className="ti ti-bulb text-sm" aria-hidden />
-              Nichos destacados
-            </h2>
-            <Link href="/nichos" className="text-xs text-[#06b6d4] hover:underline">
-              Ver todos los nichos →
-            </Link>
-          </div>
-          <Card className="divide-y divide-[#e0f2fe]">
-            {topNiches.map((niche) => (
-              <div key={niche.id} className="flex items-center justify-between gap-3 px-5 py-3">
-                <div className="flex min-w-0 items-center gap-3">
-                  <span className="min-w-0 truncate text-sm font-medium text-[#0c1e3c]">
-                    {toDisplayCase(niche.label)}
-                  </span>
-                  <NicheCategoryBadge category={niche.category} />
-                </div>
-                <div className="flex shrink-0 items-center gap-4 text-xs text-[#94a3b8]">
-                  <span>
-                    Puntaje {niche.score}/10 · {niche.failureCount} fallo
-                    {niche.failureCount === 1 ? '' : 's'} · {formatRelativeTime(niche.lastFailureAt)}
-                  </span>
-                  <Link
-                    href={`/nichos/${niche.id}`}
-                    className="font-medium text-[#06b6d4] hover:underline"
-                  >
-                    Ver →
-                  </Link>
-                </div>
-              </div>
-            ))}
-          </Card>
-        </section>
-      )}
-
       <Card className="overflow-hidden">
         <div className="flex items-center justify-between border-b border-[#e0f2fe] px-5 py-4">
           <h2 className="text-[13px] font-semibold uppercase tracking-[0.4px] text-[#0c1e3c]">
@@ -596,6 +558,44 @@ export default async function DashboardPage({ searchParams = {} }: { searchParam
           </Table>
         )}
       </Card>
+
+      {topNiches.length > 0 && (
+        <section className="space-y-3">
+          <div className="flex items-center justify-between">
+            <h2 className="flex items-center gap-2 text-[11px] font-medium uppercase tracking-[0.6px] text-[#94a3b8]">
+              <i className="ti ti-bulb text-sm" aria-hidden />
+              Nichos destacados
+            </h2>
+            <Link href="/nichos" className="text-xs text-[#06b6d4] hover:underline">
+              Ver todos los nichos →
+            </Link>
+          </div>
+          <Card className="divide-y divide-[#e0f2fe]">
+            {topNiches.map((niche) => (
+              <div key={niche.id} className="flex items-center justify-between gap-3 px-5 py-3">
+                <div className="flex min-w-0 items-center gap-3">
+                  <span className="min-w-0 truncate text-sm font-medium text-[#0c1e3c]">
+                    {toDisplayCase(niche.label)}
+                  </span>
+                  <NicheCategoryBadge category={niche.category} />
+                </div>
+                <div className="flex shrink-0 items-center gap-4 text-xs text-[#94a3b8]">
+                  <span>
+                    Puntaje {niche.score}/10 · {niche.failureCount} fallo
+                    {niche.failureCount === 1 ? '' : 's'} · {formatRelativeTime(niche.lastFailureAt)}
+                  </span>
+                  <Link
+                    href={`/nichos/${niche.id}`}
+                    className="font-medium text-[#06b6d4] hover:underline"
+                  >
+                    Ver →
+                  </Link>
+                </div>
+              </div>
+            ))}
+          </Card>
+        </section>
+      )}
     </div>
   )
 }

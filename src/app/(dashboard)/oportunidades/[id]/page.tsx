@@ -13,7 +13,7 @@ import { ComplianceChecklist } from '@/components/compliance/compliance-checklis
 import { isCheckStatus } from '@/lib/compliance/checks'
 import { validateQuoteAgainstConditions } from '@/lib/compliance/quote-validation'
 import { coveredKeys } from '@/lib/compliance/coverage'
-import { buildChecklist } from '@/lib/compliance/checklist'
+import { buildChecklist, reviewBase } from '@/lib/compliance/checklist'
 import { loadQuoteLines } from '@/lib/quote/load'
 import { quoteChangedAfterText } from '@/lib/proposal/stale'
 import { FRAMEWORK_NOTICE, isFrameworkAgreement } from '@/lib/opportunities/framework'
@@ -52,8 +52,8 @@ import { closingCellLabel, CLOSING_TONE_CLASS } from '@/lib/opportunities/closin
 import { cn } from '@/lib/cn'
 import { parseConditions } from '@/lib/conditions'
 import { loadTenderConditions } from '@/lib/tender-conditions/load'
-import { reconcileOpening, requirementHandling, wallIsoOf } from '@/lib/tender-conditions/requirements'
-import { formatWallIso, keyDataFacts } from '@/lib/tender-conditions/view'
+import { reconcileOpening, wallIsoOf } from '@/lib/tender-conditions/requirements'
+import { formatWallIso, keyDataFacts, usableConditions } from '@/lib/tender-conditions/view'
 import { KeyDataCard } from '@/components/opportunity/key-data-card'
 import { prioritizeConditionsOnOpen } from '@/lib/tender-conditions/queue'
 import type { ProposalBranding } from '@/lib/export/proposal-docx'
@@ -109,7 +109,7 @@ export default async function OpportunityDetailPage({
 
   // The pliego in Detalle: the overview is the header's subtitle, the opening
   // note goes under "Cierra", and ARCE's + the pliego's data form "Datos clave".
-  const viewConditions = tenderConditions?.status === 'READY' ? tenderConditions.conditions : null
+  const viewConditions = usableConditions(tenderConditions)
   const conditionsOverview = viewConditions?.overview ?? null
   const arceOpeningIso = arceOpening ? wallIsoOf(arceOpening) : null
   const openingInfo = viewConditions ? reconcileOpening(arceOpeningIso, viewConditions.dates.opening) : null
@@ -117,14 +117,10 @@ export default async function OpportunityDetailPage({
   const keyData = keyDataFacts(
     {
       publicationDate: opportunity.publicationDate ? formatWallDate(opportunity.publicationDate) : null,
-      source: opportunity.sourceType || null,
       clarifications: opportunity.clarificationsDate ? wallIsoOf(opportunity.clarificationsDate) : null,
       prorrogas: opportunity.prorrogasDate ? wallIsoOf(opportunity.prorrogasDate) : null,
-      actOpening:
-        opportunity.openingDate &&
-        (!opportunity.closingDate || wallIsoOf(opportunity.openingDate) !== wallIsoOf(opportunity.closingDate))
-          ? wallIsoOf(opportunity.openingDate)
-          : null,
+      closing: opportunity.closingDate ? wallIsoOf(opportunity.closingDate) : null,
+      opening: arceOpeningIso,
       electronic: opportunity.isElectronic,
       contactName: opportunity.contactName,
       contactEmail: opportunity.contactEmail,
@@ -313,33 +309,26 @@ export default async function OpportunityDetailPage({
   const demotePrimaryCta = shouldDemotePrimaryCta(openState)
 
   // "Mi cotización" against the pliego (READY conditions, trusted values only).
-  const readyConditions = tenderConditions?.status === 'READY' ? tenderConditions.conditions : null
+  const readyConditions = usableConditions(tenderConditions)
   const quoteValidation = validateQuoteAgainstConditions(readyConditions?.quoting ?? null, quoteLines, items, {
     quotingMissing: readyConditions?.quotingMissing === true,
   })
   // IN_PROPOSAL requirements the current text covers (the generator's excerpts, re-verified).
   const proposalCoverage = readyConditions ? coveredKeys(readyConditions.requirements, requirementChecks, savedProposal) : null
-  // DATA requirements the proposal does not cover yet (listed under the text, with its markers).
-  const pliegoDataRequests = readyConditions
-    ? readyConditions.requirements
-        .filter((r) => requirementHandling(r) === 'DATA' && !(proposalCoverage ?? []).includes(r.key))
-        .map((r) => ({ key: r.key, title: r.title }))
-    : []
-  // Before exporting: quote errors and excluyentes still pending.
-  const exportWarnings = [
-    ...quoteValidation.issues.filter((i) => i.level === 'error').map((i) => i.message),
-    ...(readyConditions && tab === 'propuesta'
-      ? buildChecklist({
-          conditions: readyConditions,
-          arceOpening: arceOpening ? wallIsoOf(arceOpening) : null,
-          checks: new Map(requirementChecks.map((c) => [c.requirementKey, { status: c.status, note: c.note }])),
-          coverage: proposalCoverage ? { covered: new Set(proposalCoverage) } : null,
-          proposalText: savedProposal,
-        }).blockingExclusionary.map((r) =>
-          r.handling === 'EXTERNAL' ? `Excluyente sin marcar: ${r.title}` : `Excluyente que la propuesta no cubre: ${r.title}`
+  // "Revisión antes de enviar" (under the text and before exporting): the
+  // pliego's data, what the saved text does not mention, excluyentes pending.
+  const proposalReviewBase =
+    readyConditions && tab === 'propuesta'
+      ? reviewBase(
+          buildChecklist({
+            conditions: readyConditions,
+            arceOpening: arceOpening ? wallIsoOf(arceOpening) : null,
+            checks: new Map(requirementChecks.map((c) => [c.requirementKey, { status: c.status, note: c.note }])),
+            coverage: proposalCoverage ? { covered: new Set(proposalCoverage) } : null,
+            proposalText: savedProposal,
+          })
         )
-      : []),
-  ]
+      : undefined
 
   return (
     <CanManageProvider value={access.canManage}>
@@ -368,18 +357,6 @@ export default async function OpportunityDetailPage({
 
         {tab === 'detalle' && (
           <div className="space-y-6">
-            <OpportunityStepper
-              effectiveStatus={effective}
-              outcome={opportunity.outcome}
-              dismissReason={opportunity.dismissReason}
-            />
-            <OpportunityActions
-              id={opportunity.id}
-              status={opportunity.status}
-              closingHasPassed={closingHasPassed}
-              demotePrimaryCta={demotePrimaryCta}
-            />
-
             <div className="space-y-6">
               <Card>
                 <CardBody className="space-y-4">
@@ -466,48 +443,26 @@ export default async function OpportunityDetailPage({
                         <p className="mt-1">{opportunity.stageGateReason}</p>
                       </details>
                     )}
+
+                    {/* Estado y acciones: one compact bar at the foot of the header. */}
+                    <div className="mt-3 flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
+                    <OpportunityStepper
+                      effectiveStatus={effective}
+                      outcome={opportunity.outcome}
+                      dismissReason={opportunity.dismissReason}
+                    />
+                    <OpportunityActions
+                      id={opportunity.id}
+                      status={opportunity.status}
+                      closingHasPassed={closingHasPassed}
+                      demotePrimaryCta={demotePrimaryCta}
+                    />
+                    </div>
                   </div>
                 </CardBody>
               </Card>
 
               <KeyDataCard facts={keyData} />
-
-              <ConditionsPanel
-                opportunityId={opportunity.id}
-                state={
-                  tenderConditions
-                    ? {
-                        status: tenderConditions.status,
-                        conditions: tenderConditions.conditions,
-                      }
-                    : null
-                }
-                legacy={parseConditions(opportunity.conditionsAnalysis)}
-                arceOpening={arceOpening ? wallIsoOf(arceOpening) : null}
-              />
-
-              {/* Visual timeline while the opportunity is being worked (its dates are in Datos clave). */}
-              {showTimeline && (
-                <Card>
-                  <CardBody>
-                    <h3 className="mb-4 font-semibold text-[#0c1e3c]">Línea de tiempo</h3>
-                    {opportunity.enrichedAt ? (
-                      <LicitacionTimeline
-                        publicationDate={opportunity.publicationDate}
-                        clarificationsDate={opportunity.clarificationsDate}
-                        prorrogasDate={opportunity.prorrogasDate}
-                        closingDate={opportunity.closingDate}
-                        openingDate={opportunity.openingDate}
-                      />
-                    ) : (
-                      <div className="flex flex-wrap items-center gap-3">
-                        <p className="text-sm text-[#6b7280]">Datos del llamado no disponibles aún.</p>
-                        <EnrichButton opportunityId={opportunity.id} />
-                      </div>
-                    )}
-                  </CardBody>
-                </Card>
-              )}
 
               {/* Tender items */}
               {items.length > 0 && (
@@ -548,6 +503,44 @@ export default async function OpportunityDetailPage({
                   </div>
                 </Card>
               )}
+
+              <ConditionsPanel
+                opportunityId={opportunity.id}
+                state={
+                  tenderConditions
+                    ? {
+                        status: tenderConditions.status,
+                        conditions: tenderConditions.conditions,
+                      }
+                    : null
+                }
+                legacy={parseConditions(opportunity.conditionsAnalysis)}
+                arceOpening={arceOpening ? wallIsoOf(arceOpening) : null}
+              />
+
+              {/* Visual timeline while the opportunity is being worked (its dates are in Datos clave). */}
+              {showTimeline && (
+                <Card>
+                  <CardBody>
+                    <h3 className="mb-4 font-semibold text-[#0c1e3c]">Línea de tiempo</h3>
+                    {opportunity.enrichedAt ? (
+                      <LicitacionTimeline
+                        publicationDate={opportunity.publicationDate}
+                        clarificationsDate={opportunity.clarificationsDate}
+                        prorrogasDate={opportunity.prorrogasDate}
+                        closingDate={opportunity.closingDate}
+                        openingDate={opportunity.openingDate}
+                      />
+                    ) : (
+                      <div className="flex flex-wrap items-center gap-3">
+                        <p className="text-sm text-[#6b7280]">Datos del llamado no disponibles aún.</p>
+                        <EnrichButton opportunityId={opportunity.id} />
+                      </div>
+                    )}
+                  </CardBody>
+                </Card>
+              )}
+
 
               <Card>
                 <CardBody className="space-y-4">
@@ -660,10 +653,6 @@ export default async function OpportunityDetailPage({
               conditions={tenderConditions?.conditions ?? null}
               arceOpening={arceOpening ? wallIsoOf(arceOpening) : null}
               checks={requirementChecks}
-              coveredKeys={proposalCoverage}
-              onRegenerateHref="#propuesta-texto"
-              proposalText={savedProposal}
-              quoteIssues={quoteValidation.issues}
               readOnlyTooltip={marketBlock ? QUOTE_READ_ONLY_TOOLTIP[marketBlock] : null}
             />
             <QuoteSection
@@ -686,8 +675,7 @@ export default async function OpportunityDetailPage({
               quoteChangedAfterText={quoteChangedAfterText(proposalRow, quoteLines)}
               items={items}
               vatIncluded={quoteValidation.vatIncluded}
-              exportWarnings={exportWarnings}
-              pliegoDataRequests={pliegoDataRequests}
+              reviewBase={proposalReviewBase}
             />
           </div>
         )}

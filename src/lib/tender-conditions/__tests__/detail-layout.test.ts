@@ -11,10 +11,10 @@ const fixture = () => JSON.parse(readFileSync(join(__dirname, 'fixtures', 'respu
 
 const ARCE: ArceKeyData = {
   publicationDate: '05/12/2026',
-  source: 'ARCE',
   clarifications: '2026-12-16T12:00',
   prorrogas: '2026-12-14T12:00',
-  actOpening: null,
+  closing: '2026-12-19T11:00',
+  opening: '2026-12-19T11:00',
   electronic: true,
   contactName: 'Compras Policía Caminera',
   contactEmail: 'compras@caminera.gub.uy',
@@ -22,7 +22,7 @@ const ARCE: ArceKeyData = {
   pliegoUrl: 'https://www.comprasestatales.gub.uy/Pliegos/pliego_1390749.pdf',
 }
 
-test('Datos clave (CD 126): ARCE and pliego data once each, no opening, unverified values flagged', () => {
+test('Datos clave (CD 126): every date first (ARCE wins), then one line per datum, unverified values flagged', () => {
   const data = conditionsSchema.parse(fixture())
   data.dates.siteVisit = { value: '2025-12-18', citation: { document: 'pliego.pdf', page: 1, quote: 'Visitas en Unidad Base de lunes a viernes de 8 a 13' } }
   data.dates.questionsDeadline = { value: '2026-12-15T12:00', citation: { document: 'pliego.pdf', page: 1, quote: 'consultas hasta el 15/12/2026 a las 12:00' } }
@@ -31,9 +31,12 @@ test('Datos clave (CD 126): ARCE and pliego data once each, no opening, unverifi
   const facts = keyDataFacts(ARCE, stored)
   assert.deepEqual(
     facts.map((f) => f.key),
-    ['publication', 'source', 'questions', 'visit', 'currency', 'partial', 'validity', 'delivery', 'prorrogas', 'electronic', 'contact', 'email', 'pliego']
+    ['publication', 'questions', 'prorrogas', 'visit', 'closing', 'opening', 'currency', 'partial', 'validity', 'delivery', 'electronic', 'contact', 'pliego']
   )
-  assert.ok(!facts.some((f) => f.key === 'opening')) // the opening is the header's
+  assert.ok(!facts.some((f) => f.key === 'source')) // no "Fuente: ARCE"
+  assert.equal(facts.find((f) => f.key === 'closing')?.label, 'Cierre (recepción de ofertas)')
+  assert.equal(facts.find((f) => f.key === 'opening')?.value, '19/12/2026 11:00')
+  assert.equal(facts.find((f) => f.key === 'contact')?.href, 'mailto:compras@caminera.gub.uy')
   const questions = facts.find((f) => f.key === 'questions')
   assert.equal(questions?.value, '16/12/2026 12:00') // ARCE wins
   assert.equal(questions?.note, 'el pliego indica 15/12/2026 12:00')
@@ -48,6 +51,14 @@ test('Datos clave while the conditions are generated: ARCE data, and the pliego 
   const pending = facts.filter((f) => f.pending).map((f) => f.key)
   assert.deepEqual(pending, ['questions', 'visit', 'currency', 'partial', 'validity'])
   assert.ok(facts.filter((f) => f.pending).every((f) => f.value === PENDING_TEXT))
+  // Without ARCE's dates the pliego's fill them (the questions deadline, the opening).
+  const data = conditionsSchema.parse(fixture())
+  data.dates.questionsDeadline = { value: '2026-12-15T12:00', citation: { document: 'pliego.pdf', page: 1, quote: 'consultas hasta el 15/12/2026 a las 12:00' } }
+  const { stored } = storedConditions(data, [{ name: 'pliego.pdf', url: 'u', text: 'consultas hasta el 15/12/2026 a las 12:00', pages: null }])
+  const filled = keyDataFacts({ ...ARCE, clarifications: null }, stored).find((f) => f.key === 'questions')
+  assert.equal(filled?.value, '15/12/2026 12:00')
+  assert.equal(filled?.note, null)
+  assert.ok(filled?.citation)
   // No conditions and nothing being generated: only ARCE's.
   assert.ok(!keyDataFacts(ARCE, null, false).some((f) => f.pending))
 })
