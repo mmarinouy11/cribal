@@ -628,6 +628,21 @@ export function buildDigestText(
 }
 
 /**
+ * "Próximos cierres": open calls closing from TOMORROW through the 3rd
+ * business day, except those the digest already shows as new. Pure.
+ */
+export function upcomingClosings(candidates: readonly Opportunity[], shownIds: ReadonlySet<string>, now: Date): Opportunity[] {
+  return candidates.filter(
+    (opp) =>
+      !shownIds.has(opp.id) &&
+      opp.closingDate !== null &&
+      !isClosingInPast(opp.closingDate, now) &&
+      !isClosingToday(opp.closingDate, now) &&
+      getBusinessDaysUntilClosing(opp.closingDate, now) <= 3
+  )
+}
+
+/**
  * Why the digest is not sent (null = send): nothing in any section, or the
  * "only when relevant" mode with no relevant match and nothing due. Pure.
  */
@@ -716,13 +731,15 @@ export async function prepareDigest(
 
   // "Próximos cierres": open calls closing from TOMORROW through the 3rd
   // business day (today's closings go in the 09:00 "Cierran hoy" e-mail).
-  const urgentOpportunities = (await getUrgentOpportunities(company.id, now)).filter(
-    (opp) =>
-      opp.closingDate !== null &&
-      !isClosingInPast(opp.closingDate, now) &&
-      !isClosingToday(opp.closingDate, now) &&
-      getBusinessDaysUntilClosing(opp.closingDate, now) <= 3
-  )
+  // An opportunity already shown as new (relevant card or "otros nuevos" row) is not repeated.
+  const shownIds = new Set([
+    ...relevant.map((o) => o.id),
+    ...otherTenders.flatMap((t) => {
+      const saved = otherOpps.get(t.opportunityId)
+      return saved ? [saved.id] : []
+    }),
+  ])
+  const urgentOpportunities = upcomingClosings(await getUrgentOpportunities(company.id, now), shownIds, now)
   // "Gestiones que vencen" of the calls being worked on (trusted dates, not marked).
   const gestiones = dueGestiones(await loadGestionSources(company.id), 'next', now)
 

@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict'
 import test from 'node:test'
 import { OpportunityStatus, type CompanyConfig, type Opportunity } from '@prisma/client'
-import { buildDigestHtml, buildDigestText, buildSubject, digestSkipReason } from '../digest'
+import { buildDigestHtml, buildDigestText, buildSubject, digestSkipReason, upcomingClosings } from '../digest'
 import { dueGestiones, dueLabel, type GestionSource } from '../gestiones'
 import { opportunityShortRef } from '@/lib/opportunities/opportunity-labels'
 import type { StoredConditions } from '@/lib/tender-conditions/stored'
@@ -167,4 +167,12 @@ test('order: new opportunities, then próximos cierres, then gestiones (html and
   }
   // The closing in 8 business days is not red.
   assert.ok(!/color:#(?:dc2626|ef4444);[^"]*">Cierra en 8/.test(html))
+})
+
+test('próximos cierres: from tomorrow through 3 business days, never repeating an opportunity shown as new (1394219, 11/12)', () => {
+  const o = (id: string, at: string | null) => ({ id, closingDate: at ? wall(at) : null }) as unknown as Opportunity
+  const armada = o('armada-1394219', '2026-12-11T10:00')
+  const list = [armada, o('hoy', '2026-12-09T17:00'), o('viernes', '2026-12-11T12:00'), o('lunes', '2026-12-14T12:00'), o('martes', '2026-12-15T12:00'), o('sin-fecha', null)]
+  assert.deepEqual(upcomingClosings(list, new Set(), now).map((x) => x.id), ['armada-1394219', 'viernes', 'lunes'])
+  assert.deepEqual(upcomingClosings(list, new Set(['armada-1394219']), now).map((x) => x.id), ['viernes', 'lunes'])
 })
