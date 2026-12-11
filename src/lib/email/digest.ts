@@ -287,10 +287,8 @@ function renderRelevantSection(
   itemNames: Map<string, string[]>,
   now: Date
 ): string {
-  if (relevant.length === 0) {
-    // No empty block — just one explanatory line.
-    return `<div style="font-size:14px;color:#64748b;margin-bottom:8px;">Sin oportunidades relevantes hoy. Abajo, los llamados nuevos del período.</div>`
-  }
+  // No empty section.
+  if (relevant.length === 0) return ''
   const ordered = [...relevant].sort(byClosingThenScore)
   return `
       <div style="font-size:18px;font-weight:700;color:#0c1e3c;margin:0 0 16px 0;">Relevantes para postular (${relevant.length})</div>
@@ -375,10 +373,9 @@ function renderOtherSection(
   itemNames: Map<string, string[]>,
   now: Date
 ): string {
+  // No empty section.
+  if (others.length === 0) return ''
   const heading = `<div style="font-size:18px;font-weight:700;color:#0c1e3c;margin:24px 0 8px 0;">Otros llamados nuevos (${others.length})</div>`
-  if (others.length === 0) {
-    return `${heading}<div style="font-size:14px;color:#64748b;">No hay otros llamados nuevos hoy.</div>`
-  }
   const cards = others.map((t) => toOtherCard(t, otherOpps, itemNames)).sort(byClosingThenScore)
   const shown = cards.slice(0, MAX_OTHER_TENDERS)
   const rest = cards.length - shown.length
@@ -532,9 +529,7 @@ function urgentTextLines(urgent: Opportunity[], itemNames: Map<string, string[]>
 }
 
 function relevantTextLines(relevant: Opportunity[], itemNames: Map<string, string[]>, now: Date): string[] {
-  if (relevant.length === 0) {
-    return ['Sin oportunidades relevantes hoy. Abajo, los llamados nuevos del período.']
-  }
+  if (relevant.length === 0) return []
   const lines = [`RELEVANTES PARA POSTULAR (${relevant.length})`]
   for (const opp of [...relevant].sort(byClosingThenScore)) {
     const countdown = opp.closingDate ? closingLabel(opp.closingDate, now) : UNKNOWN_CLOSING_LABEL
@@ -552,11 +547,8 @@ function otherTextLines(
   itemNames: Map<string, string[]>,
   now: Date
 ): string[] {
+  if (others.length === 0) return []
   const lines = [`OTROS LLAMADOS NUEVOS (${others.length})`]
-  if (others.length === 0) {
-    lines.push('No hay otros llamados nuevos hoy.')
-    return lines
-  }
   const cards = others.map((t) => toOtherCard(t, otherOpps, itemNames)).sort(byClosingThenScore)
   const shown = cards.slice(0, MAX_OTHER_TENDERS)
   for (const card of shown) {

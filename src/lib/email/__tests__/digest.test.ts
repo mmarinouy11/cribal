@@ -72,7 +72,7 @@ test('selectOtherTenders keeps a classified-but-unsaved tender', () => {
   assert.equal(dropped, 0)
 })
 
-test('email shows only the relevant one (as pedido) and "Otros llamados nuevos (0)"', () => {
+test('email shows only the relevant one (as pedido) and no empty "Otros llamados nuevos"', () => {
   const relevantOpp = opportunity({
     opportunityId: 'arce|1',
     title: 'ETIQUETA AUTOADHESIVA DE VINILO',
@@ -83,7 +83,7 @@ test('email shows only the relevant one (as pedido) and "Otros llamados nuevos (
 
   // Title now rendered as the (sentence-cased) pedido, not the raw uppercase title.
   assert.ok(html.includes('Etiqueta autoadhesiva de vinilo'))
-  assert.ok(html.includes('Otros llamados nuevos (0)'))
+  assert.ok(!html.includes('Otros llamados nuevos'))
   assert.ok(!html.includes('152/2026'))
 })
 

@@ -176,3 +176,27 @@ test('próximos cierres: from tomorrow through 3 business days, never repeating 
   assert.deepEqual(upcomingClosings(list, new Set(), now).map((x) => x.id), ['armada-1394219', 'viernes', 'lunes'])
   assert.deepEqual(upcomingClosings(list, new Set(['armada-1394219']), now).map((x) => x.id), ['viernes', 'lunes'])
 })
+
+test('no empty sections: no "(0)" heading nor "No hay …" filler (html and text)', () => {
+  const company = { companyName: 'Visuar Uruguay' } as unknown as CompanyConfig
+  const closingSoon = {
+    id: 'cierra',
+    opportunityId: 'arce|2',
+    title: 'Heladeras',
+    objectDescription: 'Heladeras',
+    status: OpportunityStatus.PROCESANDO,
+    closingDate: wall('2026-12-11T11:00'),
+    score: 7,
+    organismo: 'OSE',
+    url: 'https://www.comprasestatales.gub.uy/consultas/detalle/id/2',
+  } as unknown as Opportunity
+  // Only a closing: no relevant, no other new tenders, no gestiones.
+  const html = buildDigestHtml([], [], [closingSoon], [], company, '9 de diciembre', 0, { now })
+  const text = buildDigestText([], [], [closingSoon], [], company, '9 de diciembre', 0, { now })
+  for (const body of [html, text]) {
+    assert.ok(!/\(0\)/.test(body), 'empty section heading')
+    assert.ok(!/No hay otros|Sin oportunidades relevantes/i.test(body))
+    assert.ok(!/OTROS LLAMADOS NUEVOS|Otros llamados nuevos|Relevantes para postular|RELEVANTES PARA POSTULAR|Gestiones que vencen|GESTIONES QUE VENCEN/.test(body))
+    assert.ok(/PR[ÓO]XIMOS CIERRES \(1\)/.test(body))
+  }
+})
