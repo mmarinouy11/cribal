@@ -116,16 +116,20 @@ export function effectiveDueAt(
 const QUOTING_WORDS =
   /\b(moneda|monedas?\s+nacional|pesos uruguayos|dolares|impuestos?\s+incluidos?|con\s+impuestos|sin\s+impuestos|iva\s+(incluido|discriminado|desglosado)|con\s+iva|sin\s+iva|precio\s+(unitario|total)|precios\s+unitarios|cotizar\s+(todos|uno|en)|cotizacion(es)?\s+(parcial|total|se\s+haran|en)|cotizaciones\s+se\s+haran)\b/
 
+/** A requirement about handing in a document: never "how to quote", whatever price it mentions. */
+const DOCUMENT_ACTION = /\b(adjunt\w*|present\w*|firm\w*|membretad\w*|acompan\w*)\b/
+
 /**
- * A requirement about how to quote (currency, VAT / taxes, unit / total price,
- * partial quoting): category COTIZACION, or — for v3 rows that predate it —
- * detected by its title and citation. Shown with Moneda / IVA in Datos clave
- * and folded into "Forma de cotizar" in the checklist. Pure.
+ * A requirement about how to quote (currency, VAT / taxes, unit price, range,
+ * minimum quantity, brand / model fields…): category COTIZACION. The model's
+ * category wins; the keyword check only rescues rows without a category of
+ * their own (OTRO, e.g. v3 rows that predate COTIZACION), and never a title
+ * about attaching, presenting or signing. Shown as the "Forma de cotizar"
+ * group of Condiciones. Pure.
  */
 export function isQuotingRequirement(r: Pick<Requirement, 'category' | 'title' | 'detail' | 'citation'>): boolean {
   if (r.category === 'COTIZACION') return true
-  if (r.category !== 'OTRO' && r.category !== 'DOCUMENTO' && r.category !== 'ADMINISTRATIVO' && r.category !== 'TECNICO') return false
-  const title = normalizeForQuote(`${r.title} ${r.detail ?? ''}`)
-  // The title says it (a document or a technical item merely quoting a price clause does not).
-  return QUOTING_WORDS.test(title)
+  if (r.category !== 'OTRO') return false
+  if (DOCUMENT_ACTION.test(normalizeForQuote(r.title))) return false
+  return QUOTING_WORDS.test(normalizeForQuote(`${r.title} ${r.detail ?? ''}`))
 }

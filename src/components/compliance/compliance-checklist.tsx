@@ -192,8 +192,8 @@ export function ComplianceChecklist(props: ComplianceChecklistProps) {
                       })()}
                     </>
                   )}
-                  <a href={`/oportunidades/${opportunityId}?tab=detalle#datos-clave`} className="text-xs text-[#0891b2] hover:underline">
-                    Ver en Datos clave
+                  <a href={`/oportunidades/${opportunityId}?tab=detalle#forma-de-cotizar`} className="text-xs text-[#0891b2] hover:underline">
+                    Ver forma de cotizar
                   </a>
                 </div>
                 {list.quoting?.missingText && <p className="mt-0.5 text-xs text-red-700">{list.quoting.missingText}</p>}
