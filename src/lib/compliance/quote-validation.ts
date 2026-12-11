@@ -2,12 +2,12 @@ import type { TenderItem } from '@/lib/scraper/arce-parser'
 import type { Quoting } from '@/lib/tender-conditions/schema'
 import { trustedValue, numbersIn } from '@/lib/tender-conditions/value-check'
 import { itemQuantity, quoteTotals, type QuoteLineValues } from '@/lib/quote/quote'
-import { CURRENCY_LABEL } from '@/lib/tender-conditions/view'
+import { CURRENCY_LABEL, VAT_LABEL } from '@/lib/tender-conditions/view'
 
 // "Mi cotización" against the pliego (PROP1): currency, VAT basis, partial
 // quoting and max price — trusted values only (a value not written in its
-// citation is ignored). Pure, unit-tested; shown in the checklist ("Forma de
-// cotizar") and in Mi cotización, and checked before exporting the Word.
+// citation is ignored). Pure, unit-tested; shown in Mi cotización, above the
+// table, with each error on its line.
 
 export type QuoteIssueLevel = 'error' | 'warning' | 'info'
 
@@ -24,6 +24,25 @@ export interface QuoteValidation {
   vatIncluded: boolean
   /** The currency the pliego asks for (null when any / unknown). */
   currency: 'UYU' | 'USD' | null
+}
+
+/**
+ * What Mi cotización is checked against, in one line ("Pesos uruguayos ·
+ * Precios sin IVA · Todos los ítems · Precio máximo …"): trusted values only.
+ * Null when the pliego says nothing usable. Pure.
+ */
+export function quotingRulesText(quoting: Quoting | null): string | null {
+  const currency = trustedValue(quoting?.currency ?? null)
+  const vat = trustedValue(quoting?.vatBasis ?? null)
+  const partial = trustedValue(quoting?.partialItemsAllowed ?? null)
+  const max = trustedValue(quoting?.maxPrice ?? null)
+  const parts = [
+    currency && CURRENCY_LABEL[currency.value],
+    vat && VAT_LABEL[vat.value],
+    partial && (partial.value ? 'Cotización parcial permitida' : 'Todos los ítems'),
+    max && `Precio máximo ${max.value}`,
+  ].filter((p): p is string => Boolean(p))
+  return parts.length ? parts.join(' · ') : null
 }
 
 const fmt = (n: number) => n.toLocaleString('es-UY', { minimumFractionDigits: 2, maximumFractionDigits: 2 })

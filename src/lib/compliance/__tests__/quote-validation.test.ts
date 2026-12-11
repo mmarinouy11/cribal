@@ -6,7 +6,7 @@ import type { TenderItem } from '@/lib/scraper/arce-parser'
 import type { Quoting } from '@/lib/tender-conditions/schema'
 import { quoteDocument } from '@/lib/quote/export'
 import { buildProposalDocument } from '@/lib/export/proposal-docx'
-import { hasBlockingIssues, lineWithVat, validateQuoteAgainstConditions, withVat } from '../quote-validation'
+import { hasBlockingIssues, lineWithVat, quotingRulesText, validateQuoteAgainstConditions, withVat } from '../quote-validation'
 
 const cite = (quote: string, valueVerified?: boolean) => ({ document: 'pliego.pdf', page: 1, quote, ...(valueVerified === undefined ? {} : { valueVerified }) })
 
@@ -109,4 +109,19 @@ test('Word for CD 126: "Precio unitario con IVA" and "Total con IVA" per line, t
   assert.ok(joined.includes('Total con IVA (UYU):'))
   // SIN_IVA stays as before.
   assert.equal(quoteDocument(quoteLines, items)?.vatIncluded, false)
+})
+
+test('quotingRulesText: the pliego\'s forma de cotizar in one line (trusted values only)', () => {
+  const c = (quote: string, valueVerified?: boolean) => ({ document: 'p.pdf', page: 1, quote, ...(valueVerified === undefined ? {} : { valueVerified }) })
+  assert.equal(
+    quotingRulesText({
+      currency: { value: 'UYU', citation: c('en pesos uruguayos') },
+      vatBasis: { value: 'SIN_IVA', citation: c('sin impuestos') },
+      partialItemsAllowed: { value: false, citation: c('cotizar todos los ítems') },
+      maxPrice: { value: '1.000.000', citation: c('hasta 2.000.000', false) },
+      priceAdjustment: null,
+    }),
+    'Pesos uruguayos · Precios sin IVA · Todos los ítems'
+  )
+  assert.equal(quotingRulesText(null), null)
 })

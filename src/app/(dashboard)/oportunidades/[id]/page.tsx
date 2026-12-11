@@ -13,7 +13,7 @@ import { ComplianceChecklist } from '@/components/compliance/compliance-checklis
 import { isCheckStatus } from '@/lib/compliance/checks'
 import { validateQuoteAgainstConditions } from '@/lib/compliance/quote-validation'
 import { coveredKeys } from '@/lib/compliance/coverage'
-import { buildChecklist } from '@/lib/compliance/checklist'
+import { buildChecklist, reviewBase } from '@/lib/compliance/checklist'
 import { loadQuoteLines } from '@/lib/quote/load'
 import { quoteChangedAfterText } from '@/lib/proposal/stale'
 import { FRAMEWORK_NOTICE, isFrameworkAgreement } from '@/lib/opportunities/framework'
@@ -52,7 +52,7 @@ import { closingCellLabel, CLOSING_TONE_CLASS } from '@/lib/opportunities/closin
 import { cn } from '@/lib/cn'
 import { parseConditions } from '@/lib/conditions'
 import { loadTenderConditions } from '@/lib/tender-conditions/load'
-import { reconcileOpening, requirementHandling, wallIsoOf } from '@/lib/tender-conditions/requirements'
+import { reconcileOpening, wallIsoOf } from '@/lib/tender-conditions/requirements'
 import { formatWallIso, keyDataFacts } from '@/lib/tender-conditions/view'
 import { KeyDataCard } from '@/components/opportunity/key-data-card'
 import { prioritizeConditionsOnOpen } from '@/lib/tender-conditions/queue'
@@ -315,27 +315,20 @@ export default async function OpportunityDetailPage({
   })
   // IN_PROPOSAL requirements the current text covers (the generator's excerpts, re-verified).
   const proposalCoverage = readyConditions ? coveredKeys(readyConditions.requirements, requirementChecks, savedProposal) : null
-  // DATA requirements the proposal does not cover yet (listed under the text, with its markers).
-  const pliegoDataRequests = readyConditions
-    ? readyConditions.requirements
-        .filter((r) => requirementHandling(r) === 'DATA' && !(proposalCoverage ?? []).includes(r.key))
-        .map((r) => ({ key: r.key, title: r.title }))
-    : []
-  // Before exporting: quote errors and excluyentes still pending.
-  const exportWarnings = [
-    ...quoteValidation.issues.filter((i) => i.level === 'error').map((i) => i.message),
-    ...(readyConditions && tab === 'propuesta'
-      ? buildChecklist({
-          conditions: readyConditions,
-          arceOpening: arceOpening ? wallIsoOf(arceOpening) : null,
-          checks: new Map(requirementChecks.map((c) => [c.requirementKey, { status: c.status, note: c.note }])),
-          coverage: proposalCoverage ? { covered: new Set(proposalCoverage) } : null,
-          proposalText: savedProposal,
-        }).blockingExclusionary.map((r) =>
-          r.handling === 'EXTERNAL' ? `Excluyente sin marcar: ${r.title}` : `Excluyente que la propuesta no cubre: ${r.title}`
+  // "Revisión antes de enviar" (under the text and before exporting): the
+  // pliego's data, what the saved text does not mention, excluyentes pending.
+  const proposalReviewBase =
+    readyConditions && tab === 'propuesta'
+      ? reviewBase(
+          buildChecklist({
+            conditions: readyConditions,
+            arceOpening: arceOpening ? wallIsoOf(arceOpening) : null,
+            checks: new Map(requirementChecks.map((c) => [c.requirementKey, { status: c.status, note: c.note }])),
+            coverage: proposalCoverage ? { covered: new Set(proposalCoverage) } : null,
+            proposalText: savedProposal,
+          })
         )
-      : []),
-  ]
+      : undefined
 
   return (
     <CanManageProvider value={access.canManage}>
@@ -660,10 +653,6 @@ export default async function OpportunityDetailPage({
               conditions={tenderConditions?.conditions ?? null}
               arceOpening={arceOpening ? wallIsoOf(arceOpening) : null}
               checks={requirementChecks}
-              coveredKeys={proposalCoverage}
-              onRegenerateHref="#propuesta-texto"
-              proposalText={savedProposal}
-              quoteIssues={quoteValidation.issues}
               readOnlyTooltip={marketBlock ? QUOTE_READ_ONLY_TOOLTIP[marketBlock] : null}
             />
             <QuoteSection
@@ -686,8 +675,7 @@ export default async function OpportunityDetailPage({
               quoteChangedAfterText={quoteChangedAfterText(proposalRow, quoteLines)}
               items={items}
               vatIncluded={quoteValidation.vatIncluded}
-              exportWarnings={exportWarnings}
-              pliegoDataRequests={pliegoDataRequests}
+              reviewBase={proposalReviewBase}
             />
           </div>
         )}

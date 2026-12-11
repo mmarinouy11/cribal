@@ -5,7 +5,7 @@ import { isQuotingRequirement } from '../requirements'
 import { dedupeParticulars } from '../dedupe'
 import { keyDataFacts, type ArceKeyData } from '../view'
 import { storedConditions } from '../generate'
-import { buildChecklist, QUOTING_ROW_KEY } from '@/lib/compliance/checklist'
+import { buildChecklist } from '@/lib/compliance/checklist'
 
 const cite = (quote: string) => ({ document: 'pliego_1390749.pdf', page: 1, quote })
 const req = (over: Partial<Requirement> & Pick<Requirement, 'key' | 'title' | 'category'>): Requirement => ({
@@ -115,7 +115,7 @@ test('CD 126: Moneda / IVA is one line in Datos clave (the quoting requirement i
   assert.equal(currency?.value, 'Pesos uruguayos · Precios con IVA incluido')
   assert.equal(currency?.citation?.quote, 'con IMPUESTOS INCLUIDOS')
 
-  // In the checklist it folds into "Forma de cotizar", and its coverage counts for that row.
+  // In Propuesta it is an IN_PROPOSAL requirement: "El texto no menciona" until the text covers it.
   const checklist = (covered: string[]) =>
     buildChecklist({
       conditions: stored,
@@ -125,22 +125,9 @@ test('CD 126: Moneda / IVA is one line in Datos clave (the quoting requirement i
       proposalText: 'texto',
     })
   const notYet = checklist(['incluir-insumos-instalacion'])
-  assert.deepEqual(notYet.inProposal.map((r) => r.key), ['incluir-insumos-instalacion'])
-  assert.equal(notYet.quoting?.key, QUOTING_ROW_KEY)
-  assert.equal(notYet.quoting?.status, 'NOT_COVERED')
-  assert.equal(notYet.quoting?.missingText, 'La propuesta no menciona: Cotizar en moneda nacional (pesos uruguayos) con impuestos incluidos')
-  assert.equal(notYet.total, 3) // insumos, RUPE, forma de cotizar
+  assert.deepEqual(notYet.inProposal.map((r) => r.key), ['incluir-insumos-instalacion', 'cotizar-moneda-nacional-con-impuestos'])
+  assert.deepEqual(notYet.notMentioned.map((r) => r.key), ['cotizar-moneda-nacional-con-impuestos'])
+  assert.equal(notYet.total, 1) // the gestiones: RUPE only
   const done = checklist(['incluir-insumos-instalacion', 'cotizar-moneda-nacional-con-impuestos'])
-  assert.equal(done.quoting?.status, 'COVERED')
-  assert.equal(done.ready, 2)
-  // A quote error keeps "Forma de cotizar" not ready.
-  const withError = buildChecklist({
-    conditions: stored,
-    arceOpening: null,
-    checks: new Map(),
-    coverage: { covered: new Set(['cotizar-moneda-nacional-con-impuestos']) },
-    proposalText: 'texto',
-    quoteIssues: [{ level: 'error', message: 'Moneda distinta' }],
-  })
-  assert.equal(withError.quoting?.status, 'NOT_COVERED')
+  assert.deepEqual(done.notMentioned, [])
 })

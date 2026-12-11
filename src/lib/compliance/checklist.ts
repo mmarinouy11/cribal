@@ -5,7 +5,6 @@ import type { Requirement, RequirementHandling } from '@/lib/tender-conditions/s
 import {
   BADGE_ORDER,
   effectiveDueAt,
-  isQuotingRequirement,
   reconcileOpening,
   requirementBadge,
   requirementHandling,
@@ -17,12 +16,14 @@ import { completionMarkers } from '@/lib/proposal/markers'
 import { tokenSimilarity } from '@/lib/tender-conditions/similarity'
 import { AUTO_PREFIX } from '@/lib/tender-conditions/remap'
 import type { CheckStatus } from './checks'
-import type { QuoteIssue } from './quote-validation'
 
-// The compliance checklist of the Propuesta tab (PROP1), built from the call's
-// READY conditions — trusted values only — plus the company's checks, the
-// proposal's coverage and the quote validation. Pure: the page and the client
-// component both call it (the client with its optimistic checks).
+// The Propuesta tab's view of the pliego, built from the call's READY
+// conditions — trusted values only — plus the company's checks and the
+// proposal's coverage: "Gestiones para presentarte" (the EXTERNAL
+// requirements, marked by hand) and the lists of "Revisión antes de enviar"
+// (data to complete, what the text does not mention, excluyentes pending).
+// Pure: the page and the client components call it (the checklist with its
+// optimistic checks, the review with the text being edited).
 
 export type RowStatus =
   /** EXTERNAL: marked by hand. */
@@ -54,8 +55,6 @@ export interface CoverageInfo {
   covered: ReadonlySet<string>
 }
 
-export type { QuoteIssue } from './quote-validation'
-
 export interface ChecklistInput {
   conditions: StoredConditions
   /** ARCE's opening (wall ISO): the source of truth for the opening. */
@@ -64,13 +63,8 @@ export interface ChecklistInput {
   /** Null while there is no generated proposal. */
   coverage: CoverageInfo | null
   proposalText: string | null
-  /** Part 3: issues of the quote against the pliego (null = nothing to check). */
-  quoteIssues?: readonly QuoteIssue[] | null
   now?: Date
 }
-
-/** The synthetic row that stands for every quoting requirement. */
-export const QUOTING_ROW_KEY = 'forma-de-cotizar'
 
 /** A mark on a requirement that the current pliego no longer has. */
 export interface OrphanMark {
@@ -83,25 +77,25 @@ export interface OrphanMark {
 export interface Checklist {
   /** Marks kept on requirements that "ya no figuran en el pliego actual" (folded group). */
   orphans: OrphanMark[]
-  /** "Forma de cotizar": the quoting requirements folded into one row (null without them). */
-  quoting: ChecklistRow | null
+  /** IN_PROPOSAL requirements (the quoting ones included): checked against the text. */
   inProposal: ChecklistRow[]
+  /** "Gestiones para presentarte": the EXTERNAL requirements, marked by hand. */
   external: ChecklistRow[]
   data: ChecklistRow[]
   /** [COMPLETAR: …] markers still in the proposal text. */
   markers: string[]
   /** DATA requirements of the pliego neither covered by the proposal nor named by a marker. */
   dataRequests: ChecklistRow[]
-  /** markers + dataRequests: "N datos para completar" (they are listed under the proposal text). */
-  dataToComplete: number
-  quoteIssues: QuoteIssue[]
+  /** Gestiones ready (done or not applicable) out of all of them. */
   ready: number
   total: number
   pendingExternal: number
-  /** The next trusted deadline still ahead ("Visita: vence el 15/12 10:00"). */
+  /** The next trusted deadline still ahead ("Visita vence el 15/12 10:00"). */
   nextDeadline: { label: string; value: string; urgency: UrgencyKey | null } | null
-  /** Excluyentes still pending (EXTERNAL not marked, IN_PROPOSAL not covered). */
-  blockingExclusionary: ChecklistRow[]
+  /** EXTERNAL excluyentes not marked yet. */
+  exclusionaryPending: ChecklistRow[]
+  /** IN_PROPOSAL requirements the current proposal does not mention (empty without a proposal). */
+  notMentioned: ChecklistRow[]
 }
 
 const READY_STATUSES: ReadonlySet<RowStatus> = new Set(['DONE', 'NA', 'COVERED'])
@@ -124,7 +118,7 @@ export function buildChecklist(input: ChecklistInput): Checklist {
   const now = input.now ?? new Date()
   const c = input.conditions
   const opening = reconcileOpening(input.arceOpening, c.dates.opening)
-  const allRows: (ChecklistRow & { quotingRequirement: boolean })[] = [...c.requirements]
+  const rows: ChecklistRow[] = [...c.requirements]
     .sort((a, b) => BADGE_ORDER[requirementBadge(a)] - BADGE_ORDER[requirementBadge(b)])
     .map((r) => {
       const handling = requirementHandling(r)
@@ -144,45 +138,15 @@ export function buildChecklist(input: ChecklistInput): Checklist {
         businessDaysLeft: dueDate && future ? getBusinessDaysUntilClosing(dueDate, now) : null,
         urgency: dueDate ? urgencyLevel(dueDate, now) : null,
         missingText: status === 'NOT_COVERED' ? `La propuesta no menciona: ${r.title}` : null,
-        quotingRequirement: isQuotingRequirement(r),
       }
     })
 
-  // The quoting requirements fold into one "Forma de cotizar" row: covered when
-  // the proposal covers all of them and the quote has no errors.
-  const quotingRows = allRows.filter((r) => r.quotingRequirement)
-  const quoteErrors = (input.quoteIssues ?? []).filter((i) => i.level === 'error')
-  const quoting: ChecklistRow | null = quotingRows.length
-    ? (() => {
-        const uncovered = quotingRows.filter((r) => r.status === 'NOT_COVERED')
-        const status: RowStatus = !input.coverage
-          ? 'NO_PROPOSAL'
-          : uncovered.length || quoteErrors.length
-            ? 'NOT_COVERED'
-            : 'COVERED'
-        const badge = quotingRows.map((r) => r.badge).sort((a, b) => BADGE_ORDER[a] - BADGE_ORDER[b])[0]
-        return {
-          key: QUOTING_ROW_KEY,
-          title: 'Forma de cotizar',
-          badge,
-          handling: 'IN_PROPOSAL',
-          status,
-          note: null,
-          due: null,
-          businessDaysLeft: null,
-          urgency: null,
-          missingText: uncovered.length ? `La propuesta no menciona: ${uncovered.map((r) => r.title).join('; ')}` : null,
-        }
-      })()
-    : null
-  const rows: ChecklistRow[] = [...allRows.filter((r) => !r.quotingRequirement), ...(quoting ? [quoting] : [])]
-
-  const inProposal = rows.filter((r) => r.handling === 'IN_PROPOSAL' && r.key !== QUOTING_ROW_KEY)
+  const inProposal = rows.filter((r) => r.handling === 'IN_PROPOSAL')
   const external = rows.filter((r) => r.handling === 'EXTERNAL')
   const data = rows.filter((r) => r.handling === 'DATA')
 
-  // The next trusted deadline: pending requirements, then the key dates.
-  const candidates: { label: string; value: string }[] = rows
+  // The next trusted deadline: pending gestiones, then the key dates.
+  const candidates: { label: string; value: string }[] = external
     .filter((r) => r.due && !isRowReady(r))
     .map((r) => ({ label: r.title, value: r.due as string }))
   const visit = trustedValue(c.dates.siteVisit)
@@ -211,29 +175,25 @@ export function buildChecklist(input: ChecklistInput): Checklist {
 
   return {
     orphans,
-    quoting,
     inProposal,
     external,
     data,
     markers,
     dataRequests,
-    dataToComplete: markers.length + dataRequests.length,
-    quoteIssues: [...(input.quoteIssues ?? [])],
-    ready: rows.filter(isRowReady).length,
-    total: rows.length,
+    ready: external.filter(isRowReady).length,
+    total: external.length,
     pendingExternal: external.filter((r) => r.status === 'PENDING').length,
     nextDeadline: upcoming
       ? { label: upcoming.label, value: upcoming.value, urgency: urgencyLevel(upcoming.date, now) }
       : null,
-    blockingExclusionary: rows.filter(
-      (r) => r.badge === 'EXCLUYENTE' && (r.status === 'PENDING' || r.status === 'NOT_COVERED' || r.status === 'NO_PROPOSAL')
-    ),
+    exclusionaryPending: external.filter((r) => r.badge === 'EXCLUYENTE' && r.status === 'PENDING'),
+    notMentioned: inProposal.filter((r) => r.status === 'NOT_COVERED'),
   }
 }
 
-/** "Visita: vence el 15/12 10:00". */
+/** "Visita vence el 15/12 10:00". */
 export function deadlineText(d: { label: string; value: string }): string {
-  return `${d.label}: vence el ${formatWallIso(d.value).replace(/\/\d{4}/, '')}`
+  return `${d.label} vence el ${formatWallIso(d.value).replace(/\/\d{4}/, '')}`
 }
 
 /** "vence en 3 días hábiles" / "vence hoy" / "venció". */
@@ -261,4 +221,56 @@ export function pendingDataRequests<T extends { title: string; status?: RowStatu
   markers: readonly string[]
 ): T[] {
   return requests.filter((r) => r.status !== 'COVERED' && !markers.some((m) => markerNamesRequest(m, r.title)))
+}
+
+/** A requirement named in "Revisión antes de enviar". */
+export interface ReviewItem {
+  key: string
+  title: string
+}
+
+/** "Revisión antes de enviar": the three lists under the proposal text (and in "Antes de exportar"). */
+export interface ProposalReview {
+  /** [COMPLETAR: …] markers of the text being edited. */
+  markers: string[]
+  /** DATA requirements of the pliego no marker names yet ("El pliego pide:"). */
+  dataRequests: ReviewItem[]
+  /** IN_PROPOSAL requirements (the quoting ones included) the text does not mention. */
+  notMentioned: ReviewItem[]
+  /** EXTERNAL excluyentes not marked yet. */
+  exclusionaryPending: ReviewItem[]
+}
+
+/** The parts of the review the server knows (coverage of the saved text, the checks). */
+export interface ReviewBase {
+  dataRequests: ReviewItem[]
+  notMentioned: ReviewItem[]
+  exclusionaryPending: ReviewItem[]
+}
+
+const item = (r: ReviewItem): ReviewItem => ({ key: r.key, title: r.title })
+
+/** The review's server half, from the checklist (pure). */
+export function reviewBase(list: Checklist): ReviewBase {
+  return {
+    dataRequests: list.data.filter((r) => r.status !== 'COVERED').map(item),
+    notMentioned: list.notMentioned.map(item),
+    exclusionaryPending: list.exclusionaryPending.map(item),
+  }
+}
+
+/** The review of the text being edited: its markers, and the requests no marker names. Pure. */
+export function proposalReview(base: ReviewBase, text: string): ProposalReview {
+  const markers = completionMarkers(text)
+  return {
+    markers,
+    dataRequests: pendingDataRequests(base.dataRequests, markers),
+    notMentioned: base.notMentioned,
+    exclusionaryPending: base.exclusionaryPending,
+  }
+}
+
+/** Everything still to resolve; 0 = "Listo para exportar". */
+export function reviewCount(r: ProposalReview): number {
+  return r.markers.length + r.dataRequests.length + r.notMentioned.length + r.exclusionaryPending.length
 }

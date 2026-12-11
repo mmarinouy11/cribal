@@ -9,13 +9,7 @@ import { setRequirementCheck, type RequirementCheckView } from '@/lib/actions/re
 import type { StoredConditions } from '@/lib/tender-conditions/stored'
 import type { ConditionsStatus } from '@/lib/tender-conditions/view'
 import type { CheckStatus } from '@/lib/compliance/checks'
-import {
-  buildChecklist,
-  deadlineText,
-  dueText,
-  type ChecklistRow,
-  type QuoteIssue,
-} from '@/lib/compliance/checklist'
+import { buildChecklist, deadlineText, dueText, type ChecklistRow } from '@/lib/compliance/checklist'
 import { URGENCY_META } from '@/lib/urgency-utils'
 
 const POLL_MS = 5000
@@ -28,14 +22,8 @@ export interface ComplianceChecklistProps {
   conditions: StoredConditions | null
   arceOpening: string | null
   checks: RequirementCheckView[]
-  /** Requirement keys the current proposal covers; null while there is no proposal. */
-  coveredKeys: string[] | null
-  proposalText: string | null
-  quoteIssues: QuoteIssue[]
   /** Tooltip of the disabled controls; null when the checklist can be edited. */
   readOnlyTooltip: string | null
-  /** Ask for a new proposal (IN_PROPOSAL not covered). */
-  onRegenerateHref?: string
 }
 
 /** The flags behind a row's badge (for the shared chip). */
@@ -62,23 +50,7 @@ function Due({ row }: { row: ChecklistRow }) {
   return <span className={`text-xs ${tone}`}>{text}</span>
 }
 
-function Group({ title, hint, children }: { title: string; hint?: string; children: React.ReactNode }) {
-  return (
-    <section>
-      <h4 className="text-xs font-semibold uppercase tracking-wide text-[#6b7280]">{title}</h4>
-      {hint && <p className="text-xs text-[#94a3b8]">{hint}</p>}
-      <ul className="mt-1.5 divide-y divide-[#f1f5f9] rounded-md border border-[#e2e8f0]">{children}</ul>
-    </section>
-  )
-}
-
 const ORPHAN_STATUS: Record<CheckStatus, string> = { DONE: 'Hecho', NA: 'No aplica', PENDING: 'Pendiente' }
-
-const STATUS_CHIP: Record<'COVERED' | 'NOT_COVERED' | 'NO_PROPOSAL', { label: string; className: string }> = {
-  COVERED: { label: 'Cubierto', className: 'bg-emerald-100 text-emerald-800' },
-  NOT_COVERED: { label: 'No cubierto', className: 'bg-red-100 text-red-700' },
-  NO_PROPOSAL: { label: 'Sin propuesta', className: 'bg-gray-100 text-gray-600' },
-}
 
 export function ComplianceChecklist(props: ComplianceChecklistProps) {
   const { opportunityId, conditionsStatus, conditions, readOnlyTooltip } = props
@@ -109,12 +81,12 @@ export function ComplianceChecklist(props: ComplianceChecklistProps) {
             conditions,
             arceOpening: props.arceOpening,
             checks,
-            coverage: props.coveredKeys ? { covered: new Set(props.coveredKeys) } : null,
-            proposalText: props.proposalText,
-            quoteIssues: props.quoteIssues,
+            // Only the gestiones are shown: the proposal's coverage is the review's.
+            coverage: null,
+            proposalText: null,
           })
         : null,
-    [conditions, conditionsStatus, props.arceOpening, checks, props.coveredKeys, props.proposalText, props.quoteIssues]
+    [conditions, conditionsStatus, props.arceOpening, checks]
   )
 
   function save(key: string, status: CheckStatus, note: string | null) {
@@ -150,19 +122,16 @@ export function ComplianceChecklist(props: ComplianceChecklistProps) {
       </p>
     )
   } else if (list) {
-    const blocking = list.blockingExclusionary.length
+    const blocking = list.exclusionaryPending.length
     body = (
-      <div className="space-y-5">
+      <div className="space-y-4">
         <div className="flex flex-wrap items-baseline gap-x-3 gap-y-1 text-sm">
           <span className="font-semibold text-[#0c1e3c]">
-            {list.ready} de {list.total} requisitos listos
-          </span>
-          <span className="text-[#475569]">
-            · {list.pendingExternal} gestion{list.pendingExternal === 1 ? '' : 'es'} pendiente{list.pendingExternal === 1 ? '' : 's'}
+            {list.ready} de {list.total} gestion{list.total === 1 ? '' : 'es'} lista{list.total === 1 ? '' : 's'}
           </span>
           {list.nextDeadline && (
             <span className={list.nextDeadline.urgency ? URGENCY_META[list.nextDeadline.urgency].textClass : 'text-[#475569]'}>
-              · {deadlineText(list.nextDeadline)}
+              · próxima: {deadlineText(list.nextDeadline)}
             </span>
           )}
           {blocking > 0 && (
@@ -170,80 +139,14 @@ export function ComplianceChecklist(props: ComplianceChecklistProps) {
               · {blocking} excluyente{blocking === 1 ? '' : 's'} pendiente{blocking === 1 ? '' : 's'}
             </span>
           )}
-          {list.dataToComplete > 0 && (
-            <a href="#datos-para-completar" className="text-amber-700 hover:underline">
-              · {list.dataToComplete} dato{list.dataToComplete === 1 ? '' : 's'} para completar ↓
-            </a>
-          )}
         </div>
 
-        {(list.inProposal.length > 0 || list.quoteIssues.length > 0 || list.quoting) && (
-          <Group title="Lo resuelve la propuesta" hint="Se verifica solo, con el texto de la propuesta y Mi cotización.">
-            {(list.quoting || list.quoteIssues.length > 0) && (
-              <li className="px-3 py-2">
-                <div className="flex flex-wrap items-center gap-2">
-                  <span className="text-sm font-medium text-[#0c1e3c]">Forma de cotizar</span>
-                  {list.quoting && (
-                    <>
-                      <RequirementBadgeChip r={badgeProps(list.quoting)} />
-                      {(() => {
-                        const chip = STATUS_CHIP[list.quoting.status as keyof typeof STATUS_CHIP] ?? STATUS_CHIP.NO_PROPOSAL
-                        return <span className={`rounded px-1.5 py-0.5 text-[11px] font-medium ${chip.className}`}>{chip.label}</span>
-                      })()}
-                    </>
-                  )}
-                  <a href={`/oportunidades/${opportunityId}?tab=detalle#forma-de-cotizar`} className="text-xs text-[#0891b2] hover:underline">
-                    Ver forma de cotizar
-                  </a>
-                </div>
-                {list.quoting?.missingText && <p className="mt-0.5 text-xs text-red-700">{list.quoting.missingText}</p>}
-                {list.quoteIssues.length > 0 && (
-                  <ul className="mt-1 space-y-0.5">
-                    {list.quoteIssues.map((issue, i) => (
-                      <li
-                        key={i}
-                        className={`text-xs ${
-                          issue.level === 'error' ? 'text-red-700' : issue.level === 'warning' ? 'text-amber-700' : 'text-[#475569]'
-                        }`}
-                      >
-                        {issue.message}
-                      </li>
-                    ))}
-                  </ul>
-                )}
-              </li>
-            )}
-            {list.inProposal.map((row) => {
-              const chip = STATUS_CHIP[row.status as keyof typeof STATUS_CHIP] ?? STATUS_CHIP.NO_PROPOSAL
-              return (
-                <li key={row.key} className="px-3 py-2">
-                  <div className="flex flex-wrap items-center gap-2">
-                    <span className={`text-sm ${row.badge === 'EXCLUYENTE' && row.status !== 'COVERED' ? 'text-red-700' : 'text-[#0c1e3c]'}`}>
-                      {row.title}
-                    </span>
-                    <RequirementBadgeChip r={badgeProps(row)} />
-                    <span className={`rounded px-1.5 py-0.5 text-[11px] font-medium ${chip.className}`}>{chip.label}</span>
-                    <Due row={row} />
-                    <PliegoLink opportunityId={opportunityId} rowKey={row.key} />
-                  </div>
-                  {row.missingText && (
-                    <p className="mt-0.5 text-xs text-red-700">
-                      {row.missingText}
-                      {props.onRegenerateHref && (
-                        <a href={props.onRegenerateHref} className="ml-2 font-medium underline">
-                          Regenerar
-                        </a>
-                      )}
-                    </p>
-                  )}
-                </li>
-              )
-            })}
-          </Group>
+        {list.external.length === 0 && (
+          <p className="text-sm text-[#64748b]">El pliego no pide gestiones fuera de la propuesta.</p>
         )}
 
         {list.external.length > 0 && (
-          <Group title="Gestiones fuera de la propuesta">
+          <ul className="divide-y divide-[#f1f5f9] rounded-md border border-[#e2e8f0]">
             {list.external.map((row) => {
               const pendingExclusionary = row.badge === 'EXCLUYENTE' && row.status === 'PENDING'
               return (
@@ -304,7 +207,7 @@ export function ComplianceChecklist(props: ComplianceChecklistProps) {
                 </li>
               )
             })}
-          </Group>
+          </ul>
         )}
 
         {list.orphans.length > 0 && (
@@ -333,7 +236,7 @@ export function ComplianceChecklist(props: ComplianceChecklistProps) {
   return (
     <Card>
       <CardBody className="space-y-3">
-        <h3 className="font-semibold text-[#0c1e3c]">Cumplimiento</h3>
+        <h3 className="font-semibold text-[#0c1e3c]">Gestiones para presentarte</h3>
         {body}
       </CardBody>
       {toast && <Toast message={toast.message} type={toast.type} onClose={() => setToast(null)} />}
