@@ -6,12 +6,11 @@
 
 import assert from 'node:assert/strict'
 import test from 'node:test'
-import type { Opportunity } from '@prisma/client'
 import { formatClosingDateTime, formatWallDate } from '../dates'
 import { formatDateDMY } from '../format'
 import { formatClosingShort, closingCellLabel } from '../opportunities/closing-cell'
 import { buildTimelineDays, type TimelineRow } from '../dashboard/build-timeline'
-import { buildUrgencyHtml } from '../email/urgency-alert'
+import { buildMorningHtml } from '../email/morning'
 
 // A closing stored as 02/12/2026 10:00 Montevideo wall time.
 const closing = new Date('2026-12-02T10:00:00.000Z')
@@ -49,19 +48,24 @@ test('timeline popover closingLabel is the wall datetime', () => {
   assert.equal(dot?.closingLabel, '02/12/2026 10:00')
 })
 
-test('urgency-alert email renders the wall closing datetime', () => {
-  const opportunity = {
-    id: 'opp1',
-    title: 'Servicio de prueba',
-    organismo: 'Organismo X',
-    url: 'https://www.gub.uy/arce/id/1',
-    closingDate: closing,
-    score: 7,
-  } as unknown as Opportunity
-  // now before the closing so the countdown is a live label, not "CERRADO".
-  const now = new Date(Date.UTC(2026, 11, 1, 12, 0, 0))
-  const html = buildUrgencyHtml(opportunity, 'Empresa', 1, now)
-  assert.ok(html.includes('02/12/2026 10:00'), 'closing datetime missing from email HTML')
+test('the morning e-mail shows the wall closing time ("Cierra hoy · 10:00")', () => {
+  // 02/12 08:00 in Montevideo (11:00Z): the call closes today at 10:00 wall time.
+  const now = new Date(Date.UTC(2026, 11, 2, 11, 0, 0))
+  const html = buildMorningHtml(
+    {
+      recipient: 'a@x.uy',
+      sections: [
+        {
+          companyId: 'c',
+          companyName: 'Empresa',
+          closings: [{ opportunityId: 'opp1', pedido: 'Servicio de prueba', ref: 'CD 1/2026 Organismo X', closingAt: closing, arceUrl: 'https://www.gub.uy/arce/id/1' }],
+          gestiones: [],
+        },
+      ],
+    },
+    now
+  )
+  assert.ok(html.includes('Cierra hoy · 10:00'), 'wall closing time missing from the e-mail')
 })
 
 test('date-only wall value renders "24/11/2026" via formatWallDate', () => {

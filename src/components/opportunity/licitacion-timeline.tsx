@@ -1,6 +1,7 @@
 import { getBusinessDaysUntilClosing } from '@/lib/urgency-utils'
 import { isClosingInPast, formatClosingDateTime, formatWallDate } from '@/lib/dates'
 import { cn } from '@/lib/cn'
+import { closingColor, closingLabel } from '@/lib/closing-label'
 
 interface LicitacionTimelineProps {
   publicationDate: Date | null
@@ -62,7 +63,7 @@ export function LicitacionTimeline(props: LicitacionTimelineProps) {
         const filled = closingTime !== null ? m.date.getTime() <= closingTime : isPast
         const isLast = index === milestones.length - 1
 
-        const accent = isUrgentClosing ? '#dc2626' : isPast ? '#94a3b8' : '#06b6d4'
+        const accent = isPast ? '#94a3b8' : m.isClosing ? closingColor(m.date, nowDate) : '#06b6d4'
         const dateText = m.withTime ? `${formatClosingDateTime(m.date)}hs` : formatWallDate(m.date)
 
         return (
@@ -86,8 +87,7 @@ export function LicitacionTimeline(props: LicitacionTimelineProps) {
                 </span>
                 {isUrgentClosing && (
                   <span className="rounded-full bg-[#fee2e2] px-2 py-0.5 text-[11px] font-semibold text-[#dc2626]">
-                    Cierra en {businessDays} día{businessDays === 1 ? '' : 's'} hábil
-                    {businessDays === 1 ? '' : 'es'}
+                    {closingLabel(m.date, nowDate)}
                   </span>
                 )}
               </div>

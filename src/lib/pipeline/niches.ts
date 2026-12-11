@@ -1,3 +1,4 @@
+import { truncateAtWord } from '@/lib/format'
 import type { FailedTender, NicheCategory, Prisma, SignalStrength } from '@prisma/client'
 import { prisma } from '../db/prisma'
 import type { TenderItem } from '../scraper/arce-parser'
@@ -32,9 +33,6 @@ function cleanOrganismo(organismo: string): string {
   return unique.join(' · ') || organismo.trim()
 }
 
-function truncateText(text: string, max: number): string {
-  return text.length > max ? `${text.slice(0, max).trimEnd()}…` : text
-}
 
 /**
  * Build a readable niche label: "{object description} · {organismo}", falling
@@ -44,7 +42,7 @@ function truncateText(text: string, max: number): string {
 function buildLabel(topFailure: FailedTender, organismo: string): string {
   const org = cleanOrganismo(organismo)
   const description = topFailure.objectDescription?.trim()
-  if (description) return `${truncateText(description, 60)} · ${org}`
+  if (description) return `${truncateAtWord(description, 60)} · ${org}`
   const item = itemName(topFailure)
   if (item) return `${item} · ${org}`
   return topFailure.title

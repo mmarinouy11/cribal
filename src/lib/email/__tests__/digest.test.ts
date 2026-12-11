@@ -137,15 +137,15 @@ test('digest content: CIERRA HOY, 24h times, Puntaje, Cribal links, no railway/r
   )
 
   // Closing-today label and no "0 días hábiles".
-  assert.ok(html.includes('CIERRA HOY · 16:00'), 'missing CIERRA HOY label')
-  assert.ok(!html.includes('0 DÍAS HÁBILES') && !html.includes('0 DÍA HÁBIL'))
+  assert.ok(html.includes('Cierra hoy · 16:00'), 'missing "Cierra hoy" label')
+  assert.ok(!/\b[01] d[ií]as?\b/i.test(html))
   // 24h times (HH:mm), never a 12-hour am/pm marker.
   assert.ok(html.includes('16:00'))
   assert.ok(html.includes('30/11/2026 16:00')) // urgent card shows the full wall datetime
   assert.ok(!/\b[ap]\.?\s?m\.?/i.test(html), '12-hour am/pm marker leaked into email')
   // Countdown labels for the other two.
-  assert.ok(html.includes('CIERRA EN 1 DÍA HÁBIL'))
-  assert.ok(html.includes('CIERRA EN 3 DÍAS HÁBILES'))
+  assert.ok(html.includes('Cierra mañana · 12:00'))
+  assert.ok(html.includes('Cierra en 3 días hábiles'))
   // Puntaje, never "Score".
   assert.ok(html.includes('Puntaje 9'))
   assert.ok(!html.includes('Score '))

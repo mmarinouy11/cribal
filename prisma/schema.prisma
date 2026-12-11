@@ -358,6 +358,20 @@ model CatalogScrapeSpec {
   @@map("catalog_scrape_specs")
 }
 
+// One row per e-mail sent to a recipient, of a kind ("MORNING", "DIGEST:<companyId>"),
+// on a Montevideo day: the unique key keeps a send idempotent (migration 37).
+model EmailSend {
+  id        String   @id @default(uuid())
+  recipient String // lowercased address
+  kind      String
+  day       String // Montevideo "YYYY-MM-DD"
+  createdAt DateTime @default(now())
+
+  @@unique([recipient, kind, day])
+  @@index([day])
+  @@map("email_sends")
+}
+
 // One row per day a global "all companies failed" admin alert was sent, so the
 // alert fires at most once per day (the unique alertDate guards it).
 model AdminAlertLog {

@@ -14,7 +14,7 @@ import { OpportunitiesFilters } from '@/components/opportunities-filters'
 import { OpportunityTabs, type OpportunityTab } from '@/components/opportunity/opportunity-tabs'
 import { ConsolidatedRowActions } from '@/components/opportunity/consolidated-row-actions'
 import { CompanyBadge, CompanyBadges } from '@/components/company/company-badge'
-import { truncate } from '@/lib/format'
+import { truncateAtWord } from '@/lib/format'
 import { formatWallDate } from '@/lib/dates'
 import { opportunityPedido, opportunityCallLabel } from '@/lib/opportunities/opportunity-labels'
 import { loadPedidoItemNames } from '@/lib/opportunities/pedido-items'
@@ -212,7 +212,7 @@ export async function ConsolidatedOpportunityList({
                       className={cn('max-w-[160px] truncate text-xs', closed ? CLOSED_TEXT : 'text-[#6b7280]')}
                       title={first.organismo ?? undefined}
                     >
-                      {truncate(first.organismo ?? '—', 26)}
+                      {truncateAtWord(first.organismo ?? '—', 26)}
                     </Td>
                     <Td>
                       <CategoryBadge category={first.category} muted={closed} />

@@ -1,6 +1,8 @@
 import cron from 'node-cron'
 import { runPipelineAllCompanies } from '@/lib/pipeline'
-import { CONDITIONS_JOB_CRON, RUN_CRON, RUN_TIME_LABEL, SUBSCRIPTION_JOB_CRON, TIME_ZONE } from '@/lib/schedule'
+import { ARCE_HEALTH_CRON, ARCE_HEALTH_RETRY_CRON, CONDITIONS_JOB_CRON, MORNING_JOB_CRON, RUN_CRON, RUN_TIME_LABEL, SUBSCRIPTION_JOB_CRON, TIME_ZONE } from '@/lib/schedule'
+import { runMorningEmails } from '@/lib/email/morning'
+import { runArceHealthCheck } from '@/lib/arce/health-job'
 import { kickConditionsWorker, runDailyConditionsJob } from '@/lib/tender-conditions/queue'
 import { runSubscriptionLifecycle } from '@/lib/subscriptions/lifecycle-job'
 
@@ -50,10 +52,20 @@ export function startPipelineCron() {
   // documents changed are regenerated, and the day's token summary is logged.
   cron.schedule(CONDITIONS_JOB_CRON, () => runDailyConditionsJob(), { timezone: TIME_ZONE })
 
+  // Every day at 09:00 Montevideo: ONE "Cierran hoy" e-mail per recipient (the
+  // calls being worked that close today + gestiones due today); on weekends only
+  // when something closes that day. Idempotent per recipient and day.
+  cron.schedule(MORNING_JOB_CRON, () => runMorningEmails(), { timezone: TIME_ZONE })
+
+  // Monday–Friday before the criba: can this server read ARCE? 11:30, and a
+  // retry at 11:45 after a failure; ADMIN_ALERT_EMAIL is told each time it fails.
+  cron.schedule(ARCE_HEALTH_CRON, () => runArceHealthCheck(1), { timezone: TIME_ZONE })
+  cron.schedule(ARCE_HEALTH_RETRY_CRON, () => runArceHealthCheck(2), { timezone: TIME_ZONE })
+
   // Resume whatever the queue held when the server restarted.
   kickConditionsWorker()
 
   console.log(
-    `[CRIBAL][CRON] Scheduler iniciado — criba L-V ${RUN_TIME_LABEL}, suscripciones todos los días 09:00, condiciones de pliego 06:40 ${TIME_ZONE}`
+    `[CRIBAL][CRON] Scheduler iniciado — criba L-V ${RUN_TIME_LABEL}, suscripciones y "Cierran hoy" todos los días 09:00, condiciones de pliego 06:40, chequeo de ARCE L-V 11:30/11:45 ${TIME_ZONE}`
   )
 }

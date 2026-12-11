@@ -28,6 +28,13 @@ export const RUN_CRON = `0 ${PIPELINE_HOUR_MONTEVIDEO} * * 1-5`
 /** Daily subscription job (trial reminders/expiry): every day 09:00 Montevideo. */
 export const SUBSCRIPTION_JOB_CRON = '0 9 * * *'
 
+/** ARCE health check before the criba (Mon–Fri 11:30, retry 11:45, Montevideo). */
+export const ARCE_HEALTH_CRON = '30 11 * * 1-5'
+export const ARCE_HEALTH_RETRY_CRON = '45 11 * * 1-5'
+
+/** The "Cierran hoy" e-mail: every day 09:00 Montevideo (weekends only send when something closes that day). */
+export const MORNING_JOB_CRON = '0 9 * * *'
+
 /** Daily refresh of the shared pliego conditions (new annexes) and its token summary, 06:40 Montevideo. */
 export const CONDITIONS_JOB_CRON = '40 6 * * *'
 

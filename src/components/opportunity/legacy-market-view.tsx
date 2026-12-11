@@ -5,6 +5,7 @@ import type {
   PriceIntelligence,
 } from '@/lib/scraper/market-intelligence'
 import { AiMarkdown } from '@/components/ui/ai-markdown'
+import { truncateAtWord } from '@/lib/format'
 
 // Market analyses made before MKT1 (v1: one record per award, buckets per
 // unit). Rendered as they were; new analyses use the per-item view.
@@ -70,7 +71,7 @@ export function LegacyMarketView({ analysis }: { analysis: MarketAnalysisView })
                   <tr key={`${adj.tenderId}-${i}`}>
                     <td className="py-2 pr-4 text-[#6b7280]">{adj.organismo || '—'}</td>
                     <td className="py-2 pr-4 text-[#0c1e3c]">
-                      {adj.objeto.length > 50 ? `${adj.objeto.slice(0, 50)}…` : adj.objeto}
+                      {truncateAtWord(adj.objeto, 50)}
                     </td>
                     <td className="py-2 pr-4 text-[#0c1e3c]">{adj.adjudicatedTo}</td>
                     <td className="py-2 pr-4 text-[#0c1e3c]">

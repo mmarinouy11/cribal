@@ -1,4 +1,4 @@
-import { truncate } from '../format'
+import { truncateAtWord } from '../format'
 import { isGenericText } from '../pipeline/generic-text'
 // Sentence-case normalization for mostly-uppercase text (shared with niche titles).
 import { toDisplayCase as normalizeCase } from '../text/display-case'
@@ -50,7 +50,7 @@ function resolveTenderType(tenderType: string | null, title: string): string | n
  */
 export function opportunityObjeto(opp: OpportunityLabelFields, maxLength = 80): string {
   const objeto = opp.objectDescription?.trim() || opp.description?.trim() || opp.title.trim()
-  return truncate(normalizeCase(objeto), maxLength)
+  return truncateAtWord(normalizeCase(objeto), maxLength)
 }
 
 /**
@@ -90,6 +90,29 @@ export function opportunityCallLabel(
       : resolvedType
     : ''
   return [type, number].filter(Boolean).join(' ')
+}
+
+/** Initials of the usual tender types ("Compra Directa" → "CD"); others keep their first word. */
+const TYPE_INITIALS: [RegExp, string][] = [
+  [/^compra directa/i, 'CD'],
+  [/^licitaci[oó]n abreviada/i, 'LA'],
+  [/^licitaci[oó]n p[uú]blica/i, 'LP'],
+  [/^concurso de precios/i, 'CP'],
+  [/^compra por excepci[oó]n/i, 'CE'],
+  [/^convenio marco/i, 'CM'],
+  [/^pedido de precios|^pfi/i, 'PFI'],
+]
+
+/**
+ * The short reference of a call for e-mail lines: "CD 7044/2026 Corte
+ * Electoral" (type initials, number, organismo cut at a word).
+ */
+export function opportunityShortRef(opp: Pick<OpportunityLabelFields, 'title' | 'tenderType' | 'organismo'>, organismoMax = 40): string {
+  const number = extractCallNumber(opp.title)
+  const type = resolveTenderType(opp.tenderType, opp.title)
+  const initials = type ? (TYPE_INITIALS.find(([re]) => re.test(type))?.[1] ?? type.split(/\s+/)[0]) : ''
+  const organismo = opp.organismo?.trim() ? truncateAtWord(opp.organismo.trim(), organismoMax) : ''
+  return [[initials, number].filter(Boolean).join(' '), organismo].filter(Boolean).join(' ')
 }
 
 // ---------------------------------------------------------------------------
@@ -205,10 +228,6 @@ function stripOrganismoPrefix(text: string, organismo: string | null): string {
 }
 
 
-function truncateEllipsis(text: string, max: number): string {
-  if (text.length <= max) return text
-  return `${text.slice(0, max - 1).trimEnd()}…`
-}
 
 /** Clean a raw pedido text: strip boilerplate prefixes and normalize casing. */
 function cleanPedidoText(opp: PedidoFields): { text: string; full: string } {
@@ -220,7 +239,7 @@ function cleanPedidoText(opp: PedidoFields): { text: string; full: string } {
   cleaned = collapseWhitespace(cleaned)
   cleaned = normalizeCase(cleaned)
   const full = cleaned || opp.title.trim()
-  return { text: truncateEllipsis(full, PEDIDO_MAX_CHARS), full }
+  return { text: truncateAtWord(full, PEDIDO_MAX_CHARS), full }
 }
 
 interface ItemGroup {
@@ -268,7 +287,7 @@ function formatItems(itemNames: string[]): { text: string; full: string } {
   const shownText = shown.map(formatGroup).join(', ')
   const text = extra > 0 ? `Ítems: ${shownText} (+${extra} más)` : `Ítems: ${shownText}`
   return {
-    text: truncateEllipsis(text, PEDIDO_MAX_CHARS),
+    text: truncateAtWord(text, PEDIDO_MAX_CHARS),
     full: `Ítems: ${groups.map(formatGroup).join(', ')}`,
   }
 }

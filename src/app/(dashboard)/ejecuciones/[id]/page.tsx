@@ -18,7 +18,7 @@ import { closedRowStyle, CLOSED_TEXT } from '@/lib/opportunities/row-style'
 import { RunStatusBadge } from '@/components/ui/run-status-badge'
 import { Pagination } from '@/components/ui/pagination'
 import { cn } from '@/lib/cn'
-import { formatDateTime, formatDuration, truncate } from '@/lib/format'
+import { formatDateTime, formatDuration, truncateAtWord } from '@/lib/format'
 
 const RAW_PAGE_SIZE = 50
 
@@ -259,11 +259,11 @@ export default async function RunDetailPage({
                             closed ? CLOSED_TEXT : 'text-[#0c1e3c]'
                           )}
                         >
-                          {truncate(opp.title, 60)}
+                          {truncateAtWord(opp.title, 60)}
                         </Link>
                       </Td>
                       <Td className={closed ? CLOSED_TEXT : 'text-[#6b7280]'}>
-                        {truncate(opp.organismo ?? '—', 30)}
+                        {truncateAtWord(opp.organismo ?? '—', 30)}
                       </Td>
                       <Td>
                         <ScoreBadge score={opp.score} muted={closed} />
@@ -322,9 +322,9 @@ export default async function RunDetailPage({
                     <Td className="whitespace-nowrap font-mono text-xs text-[#6b7280]">
                       {raw.tenderId || '—'}
                     </Td>
-                    <Td>{truncate(jsonString(raw.normalized, 'title') || '—', 60)}</Td>
+                    <Td>{truncateAtWord(jsonString(raw.normalized, 'title') || '—', 60)}</Td>
                     <Td className="whitespace-nowrap text-[#374151]">{raw.filterResult ?? '—'}</Td>
-                    <Td className="text-[#6b7280]">{truncate(raw.filterReason ?? '—', 60)}</Td>
+                    <Td className="text-[#6b7280]">{truncateAtWord(raw.filterReason ?? '—', 60)}</Td>
                   </Tr>
                 ))}
               </TBody>

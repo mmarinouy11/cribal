@@ -1,7 +1,6 @@
 import { isClosingInPast } from '@/lib/dates'
+import { closingLabel } from '@/lib/closing-label'
 import {
-  getBusinessDaysUntilClosing,
-  isClosingToday,
   urgencyLevel,
   URGENCY_META,
   type UrgencyKey,
@@ -36,18 +35,11 @@ export type ClosingCell =
   | { kind: 'closed'; label: string }
   | { kind: 'future'; primary: string; secondary: string; tone: UrgencyKey }
 
-function businessDaysPhrase(closingDate: Date, days: number, now: Date): string {
-  if (isClosingToday(closingDate, now)) return 'hoy'
-  if (days <= 0) return 'pronto' // 0 business days but not today (weekend/holiday)
-  if (days === 1) return 'mañana'
-  return `en ${days} días hábiles`
-}
-
 /**
  * The "Cierra" cell for a closing date: "Sin fecha" (null), a muted "Cerró DD/MM"
  * once the closing instant has passed (for every state — the "Cerrada" badge lives
- * in the Estado column), or a future line "Vie 04/12 12:00" with a muted "en N días
- * hábiles" and an urgency tone. A terminal opportunity (isTerminalOpportunity)
+ * in the Estado column), or a future line "Vie 04/12 12:00" with the shared closingLabel ("Cierra en N días
+ * hábiles") in the urgency tone. A terminal opportunity (isTerminalOpportunity)
  * with a future closing shows only the date: no countdown (empty secondary) and
  * no urgency.
  */
@@ -63,11 +55,10 @@ export function closingCellLabel(
   if (opts.terminal) {
     return { kind: 'future', primary: formatClosingShort(closingDate), secondary: '', tone: 'NORMAL' }
   }
-  const businessDays = getBusinessDaysUntilClosing(closingDate, now)
   return {
     kind: 'future',
     primary: formatClosingShort(closingDate),
-    secondary: businessDaysPhrase(closingDate, businessDays, now),
+    secondary: closingLabel(closingDate, now),
     // Not past (checked above), so urgencyLevel is non-null.
     tone: urgencyLevel(closingDate, now) ?? 'NORMAL',
   }

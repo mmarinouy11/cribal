@@ -9,6 +9,8 @@ import { getEmailReplyTo } from './sender'
 export type UnsubscribeTarget =
   | { t: 'newsletter'; email: string }
   | { t: 'digest'; companyId: string; email: string }
+  /** A consolidated e-mail (the morning one) covering several companies: leave all of them. */
+  | { t: 'digests'; companyIds: string[]; email: string }
 
 /**
  * Remove one recipient from a notification list, case-insensitively. Pure and
@@ -44,6 +46,15 @@ function isTarget(value: unknown): value is UnsubscribeTarget {
   if (typeof value !== 'object' || value === null) return false
   const v = value as Record<string, unknown>
   if (v.t === 'newsletter') return typeof v.email === 'string' && v.email.length > 0
+  if (v.t === 'digests') {
+    return (
+      Array.isArray(v.companyIds) &&
+      v.companyIds.length > 0 &&
+      v.companyIds.every((id) => typeof id === 'string' && id.length > 0) &&
+      typeof v.email === 'string' &&
+      v.email.length > 0
+    )
+  }
   if (v.t === 'digest') {
     return (
       typeof v.companyId === 'string' &&
