@@ -43,6 +43,7 @@ export async function loadGestionSources(companyId: string, opportunities?: read
       conditions,
       checks: checksOf.get(opp.id) ?? new Map(),
       arceClarifications: opp.clarificationsDate ? wallIsoOf(opp.clarificationsDate) : null,
+      closing: opp.closingDate ? wallIsoOf(opp.closingDate) : null,
     })
   }
   return out

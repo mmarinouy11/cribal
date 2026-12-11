@@ -89,6 +89,14 @@ test('gestiones (digest): trusted, not marked, EXTERNAL, from tomorrow through 3
   assert.deepEqual(dueGestiones([corte], 'today', new Date('2026-12-09T21:00:00Z')), []) // 18:00: already past
 })
 
+test('a step due at the very date and time of the closing is not a gestión (it is the closing)', () => {
+  const withClosing = { ...corte, closing: '2026-12-10T10:00' }
+  assert.ok(!dueGestiones([withClosing], 'next', now).some((i) => i.title === 'Visita obligatoria'))
+  // Same day, another time: still listed; a date-only step on the closing day too.
+  assert.ok(dueGestiones([{ ...corte, closing: '2026-12-10T11:00' }], 'next', now).some((i) => i.title === 'Visita obligatoria'))
+  assert.ok(dueGestiones([{ ...corte, closing: '2026-12-11T11:00' }], 'next', now).some((i) => i.title === 'Inscripción en RUPE'))
+})
+
 test('short reference of a call: "CD 7044/2026 Corte Electoral"', () => {
   assert.equal(
     opportunityShortRef({ title: 'Compra Directa 7044/2026', tenderType: 'Compra Directa', organismo: 'Corte Electoral' }),
