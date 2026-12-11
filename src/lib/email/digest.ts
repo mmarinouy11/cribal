@@ -644,20 +644,36 @@ export function digestSkipReason(c: {
   return null
 }
 
+/** One recipient's digest, ready to send. */
+export interface DigestMessage {
+  recipient: string
+  subject: string
+  html: string
+  text: string
+  headers: Record<string, string>
+}
+
+/** The digest of a company as it would go out now: its messages, or why it is not sent. */
+export interface PreparedDigest {
+  skip: string | null
+  messages: DigestMessage[]
+  summary: string
+}
+
 /**
- * Send the daily digest email via Resend. Relevant opportunities render as full
- * cards; other new tenders as a compact list; niches (high-signal, new) as their
- * own section. Nothing is sent when there are no opportunities and no tenders.
+ * Build the daily digest (no sending): relevant opportunities as full cards,
+ * other new tenders as a compact list, then "Próximos cierres", "Gestiones
+ * que vencen" and niches. One message per recipient (each with its own
+ * one-click unsubscribe token). Shared by sendDigest and `npm run mail:preview`.
  */
-export async function sendDigest(
+export async function prepareDigest(
   savedOpportunities: Opportunity[],
   allNewTenders: NormalizedTender[],
   company: CompanyConfig,
   runId: string,
   niches: NicheDigestItem[] = [],
-  log: SendLog = dbSendLog
-): Promise<void> {
-  const now = new Date()
+  now: Date = new Date()
+): Promise<PreparedDigest> {
 
   // Only still-open opportunities count and show as relevant: an expired (closing
   // already passed at send time) or discarded/archived tender must never appear
@@ -700,7 +716,7 @@ export async function sendDigest(
 
   // "Próximos cierres": open calls closing from TOMORROW through the 3rd
   // business day (today's closings go in the 09:00 "Cierran hoy" e-mail).
-  const urgentOpportunities = (await getUrgentOpportunities(company.id)).filter(
+  const urgentOpportunities = (await getUrgentOpportunities(company.id, now)).filter(
     (opp) =>
       opp.closingDate !== null &&
       !isClosingInPast(opp.closingDate, now) &&
@@ -717,10 +733,7 @@ export async function sendDigest(
     gestiones: gestiones.length,
     onlyWhenRelevant: company.emailOnlyWhenRelevant,
   })
-  if (skip) {
-    console.log(`[CRIBAL][EMAIL] No se envía el resumen de ${company.companyName}: ${skip} (run ${runId})`)
-    return
-  }
+  if (skip) return { skip, messages: [], summary: '' }
 
   const relevantCount = relevant.length
   // Counts never include discarded/closed tenders: the new-llamados headline and
@@ -742,60 +755,57 @@ export async function sendDigest(
   }
   const itemNames = await loadPedidoItemNames([...renderable.values()])
 
-  // Send one message per recipient so each carries a one-click unsubscribe token
+  // One message per recipient so each carries a one-click unsubscribe token
   // scoped to THAT address. A single multi-recipient send would share one token,
   // and a mailbox provider's one-click POST could then remove the wrong person.
-  // An empty list simply loops zero times (no send, no throw).
-  for (const recipient of company.notificationEmails) {
-    const unsubTarget: UnsubscribeTarget = {
-      t: 'digest',
-      companyId: company.id,
-      email: recipient,
+  const messages: DigestMessage[] = company.notificationEmails.map((recipient) => {
+    const unsubTarget: UnsubscribeTarget = { t: 'digest', companyId: company.id, email: recipient }
+    const renderOptions = { itemNames, otherOpps, now, unsubscribeUrl: unsubscribeUrl(unsubTarget), gestiones }
+    const args = [relevant, otherTenders, urgentOpportunities, niches, company, longDate(now), newCount, renderOptions] as const
+    return {
+      recipient,
+      subject,
+      html: buildDigestHtml(...args),
+      text: buildDigestText(...args),
+      headers: unsubscribeHeaders(unsubTarget),
     }
-    const renderOptions = {
-      itemNames,
-      otherOpps,
-      now,
-      unsubscribeUrl: unsubscribeUrl(unsubTarget),
-      gestiones,
-    }
-    const html = buildDigestHtml(
-      relevant,
-      otherTenders,
-      urgentOpportunities,
-      niches,
-      company,
-      longDate(now),
-      newCount,
-      renderOptions
-    )
-    const text = buildDigestText(
-      relevant,
-      otherTenders,
-      urgentOpportunities,
-      niches,
-      company,
-      longDate(now),
-      newCount,
-      renderOptions
-    )
+  })
+  return {
+    skip: null,
+    messages,
+    summary: `${relevantCount} relevantes, ${otherTenders.length} otros nuevos, ${urgentOpportunities.length} cierres próximos, ${gestiones.length} gestiones`,
+  }
+}
 
+/** Send the daily digest (at most once per recipient, company and day). */
+export async function sendDigest(
+  savedOpportunities: Opportunity[],
+  allNewTenders: NormalizedTender[],
+  company: CompanyConfig,
+  runId: string,
+  niches: NicheDigestItem[] = [],
+  log: SendLog = dbSendLog
+): Promise<void> {
+  const now = new Date()
+  const digest = await prepareDigest(savedOpportunities, allNewTenders, company, runId, niches, now)
+  if (digest.skip) {
+    console.log(`[CRIBAL][EMAIL] No se envía el resumen de ${company.companyName}: ${digest.skip} (run ${runId})`)
+    return
+  }
+  for (const m of digest.messages) {
     // Never twice the same day to the same recipient for this company (restarts, manual runs).
-    const result = await sendOnce(log, { recipient, kind: `DIGEST:${company.id}`, day: montevideoDay(now) }, async () => {
+    const result = await sendOnce(log, { recipient: m.recipient, kind: `DIGEST:${company.id}`, day: montevideoDay(now) }, async () => {
       await getResend().emails.send({
         from: getEmailFrom(),
-        to: recipient,
-        subject,
-        html,
-        text,
+        to: m.recipient,
+        subject: m.subject,
+        html: m.html,
+        text: m.text,
         replyTo: getEmailReplyTo(),
-        headers: unsubscribeHeaders(unsubTarget),
+        headers: m.headers,
       })
     })
-    if (result === 'duplicate') console.log(`[CRIBAL][EMAIL] Resumen de ${company.companyName} ya enviado hoy a ${recipient} — se omite`)
+    if (result === 'duplicate') console.log(`[CRIBAL][EMAIL] Resumen de ${company.companyName} ya enviado hoy a ${m.recipient} — se omite`)
   }
-
-  console.log(
-    `[CRIBAL][EMAIL] Email enviado a ${company.notificationEmails.join(', ')} — ${relevantCount} relevantes, ${otherTenders.length} otros nuevos, ${urgentOpportunities.length} cierres próximos, ${gestiones.length} gestiones`
-  )
+  console.log(`[CRIBAL][EMAIL] Email enviado a ${company.notificationEmails.join(', ')} — ${digest.summary}`)
 }

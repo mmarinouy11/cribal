@@ -17,9 +17,9 @@ export {
  * Opportunities that are still open (NUEVA/REVISANDO/RELEVANTE) and close within
  * the next 5 business days, ordered by closing date ascending.
  */
-export async function getUrgentOpportunities(companyId: string): Promise<Opportunity[]> {
+export async function getUrgentOpportunities(companyId: string, now: Date = new Date()): Promise<Opportunity[]> {
   // Over-fetch by Montevideo calendar days, then narrow to 5 business days precisely.
-  const today = montevideoToday()
+  const today = montevideoToday(now)
   const candidates = await prisma.opportunity.findMany({
     where: {
       companyId,
@@ -31,6 +31,6 @@ export async function getUrgentOpportunities(companyId: string): Promise<Opportu
   })
 
   return candidates.filter(
-    (opp) => opp.closingDate !== null && getBusinessDaysUntilClosing(opp.closingDate) <= 5
+    (opp) => opp.closingDate !== null && getBusinessDaysUntilClosing(opp.closingDate, now) <= 5
   )
 }
