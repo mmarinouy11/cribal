@@ -18,6 +18,7 @@ import { filterDuplicates } from './pipeline/deduplicator'
 import { classifyTenders, type ClassificationOutcome } from './pipeline/classifier'
 import { getOnboardingExamples } from './actions/onboarding-opportunities'
 import { ingestFailedTenders } from './pipeline/failed-tenders'
+import { egressIp } from './arce/health'
 import { getAccessLevel } from './subscriptions/rules'
 import { sendDigest, isOpportunityStillOpen, type NicheDigestItem } from './email/digest'
 import { sendAdminFeedsDownAlert, sendAdminAiBillingAlert } from './email/admin-alert'
@@ -173,17 +174,21 @@ async function selectFirstRunActiveTenders(
  */
 export async function runPipeline(
   companyId: string,
-  options: { skipGlobalIngestion?: boolean; trigger?: RunTrigger } = {}
+  options: PipelineOptions = {}
 ): Promise<PipelineRunResult> {
   return runUnscoped('pipeline: criba of one company (system code)', () =>
     runPipelineForCompany(companyId, options)
   )
 }
 
-async function runPipelineForCompany(
-  companyId: string,
-  options: { skipGlobalIngestion?: boolean; trigger?: RunTrigger }
-): Promise<PipelineRunResult> {
+interface PipelineOptions {
+  skipGlobalIngestion?: boolean
+  trigger?: RunTrigger
+  /** The server's outbound IP, when the caller already knows it (the cron asks once for every company). */
+  egressIp?: string | null
+}
+
+async function runPipelineForCompany(companyId: string, options: PipelineOptions): Promise<PipelineRunResult> {
   // 1. Load company config.
   const company = await prisma.companyConfig.findUnique({ where: { id: companyId } })
   if (!company) {
@@ -204,6 +209,9 @@ async function runPipelineForCompany(
   })
 
   const errors: PipelineError[] = []
+  // Every run logs the IP it reads ARCE from (Run has no column for it).
+  const ip = options.egressIp !== undefined ? options.egressIp : await egressIp()
+  console.log(`[CRIBAL] Corrida ${run.id} de ${company.companyName} — IP de salida ${ip ?? 'desconocida'}`)
 
   try {
     // 2b. Shared ingestion for this company's feeds, unless the caller already
@@ -243,11 +251,12 @@ async function runPipelineForCompany(
       },
     })
 
-    // 3b. All feeds down → ARCE did not respond. Mark the run FAILED, do NOT
+    // 3b. All feeds down → ARCE could not be read. Mark the run FAILED, do NOT
     // advance lastSuccessfulRunAt (so the next run retries and the search window
-    // keeps widening), send no email, and report it to the caller.
+    // keeps widening), send NO digest (never a "0 nuevas" e-mail), and report it
+    // to the caller, which tells ADMIN_ALERT_EMAIL.
     if (allFeedsFailed) {
-      const errorSummary = summarizeFeedFailures(fetchErrors).slice(0, 500)
+      const errorSummary = `IP de salida ${ip ?? 'desconocida'} — ${summarizeFeedFailures(fetchErrors)}`.slice(0, 500)
       console.error(
         `[CRIBAL] ARCE no respondió para ${company.companyName} — ${feedsFailed}/${feedsTotal} feeds caídos`
       )
@@ -968,6 +977,8 @@ async function runAllCompanies(triggeredBy: 'cron' | 'manual'): Promise<void> {
   })
 
   console.log(`${prefix} Iniciando pipeline para ${companies.length} empresas activas...`)
+  const ip = await egressIp()
+  console.log(`${prefix} IP de salida: ${ip ?? 'desconocida'}`)
 
   const now = new Date()
   let skipped = 0
@@ -1026,7 +1037,7 @@ async function runAllCompanies(triggeredBy: 'cron' | 'manual'): Promise<void> {
     try {
       // The global ingestion already ran once above for every due company's
       // feeds, so each company run skips its own ingestion and reads the cache.
-      results.push(await runPipeline(company.id, { skipGlobalIngestion: true, trigger }))
+      results.push(await runPipeline(company.id, { skipGlobalIngestion: true, trigger, egressIp: ip }))
     } catch (error) {
       const message = error instanceof Error ? error.message : String(error)
       console.error(`${prefix} Error inesperado en ${company.companyName}: ${message}`)
@@ -1034,10 +1045,10 @@ async function runAllCompanies(triggeredBy: 'cron' | 'manual'): Promise<void> {
     ran++
   }
 
-  // If every company that ran had all its feeds down, ARCE is unreachable from
-  // here — raise at most one admin alert per day.
+  // A company whose feeds could not be read (its run FAILED, no digest sent):
+  // one admin alert per day, with the outbound IP.
   const feedsDownCount = results.filter((r) => r.allFeedsFailed).length
-  if (ran > 0 && feedsDownCount === results.length && results.length > 0) {
+  if (feedsDownCount > 0) {
     const errorSummary = results.find((r) => r.errorSummary)?.errorSummary
     try {
       await sendAdminFeedsDownAlert(feedsDownCount, errorSummary)

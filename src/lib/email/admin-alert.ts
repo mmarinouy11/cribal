@@ -171,3 +171,36 @@ export async function sendAnthropicCreditAlert(
 function escapeHtml(s: string): string {
   return s.replace(/[&<>"]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' })[c] as string)
 }
+
+/**
+ * A free-form admin e-mail sent at most once per `key` (an AdminAlertLog row
+ * claims it). Returns whether it was sent now. Only logs without ADMIN_ALERT_EMAIL.
+ */
+export async function sendAdminMailOnce(key: string, subject: string, lines: readonly string[]): Promise<boolean> {
+  try {
+    await prisma.adminAlertLog.create({ data: { alertDate: key, companiesAffected: 0, errorSummary: lines.join('\n').slice(0, 1000) } })
+  } catch (error) {
+    if (error instanceof Prisma.PrismaClientKnownRequestError && error.code === 'P2002') return false
+    throw error
+  }
+  const to = process.env.ADMIN_ALERT_EMAIL
+  if (!to) {
+    console.warn(`[CRIBAL][ADMIN] ${subject} (ADMIN_ALERT_EMAIL no definido — solo log)\n${lines.join('\n')}`)
+    return true
+  }
+  await getResend().emails.send({
+    from: getEmailFrom(),
+    to,
+    subject,
+    text: lines.join('\n'),
+    html: `<h2>${escapeHtml(subject)}</h2><pre style="font-family:monospace;font-size:13px;white-space:pre-wrap;">${escapeHtml(lines.join('\n'))}</pre>`,
+    replyTo: getEmailReplyTo(),
+  })
+  console.log(`[CRIBAL][ADMIN] ${subject} — aviso enviado a ${to}`)
+  return true
+}
+
+/** Whether an admin e-mail with this key was already sent. */
+export async function adminMailSent(key: string): Promise<boolean> {
+  return (await prisma.adminAlertLog.count({ where: { alertDate: key } })) > 0
+}
