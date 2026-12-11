@@ -74,10 +74,10 @@ test('CD 126: the particular "Alcance de la instalación" repeats the requiremen
 
 const NO_ARCE: ArceKeyData = {
   publicationDate: null,
-  source: null,
   clarifications: null,
   prorrogas: null,
-  actOpening: null,
+  closing: null,
+  opening: null,
   electronic: null,
   contactName: null,
   contactEmail: null,
@@ -85,7 +85,7 @@ const NO_ARCE: ArceKeyData = {
   pliegoUrl: null,
 }
 
-test('CD 126: the quoting requirement lives under Moneda / IVA in Datos clave, with its citation', () => {
+test('CD 126: Moneda / IVA is one line in Datos clave (the quoting requirement is not there)', () => {
   const data = {
     overview: 'x',
     particulars: [],
@@ -103,7 +103,7 @@ test('CD 126: the quoting requirement lives under Moneda / IVA in Datos clave, w
   const { stored } = storedConditions(data, [{ name: 'pliego_1390749.pdf', url: 'u', text: 'x', pages: null }])
   const currency = keyDataFacts(NO_ARCE, stored).find((f) => f.key === 'currency')
   assert.equal(currency?.value, 'Pesos uruguayos · Precios con IVA incluido')
-  assert.deepEqual(currency?.related?.map((r) => r.key), ['cotizar-moneda-nacional-con-impuestos'])
+  assert.equal(currency?.citation?.quote, 'con IMPUESTOS INCLUIDOS')
 
   // In the checklist it folds into "Forma de cotizar", and its coverage counts for that row.
   const checklist = (covered: string[]) =>

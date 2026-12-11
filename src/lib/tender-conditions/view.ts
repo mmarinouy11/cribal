@@ -1,7 +1,7 @@
 import { formatClosingDateTime, formatWallDate } from '@/lib/dates'
 import { storedConditionsSchema, type StoredConditions } from './stored'
 import type { Citation, Requirement } from './schema'
-import { BADGE_ORDER, isQuotingRequirement, reconcileOpening, requirementBadge } from './requirements'
+import { BADGE_ORDER, reconcileOpening, requirementBadge } from './requirements'
 import { trustedValue } from './value-check'
 
 // Reading the stored conditions for the ficha and the AI consumers. Pure.
@@ -163,19 +163,19 @@ export interface KeyFact {
   href?: string
   /** A pliego datum still being extracted ("Generando condiciones del pliego…"). */
   pending?: boolean
-  /** Requirements that say the same as this datum (COTIZACION under Moneda / IVA), with their citation. */
-  related?: { key: string; title: string; citation: Citation }[]
 }
 
 /** What ARCE says about the call, already in the shapes the card shows (wall ISO for dates). */
 export interface ArceKeyData {
+  /** "Fecha Publicación" (already formatted: a date without time). */
   publicationDate: string | null
-  source: string | null
   /** "Aclaraciones hasta": ARCE's questions deadline. */
   clarifications: string | null
   prorrogas: string | null
-  /** "Acto de apertura" only when it differs from the closing (the closing is in the header). */
-  actOpening: string | null
+  /** "Recepción de ofertas hasta". */
+  closing: string | null
+  /** "Acto de Apertura" (ARCE's; the closing when ARCE has no separate one). */
+  opening: string | null
   electronic: boolean | null
   contactName: string | null
   contactEmail: string | null
@@ -187,10 +187,11 @@ export const PENDING_TEXT = 'Generando condiciones del pliego…'
 export const QUOTING_MISSING_TEXT = 'No pudimos extraer la forma de cotizar; probá Regenerar'
 
 /**
- * The "Datos clave" card of Detalle: ARCE's data and the pliego's, each datum
- * once. The closing / opening is not here (it is the header's). Questions:
- * ARCE wins, with "el pliego indica X" when the pliego differs. With the
- * conditions still being generated, the pliego's fields say so. Pure.
+ * The "Datos clave" card of Detalle: every date of the call, then the rest,
+ * one line per datum. ARCE's dates win; the pliego's fill the ones ARCE
+ * lacks (with their badge), and "el pliego indica X" when they differ. The
+ * quoting requirements are not here: they are a group of Condiciones. With
+ * the conditions still being generated, the pliego's fields say so. Pure.
  */
 export function keyDataFacts(arce: ArceKeyData, c: StoredConditions | null, generating = false): KeyFact[] {
   const out: KeyFact[] = []
@@ -201,37 +202,35 @@ export function keyDataFacts(arce: ArceKeyData, c: StoredConditions | null, gene
   }
   const d = c?.dates
   const q = c?.quoting
-  const quotingReqs = c ? c.requirements.filter(isQuotingRequirement) : []
 
-  if (arce.publicationDate) add({ key: 'publication', label: 'Fecha de publicación', value: arce.publicationDate })
-  if (arce.source) add({ key: 'source', label: 'Fuente', value: arce.source })
-
-  const questions = reconcileOpening(arce.clarifications, d?.questionsDeadline ?? null)
-  if (questions) {
+  // An ARCE date that wins over the pliego's (which fills it when ARCE has none).
+  const dated = (key: string, label: string, arceValue: string | null, pliego: { value: string; citation: Citation } | null | undefined) => {
+    const r = reconcileOpening(arceValue, pliego ?? null)
+    if (!r) return false
     add({
-      key: 'questions',
-      label: 'Consultas hasta',
-      value: formatWallIso(questions.value),
-      citation: questions.source === 'PLIEGO' && d?.questionsDeadline ? d.questionsDeadline.citation : null,
-      note: questions.pliegoValue ? `el pliego indica ${formatWallIso(questions.pliegoValue)}` : null,
+      key,
+      label,
+      value: formatWallIso(r.value),
+      citation: r.source === 'PLIEGO' && pliego ? pliego.citation : null,
+      note: r.pliegoValue ? `el pliego indica ${formatWallIso(r.pliegoValue)}` : null,
     })
-  } else if (!c) pending('questions', 'Consultas hasta')
+    return true
+  }
 
+  if (arce.publicationDate) add({ key: 'publication', label: 'Publicación', value: arce.publicationDate })
+  if (!dated('questions', 'Consultas hasta', arce.clarifications, d?.questionsDeadline) && !c) pending('questions', 'Consultas hasta')
+  if (arce.prorrogas) add({ key: 'prorrogas', label: 'Prórrogas hasta', value: formatWallIso(arce.prorrogas) })
   if (d?.siteVisit) add({ key: 'visit', label: 'Visita', value: formatWallIso(d.siteVisit.value), citation: d.siteVisit.citation })
   else if (!c) pending('visit', 'Visita')
+  if (arce.closing) add({ key: 'closing', label: 'Cierre (recepción de ofertas)', value: formatWallIso(arce.closing) })
+  dated('opening', 'Apertura', arce.opening, d?.opening)
+
   if (c?.quotingMissing) {
     add({ key: 'currency', label: 'Moneda / IVA', value: QUOTING_MISSING_TEXT, pending: true })
   } else if (q && (q.currency || q.vatBasis)) {
     const value = [q.currency && CURRENCY_LABEL[q.currency.value], q.vatBasis && VAT_LABEL[q.vatBasis.value]].filter(Boolean).join(' · ')
     add({ key: 'currency', label: 'Moneda / IVA', value, citation: (q.vatBasis ?? q.currency)?.citation ?? null })
-  } else if (c && quotingReqs.length) {
-    add({ key: 'currency', label: 'Moneda / IVA', value: quotingReqs[0].title, citation: quotingReqs[0].citation })
   } else if (!c) pending('currency', 'Moneda / IVA')
-  // The quoting requirements live here, under Moneda / IVA ("Ver cita" of each).
-  const currencyFact = out.find((f) => f.key === 'currency')
-  if (currencyFact && quotingReqs.length) {
-    currencyFact.related = quotingReqs.map((r) => ({ key: r.key, title: r.title, citation: r.citation }))
-  }
   if (q?.partialItemsAllowed) {
     add({
       key: 'partial',
@@ -247,12 +246,9 @@ export function keyDataFacts(arce: ArceKeyData, c: StoredConditions | null, gene
   if (q?.maxPrice) add({ key: 'max', label: 'Precio máximo', value: q.maxPrice.value, citation: q.maxPrice.citation })
   if (q?.priceAdjustment) add({ key: 'adjustment', label: 'Ajuste de precios', value: q.priceAdjustment.value, citation: q.priceAdjustment.citation })
 
-  if (arce.prorrogas) add({ key: 'prorrogas', label: 'Prórrogas hasta', value: formatWallIso(arce.prorrogas) })
-  if (arce.actOpening) add({ key: 'act-opening', label: 'Acto de apertura', value: formatWallIso(arce.actOpening) })
   if (arce.electronic !== null) add({ key: 'electronic', label: 'Apertura electrónica', value: arce.electronic ? 'Sí' : 'No' })
-  const contact = [arce.contactName, arce.contactPhone].filter(Boolean).join(' · ')
-  if (contact) add({ key: 'contact', label: 'Contacto', value: contact })
-  if (arce.contactEmail) add({ key: 'email', label: 'Email', value: arce.contactEmail, href: `mailto:${arce.contactEmail}` })
+  const contact = [arce.contactName, arce.contactPhone, arce.contactEmail].filter(Boolean).join(' · ')
+  if (contact) add({ key: 'contact', label: 'Contacto', value: contact, ...(arce.contactEmail ? { href: `mailto:${arce.contactEmail}` } : {}) })
   if (arce.pliegoUrl) add({ key: 'pliego', label: 'Pliego', value: 'Descargar', href: arce.pliegoUrl })
   return out
 }

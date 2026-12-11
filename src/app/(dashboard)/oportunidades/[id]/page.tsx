@@ -117,14 +117,10 @@ export default async function OpportunityDetailPage({
   const keyData = keyDataFacts(
     {
       publicationDate: opportunity.publicationDate ? formatWallDate(opportunity.publicationDate) : null,
-      source: opportunity.sourceType || null,
       clarifications: opportunity.clarificationsDate ? wallIsoOf(opportunity.clarificationsDate) : null,
       prorrogas: opportunity.prorrogasDate ? wallIsoOf(opportunity.prorrogasDate) : null,
-      actOpening:
-        opportunity.openingDate &&
-        (!opportunity.closingDate || wallIsoOf(opportunity.openingDate) !== wallIsoOf(opportunity.closingDate))
-          ? wallIsoOf(opportunity.openingDate)
-          : null,
+      closing: opportunity.closingDate ? wallIsoOf(opportunity.closingDate) : null,
+      opening: arceOpeningIso,
       electronic: opportunity.isElectronic,
       contactName: opportunity.contactName,
       contactEmail: opportunity.contactEmail,
@@ -368,18 +364,6 @@ export default async function OpportunityDetailPage({
 
         {tab === 'detalle' && (
           <div className="space-y-6">
-            <OpportunityStepper
-              effectiveStatus={effective}
-              outcome={opportunity.outcome}
-              dismissReason={opportunity.dismissReason}
-            />
-            <OpportunityActions
-              id={opportunity.id}
-              status={opportunity.status}
-              closingHasPassed={closingHasPassed}
-              demotePrimaryCta={demotePrimaryCta}
-            />
-
             <div className="space-y-6">
               <Card>
                 <CardBody className="space-y-4">
@@ -466,48 +450,26 @@ export default async function OpportunityDetailPage({
                         <p className="mt-1">{opportunity.stageGateReason}</p>
                       </details>
                     )}
+
+                    {/* Estado y acciones: one compact bar at the foot of the header. */}
+                    <div className="mt-3 flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
+                    <OpportunityStepper
+                      effectiveStatus={effective}
+                      outcome={opportunity.outcome}
+                      dismissReason={opportunity.dismissReason}
+                    />
+                    <OpportunityActions
+                      id={opportunity.id}
+                      status={opportunity.status}
+                      closingHasPassed={closingHasPassed}
+                      demotePrimaryCta={demotePrimaryCta}
+                    />
+                    </div>
                   </div>
                 </CardBody>
               </Card>
 
               <KeyDataCard facts={keyData} />
-
-              <ConditionsPanel
-                opportunityId={opportunity.id}
-                state={
-                  tenderConditions
-                    ? {
-                        status: tenderConditions.status,
-                        conditions: tenderConditions.conditions,
-                      }
-                    : null
-                }
-                legacy={parseConditions(opportunity.conditionsAnalysis)}
-                arceOpening={arceOpening ? wallIsoOf(arceOpening) : null}
-              />
-
-              {/* Visual timeline while the opportunity is being worked (its dates are in Datos clave). */}
-              {showTimeline && (
-                <Card>
-                  <CardBody>
-                    <h3 className="mb-4 font-semibold text-[#0c1e3c]">Línea de tiempo</h3>
-                    {opportunity.enrichedAt ? (
-                      <LicitacionTimeline
-                        publicationDate={opportunity.publicationDate}
-                        clarificationsDate={opportunity.clarificationsDate}
-                        prorrogasDate={opportunity.prorrogasDate}
-                        closingDate={opportunity.closingDate}
-                        openingDate={opportunity.openingDate}
-                      />
-                    ) : (
-                      <div className="flex flex-wrap items-center gap-3">
-                        <p className="text-sm text-[#6b7280]">Datos del llamado no disponibles aún.</p>
-                        <EnrichButton opportunityId={opportunity.id} />
-                      </div>
-                    )}
-                  </CardBody>
-                </Card>
-              )}
 
               {/* Tender items */}
               {items.length > 0 && (
@@ -548,6 +510,44 @@ export default async function OpportunityDetailPage({
                   </div>
                 </Card>
               )}
+
+              <ConditionsPanel
+                opportunityId={opportunity.id}
+                state={
+                  tenderConditions
+                    ? {
+                        status: tenderConditions.status,
+                        conditions: tenderConditions.conditions,
+                      }
+                    : null
+                }
+                legacy={parseConditions(opportunity.conditionsAnalysis)}
+                arceOpening={arceOpening ? wallIsoOf(arceOpening) : null}
+              />
+
+              {/* Visual timeline while the opportunity is being worked (its dates are in Datos clave). */}
+              {showTimeline && (
+                <Card>
+                  <CardBody>
+                    <h3 className="mb-4 font-semibold text-[#0c1e3c]">Línea de tiempo</h3>
+                    {opportunity.enrichedAt ? (
+                      <LicitacionTimeline
+                        publicationDate={opportunity.publicationDate}
+                        clarificationsDate={opportunity.clarificationsDate}
+                        prorrogasDate={opportunity.prorrogasDate}
+                        closingDate={opportunity.closingDate}
+                        openingDate={opportunity.openingDate}
+                      />
+                    ) : (
+                      <div className="flex flex-wrap items-center gap-3">
+                        <p className="text-sm text-[#6b7280]">Datos del llamado no disponibles aún.</p>
+                        <EnrichButton opportunityId={opportunity.id} />
+                      </div>
+                    )}
+                  </CardBody>
+                </Card>
+              )}
+
 
               <Card>
                 <CardBody className="space-y-4">
