@@ -45,6 +45,8 @@ import { isAutoCheck, matchRequirements, planRemap, type RequirementMatch } from
 import { requirementHandling } from './requirements'
 import { readStoredConditions } from './view'
 import { MAX_ATTEMPTS } from './limits'
+import { applyArceDates, type ArceDates } from './arce-dates'
+import { arceDatesOf } from './load'
 import { uncachedInput, usageCostUsd, usdText } from '@/lib/ai/pricing'
 import { aiErrorReason, classifyAiError, isProviderError, logAiError, needsAdmin, type ClassifiedAiError } from '@/lib/ai/errors'
 
@@ -213,6 +215,18 @@ export async function listTenderDocuments(tenderId: string, detailHtml: string |
     links.unshift({ name: decodeURIComponent(name), url: known.pliegoUrl })
   }
   return links.slice(0, MAX_DOCUMENTS)
+}
+
+/** ARCE's closing / opening of a call (from any company's opportunity; public data). */
+async function arceDatesOfTender(tenderId: string): Promise<ArceDates> {
+  const opportunity = await runUnscoped("ARCE's dates of a public tender, to reconcile its pliego's dates", () =>
+    prisma.opportunity.findFirst({
+      where: { OR: [{ externalId: tenderId }, { opportunityId: tenderId }], closingDate: { not: null } },
+      select: { closingDate: true, openingDate: true },
+      orderBy: { updatedAt: 'desc' },
+    })
+  )
+  return opportunity ? arceDatesOf(opportunity) : { closing: null, opening: null }
 }
 
 /** Download and read every document (paced). */
@@ -609,7 +623,8 @@ export function retiredRequirements(
 /** Provenance + verification, as stored (pure). */
 export function storedConditions(
   input: TenderConditionsData,
-  docs: readonly SourceDocument[]
+  docs: readonly SourceDocument[],
+  arce: ArceDates = { closing: null, opening: null }
 ): {
   stored: StoredConditions
   verification: VerificationCount & { valueMismatches: number }
@@ -626,6 +641,22 @@ export function storedConditions(
     ...verifyCitations(data, new Map(docs.map((d) => [d.name, d.text])), unverified),
     valueMismatches: verifyValues(data, mismatches),
   }
+  // A date that is ARCE's, or calculated from a relative rule, is not "out of
+  // its citation" (the stored version keeps the model's value: the
+  // reconciliation runs again when reading, with ARCE's current dates).
+  const reconciled = applyArceDates({ ...data, documents: [], verification }, arce)
+  const stillOut = (field: string) => {
+    const r = reconciled
+    if (field === 'dates.siteVisit') return r.dates.siteVisit?.citation.valueVerified === false
+    if (field === 'dates.questionsDeadline') return r.dates.questionsDeadline?.citation.valueVerified === false
+    if (field === 'dates.opening') return r.dates.opening?.citation.valueVerified === false
+    const key = /^requirements\.(.+)\.dueAt$/.exec(field)?.[1]
+    if (key) return r.requirements.find((q) => q.key === key)?.citation.valueVerified === false
+    return true
+  }
+  const kept = mismatches.filter((m) => stillOut(m.field))
+  mismatches.splice(0, mismatches.length, ...kept)
+  verification.valueMismatches = kept.length
   const acta = docs.find((d) => d.kind === 'ACTA_APERTURA')
   return {
     stored: {
@@ -702,7 +733,7 @@ export async function generateTenderConditions(tenderId: string, opts: { force?:
     // The row keeps what the whole cycle cost (earlier failed attempts too).
     const inputTokens = carried.inputTokens + spent.inputTokens
     const outputTokens = carried.outputTokens + spent.outputTokens
-    const { stored, verification, diagnostics } = storedConditions(data, docs)
+    const { stored, verification, diagnostics } = storedConditions(data, docs, await arceDatesOfTender(tenderId))
     // Marks stay with their requirement: match the new requirements with the
     // previous version and move every company's checks in the same transaction.
     const before = readStoredConditions(previous?.data)

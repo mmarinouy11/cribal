@@ -93,7 +93,7 @@ export function reconcileOpening(arce: string | null, model: { value: string } |
 }
 
 /** Same wall date, and same time when both have one. */
-function sameWall(a: string, b: string): boolean {
+export function sameWall(a: string, b: string): boolean {
   if (a.slice(0, 10) !== b.slice(0, 10)) return false
   return !(a.includes('T') && b.includes('T')) || a.slice(11, 16) === b.slice(11, 16)
 }

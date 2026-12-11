@@ -9,6 +9,16 @@ import { trustedValue } from './value-check'
 export type ConditionsStatus = 'PENDING' | 'RUNNING' | 'READY' | 'NO_DOCUMENTS' | 'FAILED'
 
 /** The stored structured data, or null when absent / of another shape. */
+/** Values not written in their citation, counted on the version shown (after reconciling with ARCE). Pure. */
+export function valueMismatchCount(c: StoredConditions): number {
+  const d = c.dates
+  const cited = [d.siteVisit, d.questionsDeadline, d.opening, d.deliveryMaxDays, d.offerValidityDays, c.quoting.maxPrice]
+    .filter((f): f is NonNullable<typeof f> => f !== null)
+    .map((f) => f.citation)
+  const dueCitations = c.requirements.filter((r) => r.dueAt).map((r) => r.citation)
+  return [...cited, ...dueCitations].filter((citation) => citation.valueVerified === false).length
+}
+
 /**
  * The version to use: READY's, or the one kept while a regeneration runs or
  * after it failed (a provider error never replaces a good version). Pure.

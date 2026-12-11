@@ -1,6 +1,6 @@
 import { Card, CardBody } from '@/components/ui/card'
 import type { KeyFact } from '@/lib/tender-conditions/view'
-import { CitationDetails, ValueNotInQuote } from './citation'
+import { CitationDetails, ValueBasisBadge, ValueNotInQuote } from './citation'
 
 /**
  * "Datos clave" of Detalle: ARCE's data and the pliego's, each datum once
@@ -34,6 +34,7 @@ export function KeyDataCard({ facts }: { facts: KeyFact[] }) {
                   </span>
                 )}
                 {f.unverified && <ValueNotInQuote />}
+                {f.citation && <ValueBasisBadge citation={f.citation} />}
               </dd>
               {f.note && <p className="text-xs text-[#64748b]">Según ARCE; {f.note}.</p>}
               {f.citation && <CitationDetails citation={f.citation} />}

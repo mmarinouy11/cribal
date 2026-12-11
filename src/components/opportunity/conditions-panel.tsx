@@ -21,8 +21,9 @@ import {
   formatWallIso,
   splitRequirements,
   type ConditionsStatus,
+  valueMismatchCount,
 } from '@/lib/tender-conditions/view'
-import { CitationDetails, ValueNotInQuote } from './citation'
+import { CitationDetails, ValueNotInQuote, ValueBasisBadge } from './citation'
 
 const POLL_MS = 5000
 /** Stop polling after this long; a reload picks it up again. */
@@ -83,6 +84,7 @@ function RequirementItem({ r, due }: { r: Requirement; due: string | null }) {
           </span>
         )}
         {due && r.citation.valueVerified === false && <ValueNotInQuote />}
+        {due && <ValueBasisBadge citation={r.citation} />}
       </div>
       {r.detail && <p className="mt-1 text-sm text-[#475569]">{r.detail}</p>}
       <CitationDetails citation={r.citation} />
@@ -226,7 +228,7 @@ function StructuredConditions({
           {' · '}
           {c.verification.verified} de {c.verification.total} citas verificadas en el texto del documento
           {c.verification.approx ? ` (${c.verification.approx} aproximadas)` : ''}
-          {c.verification.valueMismatches ? ` · ${c.verification.valueMismatches} dato(s) que no figuran en su cita` : ''}.
+          {valueMismatchCount(c) ? ` · ${valueMismatchCount(c)} dato(s) que no figuran en su cita` : ''}.
         </p>
       )}
     </div>

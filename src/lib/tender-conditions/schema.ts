@@ -26,6 +26,14 @@ export const citationSchema = z.object({
   verified: z.union([z.boolean(), z.literal('approx')]).optional(),
   /** Set by code: the date / number reported is written in the quote (absent when not checked). */
   valueVerified: z.boolean().optional(),
+  /**
+   * Set when reading, never by the model: the date is ARCE's ("según ARCE":
+   * the call's closing / opening) or calculated from a relative rule of the
+   * quote ("5 días hábiles antes de la apertura"), with that rule.
+   */
+  valueBasis: z
+    .object({ kind: z.enum(['ARCE', 'CALCULATED']), rule: z.string().max(300).optional() })
+    .optional(),
 })
 export type Citation = z.infer<typeof citationSchema>
 
