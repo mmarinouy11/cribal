@@ -127,9 +127,36 @@ export function latestClosing(closings: readonly (Date | null)[]): Date | null {
   return latest
 }
 
-/** "[CRIBAL][SEGUIMIENTO] N llamados revisados, A actas nuevas, R adjudicaciones nuevas". */
-export function followUpLogLine(counts: { checked: number; newActas: number; newAwards: number }): string {
-  return `[CRIBAL][SEGUIMIENTO] ${counts.checked} llamados revisados, ${counts.newActas} actas nuevas, ${counts.newAwards} adjudicaciones nuevas`
+/** A run's tally: calls checked, of those the ones ARCE could not be read for, and what was new. */
+export interface FollowUpTally {
+  checked: number
+  readErrors: number
+  newActas: number
+  newAwards: number
+}
+
+/** "[CRIBAL][SEGUIMIENTO] N llamados revisados, E con error de lectura, A actas nuevas, R adjudicaciones nuevas". */
+export function followUpLogLine(counts: FollowUpTally, tag = '[CRIBAL][SEGUIMIENTO]'): string {
+  return `${tag} ${counts.checked} llamados revisados, ${counts.readErrors} con error de lectura, ${counts.newActas} actas nuevas, ${counts.newAwards} adjudicaciones nuevas`
+}
+
+/** Nothing could be read (every checked call failed): the admin is told. */
+export function nothingReadable(counts: FollowUpTally): boolean {
+  return counts.checked > 0 && counts.readErrors === counts.checked
+}
+
+/**
+ * Why ARCE could not be read for a call (null = it was): the page came from
+ * nowhere or only from an old cached copy, or the record search could not
+ * download a candidate and found nothing. A read error is never "no news".
+ */
+export function readProblem(
+  page: { source: 'cache' | 'network' | 'stale' | 'none'; error: string | null },
+  search?: { found: unknown; readError: string | null } | null
+): string | null {
+  if (page.source === 'none' || page.source === 'stale') return `página del llamado: ${page.error ?? 'sin respuesta'}`
+  if (search && !search.found && search.readError) return `documento ${search.readError}`
+  return null
 }
 
 export interface FollowUpOpportunity {

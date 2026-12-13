@@ -7,6 +7,7 @@ import { mkdirSync, writeFileSync } from 'node:fs'
 import { join } from 'node:path'
 import { delay, INTER_REQUEST_DELAY_MS, readDetailHtml } from '@/lib/pipeline/global-ingestion'
 import { fetchArceRead } from '@/lib/scraper/fetch-arce'
+import { sendAdminMailOnce, sixHourSlot } from '@/lib/email/admin-alert'
 import { electronicOpeningUrl, findOpeningRecord, type OpeningSearch } from './acta-source'
 import { adjudicationState } from '@/lib/scraper/arce-parser'
 import { applyAward, awardRowsOf, saveAwardLines } from './results'
@@ -18,6 +19,9 @@ import {
   followUpLogLine,
   followUpUntilFor,
   latestClosing,
+  nothingReadable,
+  readProblem,
+  type FollowUpTally,
   type FollowUpReason,
   type FollowUpTenderState,
 } from './selection'
@@ -50,11 +54,7 @@ interface Check {
   reason: FollowUpReason | 'manual'
 }
 
-export interface FollowUpCounts {
-  checked: number
-  newActas: number
-  newAwards: number
-}
+export type FollowUpCounts = FollowUpTally
 
 let running = false
 
@@ -149,10 +149,14 @@ async function checkTender(
     freshAfter: options.noCache ? now : due.reason === 'rss' ? rssAt : null,
   })
   debug(`página ${pageUrl} — ${pageOrigin(page)}`)
+  // A page that could not be read (or only an old copy of it) is an error, never
+  // "no news": nothing is decided and the call is retried next run.
+  const pageProblem = readProblem(page)
   const html = page.html
-  if (html === null) {
-    console.warn(`${tag} ${due.tenderId}: no se pudo leer la página del llamado`)
-    return { checked: false, newActa: false, newAward: false }
+  if (pageProblem || html === null) {
+    const cause = pageProblem ?? 'sin página'
+    console.warn(`${tag} ${due.tenderId}: no se pudo leer ARCE (${cause})`)
+    return { readError: cause, newActa: false, newAward: false }
   }
   if (options.saveHtmlDir) await saveHtml(options.saveHtmlDir, due.tenderId, html, debug)
 
@@ -167,6 +171,12 @@ async function checkTender(
   if (offerers.length === 0) {
     const search = await findOpeningRecord(due.tenderId, html)
     if (options.debug) debugSearch(search, debug, html)
+    // A candidate that could not be downloaded may be the record: retry next run.
+    const searchProblem = readProblem(page, search)
+    if (searchProblem) {
+      console.warn(`${tag} ${due.tenderId}: no se pudo leer ARCE (${searchProblem})`)
+      return { readError: searchProblem, newActa: false, newAward: false }
+    }
     const found = search.found
     if (found) {
       if (dryRun) {
@@ -209,7 +219,7 @@ async function checkTender(
       },
     })
   }
-  return { checked: true, newActa, newAward: awardStatus !== null && !previous?.awardStatus }
+  return { readError: null, newActa, newAward: awardStatus !== null && !previous?.awardStatus }
 }
 
 async function followUp(now: Date, options: FollowUpOptions): Promise<FollowUpCounts> {
@@ -252,11 +262,16 @@ async function followUp(now: Date, options: FollowUpOptions): Promise<FollowUpCo
       }))
     : dueFollowUps(candidates, tenders, rss, now)
 
-  const counts: FollowUpCounts = { checked: 0, newActas: 0, newAwards: 0 }
+  const counts: FollowUpCounts = { checked: 0, readErrors: 0, newActas: 0, newAwards: 0 }
+  let firstError: string | null = null
   for (let i = 0; i < due.length; i++) {
     try {
       const result = await checkTender(due[i], tenders.get(due[i].tenderId), rss.get(due[i].tenderId) ?? null, now, options)
-      if (result.checked) counts.checked++
+      counts.checked++
+      if (result.readError) {
+        counts.readErrors++
+        firstError = firstError ?? `${due[i].tenderId}: ${result.readError}`
+      }
       if (result.newActa) counts.newActas++
       if (result.newAward) counts.newAwards++
     } catch (error) {
@@ -264,6 +279,20 @@ async function followUp(now: Date, options: FollowUpOptions): Promise<FollowUpCo
       console.error(`[CRIBAL][SEGUIMIENTO] ${due[i].tenderId}: ${message}`)
     }
     if (i < due.length - 1) await delay(INTER_REQUEST_DELAY_MS)
+  }
+  // Nothing could be read: tell the admin (at most once per 6 hours; not in a dry run).
+  if (nothingReadable(counts)) {
+    const lines = [
+      `El seguimiento de llamados cerrados no pudo leer ARCE: ${counts.readErrors} de ${counts.checked} llamados con error de lectura.`,
+      `Primer error: ${firstError ?? 'desconocido'}`,
+      'Los llamados se reintentan en la próxima corrida (no avanzan). Revisá la conexión con npm run arce:health.',
+    ]
+    if (options.dryRun) console.warn(`${followUpTag(true)} ${lines[0]} (en prueba no se avisa al administrador)`)
+    else {
+      await sendAdminMailOnce(`${sixHourSlot(now)}:award_followup_unreadable`, 'Cribal: el seguimiento no pudo leer ARCE', lines).catch(
+        (error: unknown) => console.error(`[CRIBAL][SEGUIMIENTO] Aviso al administrador falló: ${error instanceof Error ? error.message : String(error)}`)
+      )
+    }
   }
   return counts
 }
@@ -282,7 +311,7 @@ export async function runAwardFollowUp(
     const counts = await runUnscoped('award follow-up: public results of calls companies worked (system code)', () =>
       followUp(now, options)
     )
-    console.log(options.dryRun ? followUpLogLine(counts).replace('[SEGUIMIENTO]', '[SEGUIMIENTO][PRUEBA]') : followUpLogLine(counts))
+    console.log(followUpLogLine(counts, followUpTag(options.dryRun)))
     return counts
   } catch (error) {
     const message = error instanceof Error ? error.message : String(error)
