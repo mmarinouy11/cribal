@@ -60,6 +60,7 @@ test('the morning e-mail shows the wall closing time ("Cierra hoy · 10:00")', (
           companyName: 'Empresa',
           closings: [{ opportunityId: 'opp1', pedido: 'Servicio de prueba', ref: 'CD 1/2026 Organismo X', closingAt: closing, arceUrl: 'https://www.gub.uy/arce/id/1' }],
           gestiones: [],
+          actaNotices: [],
         },
       ],
     },

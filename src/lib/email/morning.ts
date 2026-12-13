@@ -16,7 +16,8 @@ import { getEmailFrom, getEmailReplyTo } from './sender'
 import { unsubscribeHeaders, unsubscribeUrl, type UnsubscribeTarget } from './unsubscribe'
 import { dueGestiones, dueLabel, type GestionItem } from './gestiones'
 import { loadGestionSources, WORKING_STATUSES } from './gestiones-load'
-import { dbSendLog, montevideoDay, sendOnce, type SendLog } from './send-log'
+import { dbSendLog, montevideoDay, sendOnce, type SendKey, type SendLog } from './send-log'
+import { actaNoticeKey, loadActaNotices, type ActaNotice } from '@/lib/award-followup/notices'
 
 // The 09:00 "Cierran hoy" e-mail (replaces the loose per-call alerts): ONE
 // e-mail per recipient with every call of the companies they receive that is
@@ -44,12 +45,20 @@ export interface MorningCompany {
   recipients: readonly string[]
   closings: MorningClosing[]
   gestiones: GestionItem[]
+  /** MKT3a: bids missing from their opening record (business days only; once per recipient). */
+  actaNotices?: ActaNotice[]
 }
 
 /** What one recipient receives. */
 export interface MorningBatch {
   recipient: string
-  sections: { companyId: string; companyName: string; closings: MorningClosing[]; gestiones: GestionItem[] }[]
+  sections: {
+    companyId: string
+    companyName: string
+    closings: MorningClosing[]
+    gestiones: GestionItem[]
+    actaNotices: ActaNotice[]
+  }[]
 }
 
 function isWeekend(now: Date): boolean {
@@ -70,17 +79,50 @@ export function buildMorningBatches(companies: readonly MorningCompany[], now: D
       .filter((c) => isClosingToday(c.closingAt, now) && !isClosingInPast(c.closingAt, now))
       .sort((a, b) => a.closingAt.getTime() - b.closingAt.getTime())
     const gestiones = company.gestiones
-    if (closings.length === 0 && gestiones.length === 0) continue
+    // The opening-record notice goes on the next business day.
+    const actaNotices = weekend ? [] : (company.actaNotices ?? [])
+    if (closings.length === 0 && gestiones.length === 0 && actaNotices.length === 0) continue
     for (const raw of new Set(company.recipients.map((r) => r.trim().toLowerCase()).filter(Boolean))) {
       const batch = byRecipient.get(raw) ?? { recipient: raw, sections: [] }
-      batch.sections.push({ companyId: company.id, companyName: company.name, closings, gestiones })
+      batch.sections.push({ companyId: company.id, companyName: company.name, closings, gestiones, actaNotices })
       byRecipient.set(raw, batch)
     }
   }
-  return [...byRecipient.values()].filter((b) => {
-    const closings = b.sections.reduce((n, s) => n + s.closings.length, 0)
-    return weekend ? closings > 0 : closings + b.sections.reduce((n, s) => n + s.gestiones.length, 0) > 0
-  })
+  return [...byRecipient.values()].filter((b) => morningBatchHasContent(b, weekend))
+}
+
+function morningBatchHasContent(b: MorningBatch, weekend: boolean): boolean {
+  const closings = b.sections.reduce((n, s) => n + s.closings.length, 0)
+  if (weekend) return closings > 0
+  return closings + b.sections.reduce((n, s) => n + s.gestiones.length + s.actaNotices.length, 0) > 0
+}
+
+/**
+ * Keep only the opening-record notices not sent before to this recipient
+ * (claimed in the send log, once ever per recipient and opportunity). Returns
+ * the batch to send (or null when nothing is left) and the claimed keys, to
+ * release if the e-mail is not sent.
+ */
+export async function claimActaNotices(
+  batch: MorningBatch,
+  log: SendLog,
+  now: Date
+): Promise<{ batch: MorningBatch | null; claimed: SendKey[] }> {
+  const claimed: SendKey[] = []
+  const sections: MorningBatch['sections'] = []
+  for (const section of batch.sections) {
+    const kept: ActaNotice[] = []
+    for (const notice of section.actaNotices) {
+      const key = actaNoticeKey(batch.recipient, notice.opportunityId)
+      if (await log.claim(key)) {
+        claimed.push(key)
+        kept.push(notice)
+      }
+    }
+    sections.push({ ...section, actaNotices: kept })
+  }
+  const next = { ...batch, sections: sections.filter((s) => s.closings.length + s.gestiones.length + s.actaNotices.length > 0) }
+  return { batch: next.sections.length > 0 && morningBatchHasContent(next, isWeekend(now)) ? next : null, claimed }
 }
 
 /**
@@ -93,11 +135,19 @@ export function buildMorningSubject(batch: MorningBatch): string {
   const closings = batch.sections.flatMap((s) => s.closings)
   const gestiones = batch.sections.reduce((n, s) => n + s.gestiones.length, 0)
   let what: string
+  const notices = batch.sections.reduce((n, s) => n + s.actaNotices.length, 0)
   if (closings.length === 1) what = `Cierra hoy: ${truncateAtWord(closings[0].pedido, 70)}`
   else if (closings.length > 1) what = `Cierran hoy: ${plural(closings.length, 'llamado', 'llamados')}`
-  else what = `Vence hoy: ${plural(gestiones, 'gestión', 'gestiones')}`
+  else if (gestiones > 0) what = `Vence hoy: ${plural(gestiones, 'gestión', 'gestiones')}`
+  else what = notices === 1 ? 'Tu empresa no figura en un acta de apertura' : `Tu empresa no figura en ${notices} actas de apertura`
   if (closings.length > 0 && gestiones > 0) what += ` · ${plural(gestiones, 'gestión', 'gestiones')}`
   return `Cribal · ${who} — ${what}`
+}
+
+/** "Cierran hoy", or "Avisos" when the e-mail only carries opening-record notices. */
+function morningHeading(batch: MorningBatch): string {
+  const onlyNotices = batch.sections.every((s) => s.closings.length === 0 && s.gestiones.length === 0)
+  return onlyNotices ? 'Avisos' : 'Cierran hoy'
 }
 
 const ficha = (id: string, tab = 'detalle') => `${getSiteUrl()}/oportunidades/${id}?tab=${tab}`
@@ -133,8 +183,18 @@ export function buildMorningHtml(batch: MorningBatch, now: Date, unsubscribe?: s
           </div>`
         )
         .join('')
+      const notices = s.actaNotices
+        .map(
+          (n) => `
+          <div style="padding:10px 12px;margin-top:8px;border-radius:6px;background:#fffbeb;font-size:14px;color:#92400e;">
+            <a href="${ficha(n.opportunityId)}" target="_blank" style="font-weight:700;color:#92400e;text-decoration:none;">${escapeHtml(n.ref)}</a>
+            <div style="margin-top:4px;">${escapeHtml(n.text)}</div>
+          </div>`
+        )
+        .join('')
       return `
       ${multi ? `<div style="font-size:13px;font-weight:700;letter-spacing:0.4px;color:#64748b;margin:20px 0 4px;text-transform:uppercase;">${escapeHtml(s.companyName)}</div>` : ''}
+      ${s.actaNotices.length ? `<div style="font-size:18px;font-weight:700;color:#0c1e3c;margin:8px 0;">Revisá tu oferta</div>${notices}` : ''}
       ${s.closings.length ? `<div style="font-size:18px;font-weight:700;color:#0c1e3c;margin:8px 0;">Cierran hoy (${s.closings.length})</div>${closings}` : ''}
       ${s.gestiones.length ? `<div style="font-size:18px;font-weight:700;color:#0c1e3c;margin:20px 0 8px;">Gestiones que vencen hoy (${s.gestiones.length})</div>${gestiones}` : ''}`
     })
@@ -143,7 +203,7 @@ export function buildMorningHtml(batch: MorningBatch, now: Date, unsubscribe?: s
     ? `<a href="${unsubscribe}" target="_blank" style="color:#7dd3fc;text-decoration:underline;">Cambiar mis notificaciones</a>`
     : undefined
   return emailShell(`
-    ${renderHeader(multi ? 'Tus empresas' : batch.sections[0].companyName, `Cierran hoy · ${longDate(now)}`)}
+    ${renderHeader(multi ? 'Tus empresas' : batch.sections[0].companyName, `${morningHeading(batch)} · ${longDate(now)}`)}
     <tr><td style="background:#ffffff;padding:24px 28px;">${body}</td></tr>
     ${renderFooter(footerNote)}
   `)
@@ -151,9 +211,16 @@ export function buildMorningHtml(batch: MorningBatch, now: Date, unsubscribe?: s
 
 export function buildMorningText(batch: MorningBatch, now: Date, unsubscribe?: string): string {
   const multi = batch.sections.length > 1
-  const blocks: string[][] = [[`Cribal — ${multi ? 'Tus empresas' : batch.sections[0].companyName}`, `Cierran hoy · ${longDate(now)}`]]
+  const blocks: string[][] = [[`Cribal — ${multi ? 'Tus empresas' : batch.sections[0].companyName}`, `${morningHeading(batch)} · ${longDate(now)}`]]
   for (const s of batch.sections) {
     const lines: string[] = multi ? [s.companyName.toUpperCase()] : []
+    if (s.actaNotices.length) {
+      lines.push('REVISÁ TU OFERTA')
+      for (const n of s.actaNotices) {
+        lines.push(`- ${n.ref}: ${n.text}`)
+        lines.push(`  ${ficha(n.opportunityId)}`)
+      }
+    }
     if (s.closings.length) {
       lines.push(`CIERRAN HOY (${s.closings.length})`)
       for (const c of s.closings) {
@@ -222,6 +289,7 @@ export async function morningCompanies(now: Date, onlyCompanyId?: string): Promi
         arceUrl: o.url,
       })),
       gestiones: dueGestiones(await loadGestionSources(company.id, working), 'today', now),
+      actaNotices: await loadActaNotices(company.id, now),
     })
   }
   return out
@@ -240,7 +308,11 @@ export async function runMorningEmails(now: Date = new Date(), log: SendLog = db
     const day = montevideoDay(now)
     let sent = 0
     let duplicates = 0
-    for (const batch of batches) {
+    for (const candidate of batches) {
+      // Opening-record notices go once per recipient and opportunity.
+      const { batch, claimed } = await claimActaNotices(candidate, log, now)
+      const releaseNotices = () => Promise.all(claimed.map((k) => log.release(k).catch(() => undefined)))
+      if (!batch) continue
       const target = morningUnsubscribeTarget(batch)
       const url = unsubscribeUrl(target)
       try {
@@ -256,8 +328,12 @@ export async function runMorningEmails(now: Date = new Date(), log: SendLog = db
           })
         })
         if (result === 'sent') sent++
-        else duplicates++
+        else {
+          duplicates++
+          await releaseNotices()
+        }
       } catch (error) {
+        await releaseNotices()
         const message = error instanceof Error ? error.message : String(error)
         console.error(`[CRIBAL][EMAIL] Mail de la mañana a ${batch.recipient} falló: ${message}`)
       }
