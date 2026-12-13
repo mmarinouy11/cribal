@@ -19,6 +19,7 @@ import { isClosingToday } from '@/lib/urgency-utils'
 import { plural, pluralWord } from '@/lib/text/plural'
 import { formatRelativeTime, repairCutText, SUMMARY_MAX_CHARS, truncateAtWord } from '../format'
 import { getSiteUrl } from '@/lib/site-url'
+import { lastDigestAt, loadDigestResults, type DigestResult } from '@/lib/award-followup/notices'
 import { getEmailFrom, getEmailReplyTo } from './sender'
 import { unsubscribeHeaders, unsubscribeUrl, type UnsubscribeTarget } from './unsubscribe'
 import {
@@ -106,6 +107,8 @@ export interface DigestCounts {
   closings: number
   /** "Gestiones que vencen". */
   gestiones: number
+  /** "Resultados": new opening records / adjudications. */
+  results?: number
 }
 
 /**
@@ -119,6 +122,7 @@ export function buildSubject(companyName: string, counts: DigestCounts): string 
   else if (counts.newCount > 0) parts.push(plural(counts.newCount, 'llamado nuevo', 'llamados nuevos'))
   if (counts.closings > 0) parts.push(plural(counts.closings, 'cierre próximo', 'cierres próximos'))
   if (counts.gestiones > 0) parts.push(plural(counts.gestiones, 'gestión por vencer', 'gestiones por vencer'))
+  if ((counts.results ?? 0) > 0) parts.push(plural(counts.results ?? 0, 'resultado', 'resultados'))
   return `Cribal · ${companyName} — ${parts.join(' · ') || 'Resumen del día'}`
 }
 
@@ -408,6 +412,22 @@ function renderGestionesSection(gestiones: readonly GestionItem[], now: Date): s
       ${rows}`
 }
 
+function renderResultsSection(results: readonly DigestResult[]): string {
+  if (results.length === 0) return ''
+  const rows = results
+    .map(
+      (r) => `
+        <div style="padding:8px 0;border-top:1px solid #e0f2fe;font-size:14px;color:#0c1e3c;">
+          <a href="${fichaHref(r.opportunityId)}" target="_blank" style="color:#0c1e3c;text-decoration:none;">${escapeHtml(r.text)}</a>
+        </div>`
+    )
+    .join('')
+  return `
+      <div style="font-size:18px;font-weight:700;color:#0c1e3c;margin:24px 0 8px 0;">Resultados (${results.length})</div>
+      <div style="font-size:12px;color:#64748b;margin-bottom:4px;">Actas de apertura y adjudicaciones de los llamados que seguís.</div>
+      ${rows}`
+}
+
 function nicheCategoryLabel(category: NicheCategory): string {
   return NICHE_CATEGORY_LABELS[category]
 }
@@ -447,10 +467,12 @@ export interface DigestRenderOptions {
   unsubscribeUrl?: string
   /** "Gestiones que vencen" (from tomorrow through the 3rd business day). */
   gestiones?: GestionItem[]
+  /** "Resultados": opening records and adjudications new since the last digest. */
+  results?: DigestResult[]
 }
 
 // Order: 1) new opportunities (relevant cards, then the other new tenders),
-// 2) "Próximos cierres", 3) "Gestiones que vencen", then niches.
+// 2) "Próximos cierres", 3) "Resultados", 4) "Gestiones que vencen", then niches.
 function renderContent(
   relevant: Opportunity[],
   others: NormalizedTender[],
@@ -459,7 +481,8 @@ function renderContent(
   itemNames: Map<string, string[]>,
   otherOpps: Map<string, Opportunity>,
   now: Date,
-  gestiones: readonly GestionItem[]
+  gestiones: readonly GestionItem[],
+  results: readonly DigestResult[]
 ): string {
   return `
   <tr>
@@ -467,6 +490,7 @@ function renderContent(
       ${renderRelevantSection(relevant, itemNames, now)}
       ${renderOtherSection(others, otherOpps, itemNames, now)}
       ${renderUrgentSection(urgent, itemNames, now)}
+      ${renderResultsSection(results)}
       ${renderGestionesSection(gestiones, now)}
       ${renderNichesSection(niches)}
     </td>
@@ -503,7 +527,8 @@ export function buildDigestHtml(
       itemNames,
       otherOpps,
       now,
-      options.gestiones ?? []
+      options.gestiones ?? [],
+      options.results ?? []
     )}
     ${renderFooter(footerNote)}
   `)
@@ -566,6 +591,16 @@ function otherTextLines(
   return lines
 }
 
+function resultsTextLines(results: readonly DigestResult[]): string[] {
+  if (results.length === 0) return []
+  const lines = [`RESULTADOS (${results.length})`]
+  for (const r of results) {
+    lines.push(`- ${r.text}`)
+    lines.push(`  ${fichaHref(r.opportunityId)}`)
+  }
+  return lines
+}
+
 function gestionesTextLines(gestiones: readonly GestionItem[], now: Date): string[] {
   if (gestiones.length === 0) return []
   const lines = [`GESTIONES QUE VENCEN (${gestiones.length})`]
@@ -611,6 +646,7 @@ export function buildDigestText(
     relevantTextLines(savedOpportunities, itemNames, now),
     otherTextLines(otherTenders, otherOpps, itemNames, now),
     urgentTextLines(urgentOpportunities, itemNames, now),
+    resultsTextLines(options.results ?? []),
     gestionesTextLines(options.gestiones ?? [], now),
     nichesTextLines(niches),
     ['—', `Abrir Cribal: ${getSiteUrl()}/tablero`, 'Inteligencia de oportunidades'],
@@ -648,10 +684,11 @@ export function digestSkipReason(c: {
   others: number
   closings: number
   gestiones: number
+  results?: number
   onlyWhenRelevant: boolean
 }): string | null {
-  const due = c.closings + c.gestiones > 0
-  if (c.relevant === 0 && c.others === 0 && !due) return 'sin oportunidades nuevas, cierres ni gestiones'
+  const due = c.closings + c.gestiones + (c.results ?? 0) > 0
+  if (c.relevant === 0 && c.others === 0 && !due) return 'sin oportunidades nuevas, cierres, resultados ni gestiones'
   if (c.onlyWhenRelevant && c.relevant === 0 && !due) return 'sin relevantes, cierres ni gestiones (modo solo relevantes)'
   return null
 }
@@ -739,12 +776,18 @@ export async function prepareDigest(
   const urgentOpportunities = upcomingClosings(await getUrgentOpportunities(company.id, now), shownIds, now)
   // "Gestiones que vencen" of the calls being worked on (trusted dates, not marked).
   const gestiones = dueGestiones(await loadGestionSources(company.id), 'next', now)
+  // "Resultados": opening records and adjudications found since the company's last digest.
+  const results = await loadDigestResults(company.id, await lastDigestAt(company.id, now)).catch((error: unknown) => {
+    console.error(`[CRIBAL][EMAIL] Resultados del resumen de ${company.companyName}: ${error instanceof Error ? error.message : String(error)}`)
+    return [] as DigestResult[]
+  })
 
   const skip = digestSkipReason({
     relevant: relevant.length,
     others: otherTenders.length,
     closings: urgentOpportunities.length,
     gestiones: gestiones.length,
+    results: results.length,
     onlyWhenRelevant: company.emailOnlyWhenRelevant,
   })
   if (skip) return { skip, messages: [], summary: '' }
@@ -758,6 +801,7 @@ export async function prepareDigest(
     newCount,
     closings: urgentOpportunities.length,
     gestiones: gestiones.length,
+    results: results.length,
   })
 
   // Item names for the pedido titles (same grouping as the lists), loaded once
@@ -774,7 +818,7 @@ export async function prepareDigest(
   // and a mailbox provider's one-click POST could then remove the wrong person.
   const messages: DigestMessage[] = company.notificationEmails.map((recipient) => {
     const unsubTarget: UnsubscribeTarget = { t: 'digest', companyId: company.id, email: recipient }
-    const renderOptions = { itemNames, otherOpps, now, unsubscribeUrl: unsubscribeUrl(unsubTarget), gestiones }
+    const renderOptions = { itemNames, otherOpps, now, unsubscribeUrl: unsubscribeUrl(unsubTarget), gestiones, results }
     const args = [relevant, otherTenders, urgentOpportunities, niches, company, longDate(now), newCount, renderOptions] as const
     return {
       recipient,
@@ -792,6 +836,7 @@ export async function prepareDigest(
       plural(otherTenders.length, 'otro nuevo', 'otros nuevos'),
       plural(urgentOpportunities.length, 'cierre próximo', 'cierres próximos'),
       plural(gestiones.length, 'gestión', 'gestiones'),
+      plural(results.length, 'resultado', 'resultados'),
     ].join(', '),
   }
 }

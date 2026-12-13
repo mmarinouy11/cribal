@@ -38,6 +38,9 @@ export const MORNING_JOB_CRON = '0 9 * * *'
 /** Daily refresh of the shared pliego conditions (new annexes) and its token summary, 06:40 Montevideo. */
 export const CONDITIONS_JOB_CRON = '40 6 * * *'
 
+/** Follow-up of closed calls (opening records, adjudications): every day 13:20 Montevideo, after the criba refreshed the RSS. */
+export const AWARD_FOLLOWUP_CRON = '20 13 * * *'
+
 /** User-facing time label, e.g. "12:00". */
 export const RUN_TIME_LABEL = `${PIPELINE_HOUR_MONTEVIDEO}:00`
 

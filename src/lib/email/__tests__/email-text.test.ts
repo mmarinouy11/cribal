@@ -62,6 +62,7 @@ test('morning text carries the propuesta and ARCE links', () => {
           companyName: 'RR Etiquetas',
           closings: [{ opportunityId: opp.id, pedido: 'Etiquetas', ref: 'CD 1/2026', closingAt: opp.closingDate as Date, arceUrl: opp.url }],
           gestiones: [],
+          actaNotices: [],
         },
       ],
     },

@@ -416,6 +416,13 @@ model Opportunity {
 
   status           OpportunityStatus   @default(NUEVA)
   outcome          OpportunityOutcome? // set when a bid's result is registered (status CERRADA)
+  // MKT3a: who set the outcome. "AUTO" (from ARCE's adjudication) or "MANUAL"
+  // (the user). A MANUAL outcome is never overwritten by the follow-up job.
+  outcomeSource    String?
+  // MKT3a: what set the current status when it was not the user, e.g.
+  // "ACTA_APERTURA" (moved to OFERTADA because the company is in the opening
+  // record). Cleared by any manual status change.
+  statusSource     String?
   owner            String?
   nextAction       String?
   nextFollowUpDate DateTime?
@@ -823,12 +830,63 @@ model GlobalTender {
   detailHtml        String? // raw detail-page HTML, cached so each tender page is fetched once
   detailFetchedAt   DateTime? // when the parsed detail (items/object/codes) was last scraped
   htmlFetchedAt     DateTime? // when the raw detail HTML was last fetched
+  // MKT3a follow-up after the closing (public ARCE data, shared by every company).
+  awardStatus       String? // ADJUDICADA_TOTAL | ADJUDICADA_PARCIAL | DESIERTA | SIN_EFECTO | ANULADA | OFERTAS_RECHAZADAS
+  awardCheckedAt    DateTime? // last follow-up check of the call's page
+  followUpUntil     DateTime? // the follow-up stops after this instant (closing + 180 days)
   createdAt         DateTime  @default(now())
   updatedAt         DateTime  @updatedAt
 
   conditions TenderConditions?
+  offerers   TenderOfferer[]
+  awardLines TenderAwardLine[]
 
   @@map("global_tenders")
+}
+
+// MKT3a: who submitted an offer to a call, from its opening record (acta de
+// apertura). Public data shared by every company (no companyId: a global model).
+model TenderOfferer {
+  id             String       @id @default(uuid())
+  globalTenderId String
+  globalTender   GlobalTender @relation(fields: [globalTenderId], references: [tenderId], onDelete: Cascade)
+
+  rut          String // digits only
+  name         String
+  source       String    @default("ACTA_APERTURA")
+  openedAt     DateTime? // opening instant, Montevideo wall time (dates.ts convention)
+  documentName String?
+  createdAt    DateTime  @default(now())
+
+  @@unique([globalTenderId, rut])
+  @@index([rut])
+  @@map("tender_offerers")
+}
+
+// MKT3a: who won each item of a call, from its adjudication page. Public data
+// shared by every company (no companyId: a global model). The supplier's RUT is
+// not always published, so the natural key uses the supplier's name.
+model TenderAwardLine {
+  id             String       @id @default(uuid())
+  globalTenderId String
+  globalTender   GlobalTender @relation(fields: [globalTenderId], references: [tenderId], onDelete: Cascade)
+
+  itemNumber     Int
+  articleCode    String?
+  supplierName   String
+  supplierRut    String? // digits only, when the page publishes it
+  unitPriceNoTax Decimal?  @db.Decimal(14, 4)
+  currency       String?
+  quantity       String?
+  variation      String?
+  resolution     String?
+  awardedAt      DateTime?
+  createdAt      DateTime  @default(now())
+  updatedAt      DateTime  @updatedAt
+
+  @@unique([globalTenderId, itemNumber, supplierName])
+  @@index([supplierRut])
+  @@map("tender_award_lines")
 }
 
 // The OBJECTIVE conditions of a call, extracted once per tender from its

@@ -70,7 +70,7 @@ export async function processAndAnalyzeMarket(
       if (!canTransition('NUEVA', 'PROCESANDO')) throw new ActionError('INVALID', 'No se puede hacer ese cambio de estado')
       await prisma.opportunity.update({
         where: scopedWhere(scope, { id: opportunityId }),
-        data: { status: 'PROCESANDO', outcome: null },
+        data: { status: 'PROCESANDO', outcome: null, statusSource: null },
       })
       revalidatePath('/oportunidades')
       revalidatePath('/tablero')

@@ -644,13 +644,19 @@ export async function getOrFetchTenderDetail(
 export async function getOrFetchDetailHtml(
   tenderId: string,
   detailUrl: string,
-  now: Date = new Date()
+  now: Date = new Date(),
+  // A copy fetched before this instant is stale even within the day (e.g. the
+  // RSS just published the call's adjudication).
+  options: { freshAfter?: Date | null } = {}
 ): Promise<string | null> {
   const existing = await prisma.globalTender.findUnique({
     where: { tenderId },
     select: { detailHtml: true, htmlFetchedAt: true },
   })
-  if (existing?.detailHtml && isFresh(existing.htmlFetchedAt, now, DETAIL_FRESH_TTL_MS)) {
+  const predatesSignal =
+    options.freshAfter != null &&
+    (existing?.htmlFetchedAt == null || existing.htmlFetchedAt.getTime() < options.freshAfter.getTime())
+  if (existing?.detailHtml && !predatesSignal && isFresh(existing.htmlFetchedAt, now, DETAIL_FRESH_TTL_MS)) {
     return existing.detailHtml
   }
 
