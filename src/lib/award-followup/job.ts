@@ -3,10 +3,14 @@ import { runUnscoped } from '@/lib/db/unscoped'
 import { arceTenderId } from '@/lib/opportunities/closing-evidence'
 import { normalize } from '@/lib/pipeline/normalizer'
 import type { RssItem } from '@/lib/pipeline/fetcher'
-import { delay, getOrFetchDetailHtml, INTER_REQUEST_DELAY_MS } from '@/lib/pipeline/global-ingestion'
+import { mkdirSync, writeFileSync } from 'node:fs'
+import { join } from 'node:path'
+import { delay, INTER_REQUEST_DELAY_MS, readDetailHtml } from '@/lib/pipeline/global-ingestion'
+import { fetchArceRead } from '@/lib/scraper/fetch-arce'
+import { electronicOpeningUrl, findOpeningRecord, type OpeningSearch } from './acta-source'
 import { adjudicationState } from '@/lib/scraper/arce-parser'
 import { applyAward, awardRowsOf, saveAwardLines } from './results'
-import { applyOfferers, findOpeningRecord, followUpTag, opportunitiesOnTender, saveOfferers } from './offerers'
+import { applyOfferers, followUpTag, opportunitiesOnTender, saveOfferers } from './offerers'
 import {
   awardStatusOf,
   dueFollowUps,
@@ -31,6 +35,12 @@ const RSS_WINDOW_MS = 26 * 60 * 60 * 1000
 export interface FollowUpOptions {
   dryRun?: boolean
   only?: readonly string[]
+  /** Log, per call, the page read, its Aclaraciones entries, documents and each candidate's verdict. */
+  debug?: boolean
+  /** Read the call pages from ARCE, never from the day's cache. */
+  noCache?: boolean
+  /** Save each call page read (and its "Apertura electrónica" page) as <dir>/tender-<id>-detalle.html. */
+  saveHtmlDir?: string | null
 }
 
 /** A call to check now. */
@@ -47,6 +57,55 @@ export interface FollowUpCounts {
 }
 
 let running = false
+
+function stamp(date: Date | null): string {
+  return date ? date.toISOString().slice(0, 16).replace('T', ' ') + ' UTC' : 'sin fecha'
+}
+
+/** "red", "caché del 2026-12-13 16:30 UTC", "caché vieja del … (ARCE no respondió: …)". */
+function pageOrigin(page: { source: string; cachedAt: Date | null; error: string | null }): string {
+  if (page.source === 'network') return 'leída de la red'
+  if (page.source === 'cache') return `de la caché del día (${stamp(page.cachedAt)})`
+  if (page.source === 'stale') return `de una caché vieja (${stamp(page.cachedAt)}): ARCE no respondió (${page.error})`
+  return `sin página: ARCE no respondió (${page.error})`
+}
+
+async function saveHtml(dir: string, tenderId: string, html: string, debug: (line: string) => void): Promise<void> {
+  mkdirSync(dir, { recursive: true })
+  const file = join(dir, `tender-${tenderId}-detalle.html`)
+  writeFileSync(file, html)
+  debug(`HTML guardado en ${file}`)
+  const electronic = electronicOpeningUrl(html)
+  if (electronic) {
+    const read = await fetchArceRead(electronic)
+    if (read.html !== null) {
+      const target = join(dir, `tender-${tenderId}-apertura-electronica.html`)
+      writeFileSync(target, read.html)
+      debug(`"Apertura electrónica" (${electronic}) guardada en ${target}`)
+    } else {
+      debug(`"Apertura electrónica" (${electronic}) no se pudo leer: ${read.error}`)
+    }
+  }
+}
+
+/** --debug: the page's Aclaraciones entries, documents, candidates and every download's verdict. */
+function debugSearch(search: OpeningSearch, debug: (line: string) => void, html: string): void {
+  debug(`"Apertura electrónica": ${electronicOpeningUrl(html) ?? 'sin botón'}`)
+  debug(`Aclaraciones: ${search.aclaraciones.length} entrada(s)`)
+  for (const e of search.aclaraciones) debug(`  ${e.date ?? 'sin fecha'} · «${e.text}» · ${e.url ?? 'sin archivo'}`)
+  debug(`Documentos con enlace: ${search.links.length}`)
+  for (const d of search.links) debug(`  ${d.name} · ${d.url}`)
+  debug(`Candidatos a acta: ${search.candidates.length}`)
+  for (const c of search.candidates) {
+    debug(`  ${c.name} · vía ${c.via}${c.entry ? ` · entrada ${c.entry.date ?? ''} «${c.entry.text}»` : ''} · tipo COND ${c.condKind ?? '—'} · ${c.url}`)
+  }
+  for (const r of search.reads) {
+    const size = r.bytes === null ? 'no descargado' : `${r.bytes} bytes`
+    debug(`  descarga ${r.candidate.name}: ${size}${r.error ? ` (${r.error})` : ''} · contenido ${r.contentKind ?? '—'} · ${r.offerers} oferentes · ${r.taken ? 'TOMADO' : 'descartado'}: ${r.reason}`)
+  }
+  const unread = search.candidates.length - search.reads.length
+  if (unread > 0) debug(`  ${unread} candidato(s) sin descargar: el acta ya se encontró antes`)
+}
 
 /** Latest publication instant of each call in the feeds fetched within the window (real instants). */
 export function rssPublications(feeds: readonly { items: readonly RssItem[] }[]): Map<string, Date> {
@@ -82,13 +141,20 @@ async function checkTender(
 ) {
   const dryRun = options.dryRun === true
   const tag = followUpTag(dryRun)
-  const html = await getOrFetchDetailHtml(due.tenderId, `${ARCE_DETAIL_BASE}/${due.tenderId}`, now, {
-    freshAfter: due.reason === 'rss' ? rssAt : null,
+  const debug = (line: string) => {
+    if (options.debug) console.log(`${tag}[DEBUG] ${due.tenderId}: ${line}`)
+  }
+  const pageUrl = `${ARCE_DETAIL_BASE}/${due.tenderId}`
+  const page = await readDetailHtml(due.tenderId, pageUrl, now, {
+    freshAfter: options.noCache ? now : due.reason === 'rss' ? rssAt : null,
   })
+  debug(`página ${pageUrl} — ${pageOrigin(page)}`)
+  const html = page.html
   if (html === null) {
     console.warn(`${tag} ${due.tenderId}: no se pudo leer la página del llamado`)
     return { checked: false, newActa: false, newAward: false }
   }
+  if (options.saveHtmlDir) await saveHtml(options.saveHtmlDir, due.tenderId, html, debug)
 
   // Opening record: looked for until found (then read from the shared table),
   // and applied to every company's opportunity on each check — a company that
@@ -99,7 +165,9 @@ async function checkTender(
     select: { rut: true },
   })
   if (offerers.length === 0) {
-    const found = await findOpeningRecord(html)
+    const search = await findOpeningRecord(due.tenderId, html)
+    if (options.debug) debugSearch(search, debug, html)
+    const found = search.found
     if (found) {
       if (dryRun) {
         const opened = found.record.openedAt ? found.record.openedAt.toISOString().slice(0, 16).replace('T', ' ') : 'sin fecha'

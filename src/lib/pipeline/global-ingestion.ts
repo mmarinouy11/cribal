@@ -2,7 +2,7 @@ import Parser from 'rss-parser'
 import type { Prisma } from '@prisma/client'
 import { prisma } from '../db/prisma'
 import { arceFetch } from '../scraper/arce-http'
-import { fetchArceHtml } from '../scraper/fetch-arce'
+import { fetchArceHtml, fetchArceRead } from '../scraper/fetch-arce'
 import { fetchRssFeeds, type FeedStatus, type FetchResult, type RssItem } from './fetcher'
 import { normalize } from './normalizer'
 import { aiCacheKey } from './ai-cache-key'
@@ -649,6 +649,29 @@ export async function getOrFetchDetailHtml(
   // RSS just published the call's adjudication).
   options: { freshAfter?: Date | null } = {}
 ): Promise<string | null> {
+  return (await readDetailHtml(tenderId, detailUrl, now, options)).html
+}
+
+/**
+ * Where a detail page came from: the day's cache, the network, or — when the
+ * network failed — an older cached copy ("stale"), with the failure's cause.
+ */
+export interface DetailRead {
+  html: string | null
+  source: 'cache' | 'network' | 'stale' | 'none'
+  /** When the returned copy was fetched (cache / stale). */
+  cachedAt: Date | null
+  /** Why the network read failed (stale / none). */
+  error: string | null
+}
+
+/** getOrFetchDetailHtml with its provenance (the follow-up's --debug and error handling). */
+export async function readDetailHtml(
+  tenderId: string,
+  detailUrl: string,
+  now: Date = new Date(),
+  options: { freshAfter?: Date | null } = {}
+): Promise<DetailRead> {
   const existing = await prisma.globalTender.findUnique({
     where: { tenderId },
     select: { detailHtml: true, htmlFetchedAt: true },
@@ -657,21 +680,24 @@ export async function getOrFetchDetailHtml(
     options.freshAfter != null &&
     (existing?.htmlFetchedAt == null || existing.htmlFetchedAt.getTime() < options.freshAfter.getTime())
   if (existing?.detailHtml && !predatesSignal && isFresh(existing.htmlFetchedAt, now, DETAIL_FRESH_TTL_MS)) {
-    return existing.detailHtml
+    return { html: existing.detailHtml, source: 'cache', cachedAt: existing.htmlFetchedAt, error: null }
   }
 
-  const html = await fetchArceHtml(detailUrl)
-  if (html === null) {
-    // Fall back to a stale cached copy if we have one.
-    return existing?.detailHtml ?? null
+  const read = await fetchArceRead(detailUrl)
+  if (read.html === null) {
+    // Fall back to a stale cached copy if we have one (callers that must not
+    // act on old data check `source`).
+    return existing?.detailHtml
+      ? { html: existing.detailHtml, source: 'stale', cachedAt: existing.htmlFetchedAt, error: read.error }
+      : { html: null, source: 'none', cachedAt: null, error: read.error }
   }
 
   await prisma.globalTender.upsert({
     where: { tenderId },
-    create: { tenderId, detailHtml: html, htmlFetchedAt: now },
-    update: { detailHtml: html, htmlFetchedAt: now },
+    create: { tenderId, detailHtml: read.html, htmlFetchedAt: now },
+    update: { detailHtml: read.html, htmlFetchedAt: now },
   })
-  return html
+  return { html: read.html, source: 'network', cachedAt: null, error: null }
 }
 
 // ---------------------------------------------------------------------------

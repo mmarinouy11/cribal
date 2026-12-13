@@ -70,3 +70,15 @@ RUT 212509200016 VANTEC LTDA
 RUT 210849440017 WALAN LTDA
 Los oferentes podrán consultar las ofertas presentadas ingresando al siguiente enlace
 http://www.comprasestatales.gub.uy/sice/login/1389491`
+
+/**
+ * What pdf-parse really returns for the CD 7044/2026 record laid out as SICE's
+ * report PDF (fixtures/table-pdf.ts): the cells of a row are joined WITHOUT a
+ * space. The text the follow-up's parser actually sees.
+ */
+export const ACTA_7044_PDF_TEXT =
+  'Corte Electoral - Corte Electoral\n09/12/2612:00 PM\nEn el día de la fecha se procede a realizar la apertura de las ofertas de la Compra Directa\n' +
+  'número 7044 de 2026, Adquisición e instalación de equipos de aire acondicionado para\nMontevideo e interior del país según detalle adjunto..\n' +
+  'Presentaron ofertas:ACTA DE APERTURA\nTipoNro. DocumentoNombre Proveedor\nRUT216526000014BICLIMA SRL\nRUT130188730018ELDUAYEN VALLEJO PABLO FEDERICO\n' +
+  'RUT215506910017ELECTROAIRE SRL\nRUT215943360014GASTELUMENDI MARQUEZ ALEJANDRO JOSE\n' +
+  'Los oferentes podrán consultar las ofertas presentadas ingresando al siguiente enlace\nhttp://www.comprasestatales.gub.uy/sice/login/1389707'
