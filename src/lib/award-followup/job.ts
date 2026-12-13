@@ -5,6 +5,7 @@ import { normalize } from '@/lib/pipeline/normalizer'
 import type { RssItem } from '@/lib/pipeline/fetcher'
 import { delay, getOrFetchDetailHtml, INTER_REQUEST_DELAY_MS } from '@/lib/pipeline/global-ingestion'
 import { adjudicationState } from '@/lib/scraper/arce-parser'
+import { applyAward, saveAwardLines } from './results'
 import { applyOfferers, findOpeningRecord, opportunitiesOnTender, saveOfferers } from './offerers'
 import {
   awardStatusOf,
@@ -79,7 +80,12 @@ async function checkTender(due: DueTender, previous: FollowUpTenderState | undef
   const opportunities = await opportunitiesOnTender(due.tenderId)
   await applyOfferers(due.tenderId, opportunities)
 
+  // Adjudication: who won each item (shared), then each bidding company's outcome.
   const awardStatus = awardStatusOf(adjudicationState(html))
+  if (awardStatus) {
+    const lines = await saveAwardLines(due.tenderId, html)
+    await applyAward(due.tenderId, awardStatus, lines, opportunities)
+  }
   await prisma.globalTender.update({
     where: { tenderId: due.tenderId },
     data: {
