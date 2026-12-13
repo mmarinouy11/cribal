@@ -1,0 +1,135 @@
+import type { OpportunityOutcome } from '@prisma/client'
+import { plural } from '@/lib/text/plural'
+import { openingLabel } from './acta'
+import { normalizeCompanyName, type ItemResult, type ItemResultKind } from './award'
+import { isFinalAwardStatus, type AwardStatus } from './selection'
+
+// MKT3a: what the screens and e-mails show about a call's opening record and
+// adjudication. Pure.
+
+export const AWARD_STATUS_LABEL: Record<AwardStatus, string> = {
+  ADJUDICADA_TOTAL: 'Adjudicada totalmente',
+  ADJUDICADA_PARCIAL: 'Adjudicada parcialmente',
+  DESIERTA: 'Desierta',
+  SIN_EFECTO: 'Sin efecto',
+  ANULADA: 'Anulada',
+  OFERTAS_RECHAZADAS: 'Ofertas rechazadas',
+}
+
+export function awardStatusLabel(status: string | null): string | null {
+  return status && isFinalAwardStatus(status) ? AWARD_STATUS_LABEL[status as AwardStatus] : null
+}
+
+/** The call was resolved without awarding anything. */
+export function isVoidAward(status: string | null): boolean {
+  return status === 'DESIERTA' || status === 'SIN_EFECTO' || status === 'ANULADA' || status === 'OFERTAS_RECHAZADAS'
+}
+
+export const ITEM_RESULT_LABEL: Record<ItemResultKind, string> = {
+  GANADO: 'Ganado',
+  PERDIDO: 'Perdido',
+  SIN_CONFIRMAR: 'Sin confirmar',
+  NO_ADJUDICADO: 'No adjudicado',
+}
+
+export interface CompetitorStats {
+  /** Followed calls (the company has an opportunity on them) where it submitted an offer. */
+  tenders: number
+  /** Of those calls, how many it won at least one item of. */
+  won: number
+}
+
+/**
+ * Per offerer RUT: in how many of the calls the company follows it submitted
+ * an offer, and how many of them it won (an award line with its RUT, or, when
+ * the page gives no RUT, its same razón social). The same RUT in several
+ * records is the same competitor.
+ */
+export function competitorHistory(
+  offerers: readonly { rut: string; name: string }[],
+  followedTenderIds: ReadonlySet<string>,
+  offerRows: readonly { globalTenderId: string; rut: string }[],
+  awardRows: readonly { globalTenderId: string; supplierRut: string | null; supplierName: string }[]
+): Map<string, CompetitorStats> {
+  const out = new Map<string, CompetitorStats>()
+  for (const offerer of offerers) {
+    const name = normalizeCompanyName(offerer.name)
+    const tenders = new Set(
+      offerRows.filter((r) => r.rut === offerer.rut && followedTenderIds.has(r.globalTenderId)).map((r) => r.globalTenderId)
+    )
+    const won = new Set(
+      awardRows
+        .filter(
+          (a) =>
+            tenders.has(a.globalTenderId) &&
+            (a.supplierRut ? a.supplierRut === offerer.rut : name !== '' && normalizeCompanyName(a.supplierName) === name)
+        )
+        .map((a) => a.globalTenderId)
+    )
+    out.set(offerer.rut, { tenders: tenders.size, won: won.size })
+  }
+  return out
+}
+
+/** "se presentó en 3 llamados que seguís · ganó 1". */
+export function competitorLine(stats: CompetitorStats): string {
+  return `se presentó en ${plural(stats.tenders, 'llamado que seguís', 'llamados que seguís')} · ganó ${stats.won}`
+}
+
+/** "Se presentaron 4 oferentes · 09/12 12:00". */
+export function openingHeadline(count: number, openedAt: Date | null): string {
+  const who = count === 1 ? 'Se presentó 1 oferente' : `Se presentaron ${count} oferentes`
+  return openedAt ? `${who} · ${openingLabel(openedAt)}` : who
+}
+
+export type OfferResultTone = 'won' | 'lost' | 'void' | 'pending' | 'unconfirmed'
+
+/**
+ * The "Resultado de tu oferta" headline: "Ganaste 1 de 3 ítems", "No
+ * resultaste adjudicado", "Llamado desierto", "Esperando adjudicación · acta
+ * del 09/12 con 4 oferentes". Items counted: the ones the company quoted, or
+ * every item of the result when it quoted none.
+ */
+export function offerResultHeadline(input: {
+  awardStatus: string | null
+  results: readonly ItemResult[]
+  quotedItems: readonly number[]
+  offerersCount: number
+  openedAt: Date | null
+}): { text: string; tone: OfferResultTone } {
+  const { awardStatus } = input
+  if (awardStatus === 'DESIERTA' || awardStatus === 'OFERTAS_RECHAZADAS') return { text: 'Llamado desierto', tone: 'void' }
+  if (awardStatus === 'SIN_EFECTO') return { text: 'Llamado sin efecto', tone: 'void' }
+  if (awardStatus === 'ANULADA') return { text: 'Llamado anulado', tone: 'void' }
+  if (!awardStatus) {
+    if (input.offerersCount > 0) {
+      const when = input.openedAt ? ` del ${openingLabel(input.openedAt).split(' ')[0]}` : ''
+      return {
+        text: `Esperando adjudicación · acta${when} con ${plural(input.offerersCount, 'oferente', 'oferentes')}`,
+        tone: 'pending',
+      }
+    }
+    return { text: 'Esperando adjudicación', tone: 'pending' }
+  }
+  const scope =
+    input.quotedItems.length > 0 ? input.results.filter((r) => input.quotedItems.includes(r.itemNumber)) : input.results
+  const won = scope.filter((r) => r.result === 'GANADO').length
+  if (won > 0) return { text: `Ganaste ${won} de ${plural(scope.length, 'ítem', 'ítems')}`, tone: 'won' }
+  if (scope.some((r) => r.result === 'SIN_CONFIRMAR')) return { text: 'Resultado sin confirmar', tone: 'unconfirmed' }
+  return { text: 'No resultaste adjudicado', tone: 'lost' }
+}
+
+/** Why the follow-up set the outcome (the "automático" badge's tooltip). */
+export function autoOutcomeReason(
+  outcome: OpportunityOutcome,
+  awardStatus: string | null,
+  results: readonly ItemResult[]
+): string {
+  if (outcome === 'GANADA') {
+    const won = results.filter((r) => r.result === 'GANADO').length
+    return `Automático: ARCE adjudicó a tu empresa ${won} de ${plural(results.length, 'ítem', 'ítems')}. Si no es correcto, corregilo.`
+  }
+  if (outcome === 'PERDIDA') return 'Automático: ARCE adjudicó los ítems a otros proveedores. Si no es correcto, corregilo.'
+  const label = awardStatusLabel(awardStatus)?.toLowerCase() ?? 'desierta'
+  return `Automático: ARCE publicó el llamado como ${label}. Si no es correcto, corregilo.`
+}

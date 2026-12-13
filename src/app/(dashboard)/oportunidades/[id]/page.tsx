@@ -56,6 +56,9 @@ import { reconcileOpening, wallIsoOf } from '@/lib/tender-conditions/requirement
 import { formatWallIso, keyDataFacts, usableConditions } from '@/lib/tender-conditions/view'
 import { KeyDataCard } from '@/components/opportunity/key-data-card'
 import { openingNotice } from '@/lib/award-followup/acta'
+import { loadTenderFollowUp } from '@/lib/award-followup/load'
+import { autoOutcomeReason } from '@/lib/award-followup/view'
+import { AperturaCard, OfferResultCard, ResultadoCard } from '@/components/opportunity/award-followup'
 import { prioritizeConditionsOnOpen } from '@/lib/tender-conditions/queue'
 import type { ProposalBranding } from '@/lib/export/proposal-docx'
 import { formatItemQuantity } from '@/lib/scraper/arce-parser'
@@ -194,19 +197,6 @@ export default async function OpportunityDetailPage({
 
   const chatMessages = chatRow?.messages ?? []
 
-  // MKT3a: the call's opening record (shared, public) and what it says about this company's bid.
-  const openingOfferers = await prisma.tenderOfferer.findMany({
-    where: { globalTenderId: arceTenderId(opportunity) },
-    select: { rut: true, openedAt: true },
-  })
-  const openingAlert = openingNotice({
-    status: opportunity.status,
-    statusSource: opportunity.statusSource,
-    companyRut: companyProfile?.rut ?? null,
-    offerers: openingOfferers,
-    openedAt: openingOfferers[0]?.openedAt ?? null,
-  })
-
   const savedProposal: string | null = proposalRow?.fullText ?? null
 
   // The compliance checklist (Propuesta tab): the company's checks on the pliego's requirements.
@@ -280,6 +270,25 @@ export default async function OpportunityDetailPage({
   // "Mi cotización" (MKT2): the company's lines and, per item, the market
   // reference they are compared with (null map = no per-item analysis yet).
   const quoteLines = await loadQuoteLines(scope, opportunity.id)
+
+  // MKT3a: the call's opening record and adjudication (shared, public), as this company sees them.
+  const followUp = await loadTenderFollowUp(
+    scope,
+    opportunity,
+    { rut: companyProfile?.rut ?? null, legalName: companyProfile?.legalName ?? null },
+    quoteLines
+  )
+  const openingAlert = openingNotice({
+    status: opportunity.status,
+    statusSource: opportunity.statusSource,
+    companyRut: companyProfile?.rut ?? null,
+    offerers: followUp.offerers,
+    openedAt: followUp.openedAt,
+  })
+  const autoOutcomeTooltip =
+    opportunity.outcome && opportunity.outcomeSource === 'AUTO'
+      ? autoOutcomeReason(opportunity.outcome, followUp.awardStatus, followUp.results)
+      : null
   const quoteReferences: Record<number, QuoteReference | null> | null = referenceAnalysis
     ? Object.fromEntries(referenceAnalysis.doc.items.map((m) => [m.item.itemNumber, quoteReferenceOf(m)]))
     : null
@@ -323,6 +332,12 @@ export default async function OpportunityDetailPage({
     opportunity.closingDate && closingHasPassed ? formatClosingDateTime(opportunity.closingDate) : null
   )
   const demotePrimaryCta = shouldDemotePrimaryCta(openState)
+  // "Resultado de tu oferta" (Propuesta): once the call is closed or has a result.
+  const showOfferResult =
+    opportunity.status !== 'DESESTIMADA' &&
+    (followUp.awardStatus !== null ||
+      effective === 'CERRADA' ||
+      (opportunity.status === 'OFERTADA' && closingHasPassed))
 
   // "Mi cotización" against the pliego (READY conditions, trusted values only).
   const readyConditions = usableConditions(tenderConditions)
@@ -463,14 +478,25 @@ export default async function OpportunityDetailPage({
 
                     {/* Estado y acciones: one compact bar at the foot of the header. */}
                     <div className="mt-3 flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
-                    <OpportunityStepper
-                      effectiveStatus={effective}
-                      outcome={opportunity.outcome}
-                      dismissReason={opportunity.dismissReason}
-                    />
+                    <div className="flex flex-wrap items-center gap-2">
+                      <OpportunityStepper
+                        effectiveStatus={effective}
+                        outcome={opportunity.outcome}
+                        dismissReason={opportunity.dismissReason}
+                      />
+                      {autoOutcomeTooltip && (
+                        <span
+                          title={autoOutcomeTooltip}
+                          className="cursor-help rounded-full border border-[#bae6fd] bg-[#f0f9ff] px-2 py-0.5 text-[11px] font-medium text-[#0e7490]"
+                        >
+                          automático
+                        </span>
+                      )}
+                    </div>
                     <OpportunityActions
                       id={opportunity.id}
                       status={opportunity.status}
+                      outcome={opportunity.outcome}
                       closingHasPassed={closingHasPassed}
                       demotePrimaryCta={demotePrimaryCta}
                     />
@@ -509,6 +535,9 @@ export default async function OpportunityDetailPage({
               </Card>
 
               <KeyDataCard facts={keyData} />
+
+              <AperturaCard view={followUp} />
+              <ResultadoCard view={followUp} />
 
               {/* Tender items */}
               {items.length > 0 && (
@@ -693,6 +722,9 @@ export default async function OpportunityDetailPage({
 
         {tab === 'propuesta' && (
           <div className="space-y-6">
+            {showOfferResult && (
+              <OfferResultCard view={followUp} quotedItems={quoteLines.filter((l) => l.unitPrice !== null).map((l) => l.itemNumber)} />
+            )}
             <ComplianceChecklist
               opportunityId={opportunity.id}
               conditionsStatus={tenderConditions?.status ?? null}
@@ -701,6 +733,7 @@ export default async function OpportunityDetailPage({
               checks={requirementChecks}
               readOnlyTooltip={marketBlock ? QUOTE_READ_ONLY_TOOLTIP[marketBlock] : null}
             />
+            <div id="mi-cotizacion" className="scroll-mt-24" />
             <QuoteSection
               opportunityId={opportunity.id}
               items={items}

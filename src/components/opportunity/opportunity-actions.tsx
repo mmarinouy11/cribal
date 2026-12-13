@@ -20,6 +20,8 @@ type AdvanceTarget = 'PROCESANDO' | 'PENDIENTE_RESPUESTA' | 'OFERTADA' | 'NUEVA'
 interface OpportunityActionsProps {
   id: string
   status: OpportunityStatus
+  /** The registered result of a closed opportunity (manual or automatic). */
+  outcome?: OpportunityOutcome | null
   closingHasPassed: boolean
   // On a closed/adjudicated ficha the primary CTA ("Procesar") is demoted to a
   // secondary (outline) button so it does not invite bidding; it stays available.
@@ -38,6 +40,7 @@ const AUTO_CLOSING: OpportunityStatus[] = [
 export function OpportunityActions({
   id,
   status,
+  outcome = null,
   closingHasPassed,
   demotePrimaryCta = false,
 }: OpportunityActionsProps) {
@@ -193,10 +196,31 @@ export function OpportunityActions({
         return registrarResultado
       case 'CERRADA':
         return (
-          <Button variant="secondary" onClick={() => advance('OFERTADA')} disabled={isPending}>
-            <i className="ti ti-arrow-back-up" aria-hidden />
-            Reabrir
-          </Button>
+          <div className="flex flex-col items-start gap-2 sm:items-end">
+            <Button variant="secondary" onClick={() => advance('OFERTADA')} disabled={isPending}>
+              <i className="ti ti-arrow-back-up" aria-hidden />
+              Reabrir
+            </Button>
+            {/* Correct the result by hand (sets it as manual: the follow-up never changes it again). */}
+            <div className="flex flex-wrap items-center gap-1.5">
+              <span className="text-[11px] font-semibold uppercase tracking-wide text-[#6b7280]">
+                {outcome ? 'Corregir resultado' : 'Registrar resultado'}
+              </span>
+              {(Object.keys(OUTCOME_META) as OpportunityOutcome[])
+                .filter((result) => result !== outcome)
+                .map((result) => (
+                  <button
+                    key={result}
+                    type="button"
+                    onClick={() => setOutcome(result)}
+                    disabled={isPending}
+                    className="rounded-md border border-[#e2e8f0] px-2 py-0.5 text-xs text-[#334155] hover:bg-[#f8fafc] disabled:opacity-60"
+                  >
+                    {OUTCOME_META[result].label}
+                  </button>
+                ))}
+            </div>
+          </div>
         )
       case 'DESESTIMADA':
         return (

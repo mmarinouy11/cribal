@@ -81,12 +81,16 @@ export async function advanceOpportunity(id: string, target: AdvanceTarget): Pro
   })
 }
 
-/** Register the result of a bid: CERRADA + outcome (only from OFERTADA). */
+/**
+ * Register the result of a bid: CERRADA + outcome, from OFERTADA, or a
+ * correction of a closed one (e.g. the automatic result). Always MANUAL: the
+ * follow-up job never overwrites it.
+ */
 export async function registerOutcome(id: string, outcome: OpportunityOutcome): Promise<ActionResult> {
   return runAction(async () => {
     const scope = await requireManagedOpportunity(id)
     const from = await currentStatus(scope, id)
-    if (!canTransition(from, OpportunityStatus.CERRADA)) {
+    if (from !== OpportunityStatus.CERRADA && !canTransition(from, OpportunityStatus.CERRADA)) {
       throw new ActionError('INVALID', 'Solo podés registrar el resultado de una oportunidad ofertada')
     }
     await prisma.opportunity.update({
