@@ -44,6 +44,8 @@ export const GLOBAL_MODELS: ReadonlySet<string> = new Set([
   'FeedCache',
   'CatalogArticle',
   'CatalogScrapeSpec',
+  'TenderOfferer',
+  'TenderAwardLine',
 ])
 
 /** Child models scoped through their parent: the parent key or relation filter. */

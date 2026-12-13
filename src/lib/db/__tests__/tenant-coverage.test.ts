@@ -74,3 +74,12 @@ test('global models carry no companyId and are never tenant models (TenderCondit
     true
   )
 })
+
+test('MKT3a: offerers and award lines are global (public ARCE data, no companyId)', () => {
+  assert.ok(GLOBAL_MODELS.has('TenderOfferer'))
+  assert.ok(GLOBAL_MODELS.has('TenderAwardLine'))
+  assert.equal(
+    checkTenantQuery({ model: 'TenderOfferer', operation: 'findMany', args: { where: { rut: '216526000014' } }, unscoped: false }).ok,
+    true
+  )
+})

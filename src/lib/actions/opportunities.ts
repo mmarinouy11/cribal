@@ -65,8 +65,11 @@ export async function advanceOpportunity(id: string, target: AdvanceTarget): Pro
     }
 
     // Advance never targets CERRADA (that is registerOutcome), so the outcome — only
-    // meaningful for CERRADA — is always cleared here.
-    const data: Prisma.OpportunityUpdateInput = { status: target, outcome: null }
+    // meaningful for CERRADA — is always cleared here. A manual change clears the
+    // automatic status origin; reopening a closed one is the user's decision on
+    // the result (MANUAL), so the follow-up job never re-applies its outcome.
+    const data: Prisma.OpportunityUpdateInput = { status: target, outcome: null, statusSource: null }
+    if (from === OpportunityStatus.CERRADA) data.outcomeSource = 'MANUAL'
     if (target === 'NUEVA') {
       data.dismissReason = null
       data.dismissComment = null
@@ -88,7 +91,7 @@ export async function registerOutcome(id: string, outcome: OpportunityOutcome): 
     }
     await prisma.opportunity.update({
       where: scopedWhere(scope, { id }),
-      data: { status: OpportunityStatus.CERRADA, outcome },
+      data: { status: OpportunityStatus.CERRADA, outcome, outcomeSource: 'MANUAL', statusSource: null },
   })
   revalidateOpportunity(id)
   })
@@ -112,6 +115,7 @@ export async function dismissOpportunity(
       data: {
         status: OpportunityStatus.DESESTIMADA,
         outcome: null,
+        statusSource: null,
         dismissReason: reason || null,
         dismissComment: comment.trim() || null,
         dismissedAt: new Date(),
