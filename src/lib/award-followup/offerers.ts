@@ -81,6 +81,18 @@ export async function opportunitiesOnTender(tenderId: string) {
 
 export type TenderOpportunity = Awaited<ReturnType<typeof opportunitiesOnTender>>[number]
 
+/** Options of the apply steps: a dry run writes nothing and logs what it would do. */
+export interface ApplyOptions {
+  dryRun?: boolean
+  /** Offerers to use instead of the stored ones (a dry run reads them from the record, unsaved). */
+  offerers?: readonly { rut: string }[]
+}
+
+/** Log prefix of the follow-up, marked in a dry run. */
+export function followUpTag(dryRun: boolean | undefined): string {
+  return dryRun ? '[CRIBAL][SEGUIMIENTO][PRUEBA]' : '[CRIBAL][SEGUIMIENTO]'
+}
+
 /**
  * Apply the stored offerers of a call: an opportunity of a company found in
  * the record, still before the bid (NUEVA / PROCESANDO / PENDIENTE_RESPUESTA),
@@ -88,21 +100,32 @@ export type TenderOpportunity = Awaited<ReturnType<typeof opportunitiesOnTender>
  */
 export async function applyOfferers(
   tenderId: string,
-  opportunities: readonly TenderOpportunity[]
+  opportunities: readonly TenderOpportunity[],
+  options: ApplyOptions = {}
 ): Promise<number> {
-  const offerers = await prisma.tenderOfferer.findMany({ where: { globalTenderId: tenderId }, select: { rut: true } })
+  const offerers =
+    options.offerers ?? (await prisma.tenderOfferer.findMany({ where: { globalTenderId: tenderId }, select: { rut: true } }))
   if (offerers.length === 0) return 0
+  const tag = followUpTag(options.dryRun)
   let moved = 0
   for (const opp of opportunities) {
+    const inActa = opp.companyRut !== null && offerers.some((o) => o.rut === opp.companyRut)
+    if (options.dryRun) {
+      console.log(
+        `${tag} ${tenderId}: oportunidad ${opp.id} (empresa ${opp.companyId}, ${opp.status}, RUT ${opp.companyRut ?? 'sin cargar'}) ${inActa ? 'figura' : 'no figura'} en el acta`
+      )
+    }
     if (openingTransition(opp.status, opp.companyRut, offerers) !== OpportunityStatus.OFERTADA) continue
-    await prisma.opportunity.update({
-      where: { id: opp.id, companyId: opp.companyId },
-      data: { status: OpportunityStatus.OFERTADA, statusSource: 'ACTA_APERTURA', outcome: null },
-    })
+    if (!options.dryRun) {
+      await prisma.opportunity.update({
+        where: { id: opp.id, companyId: opp.companyId },
+        data: { status: OpportunityStatus.OFERTADA, statusSource: 'ACTA_APERTURA', outcome: null },
+      })
+    }
     moved++
   }
   if (moved > 0) {
-    console.log(`[CRIBAL][SEGUIMIENTO] ${tenderId}: ${moved} oportunidad(es) pasan a Ofertada por el acta de apertura`)
+    console.log(`${tag} ${tenderId}: ${moved} oportunidad(es) ${options.dryRun ? 'pasarían' : 'pasan'} a Ofertada por el acta de apertura`)
   }
   return moved
 }

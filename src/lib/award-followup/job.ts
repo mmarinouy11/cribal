@@ -5,15 +5,16 @@ import { normalize } from '@/lib/pipeline/normalizer'
 import type { RssItem } from '@/lib/pipeline/fetcher'
 import { delay, getOrFetchDetailHtml, INTER_REQUEST_DELAY_MS } from '@/lib/pipeline/global-ingestion'
 import { adjudicationState } from '@/lib/scraper/arce-parser'
-import { applyAward, saveAwardLines } from './results'
-import { applyOfferers, findOpeningRecord, opportunitiesOnTender, saveOfferers } from './offerers'
+import { applyAward, awardRowsOf, saveAwardLines } from './results'
+import { applyOfferers, findOpeningRecord, followUpTag, opportunitiesOnTender, saveOfferers } from './offerers'
 import {
   awardStatusOf,
   dueFollowUps,
   FOLLOW_UP_STATUSES,
   followUpLogLine,
   followUpUntilFor,
-  type DueTender,
+  latestClosing,
+  type FollowUpReason,
   type FollowUpTenderState,
 } from './selection'
 
@@ -25,6 +26,19 @@ import {
 const ARCE_DETAIL_BASE = 'https://www.comprasestatales.gub.uy/consultas/detalle/id'
 // Feeds refreshed within this window count as "today's" RSS.
 const RSS_WINDOW_MS = 26 * 60 * 60 * 1000
+
+/** How the job runs: a dry run writes nothing (only the shared HTML cache); `only` checks these calls now, whatever the cadence. */
+export interface FollowUpOptions {
+  dryRun?: boolean
+  only?: readonly string[]
+}
+
+/** A call to check now. */
+interface Check {
+  tenderId: string
+  closing: Date | null
+  reason: FollowUpReason | 'manual'
+}
 
 export interface FollowUpCounts {
   checked: number
@@ -58,13 +72,21 @@ async function loadRssPublications(now: Date): Promise<Map<string, Date>> {
   )
 }
 
-/** Check one due call: read its page and store what ARCE shows. Returns whether its award is new. */
-async function checkTender(due: DueTender, previous: FollowUpTenderState | undefined, rssAt: Date | null, now: Date) {
+/** Check one due call: read its page and store what ARCE shows (or, in a dry run, log it). */
+async function checkTender(
+  due: Check,
+  previous: FollowUpTenderState | undefined,
+  rssAt: Date | null,
+  now: Date,
+  options: FollowUpOptions
+) {
+  const dryRun = options.dryRun === true
+  const tag = followUpTag(dryRun)
   const html = await getOrFetchDetailHtml(due.tenderId, `${ARCE_DETAIL_BASE}/${due.tenderId}`, now, {
     freshAfter: due.reason === 'rss' ? rssAt : null,
   })
   if (html === null) {
-    console.warn(`[CRIBAL][SEGUIMIENTO] ${due.tenderId}: no se pudo leer la página del llamado`)
+    console.warn(`${tag} ${due.tenderId}: no se pudo leer la página del llamado`)
     return { checked: false, newActa: false, newAward: false }
   }
 
@@ -72,32 +94,57 @@ async function checkTender(due: DueTender, previous: FollowUpTenderState | undef
   // and applied to every company's opportunity on each check — a company that
   // loads its RUT later is confirmed on the next one.
   let newActa = false
-  const knownOfferers = await prisma.tenderOfferer.count({ where: { globalTenderId: due.tenderId } })
-  if (knownOfferers === 0) {
+  let offerers: { rut: string }[] = await prisma.tenderOfferer.findMany({
+    where: { globalTenderId: due.tenderId },
+    select: { rut: true },
+  })
+  if (offerers.length === 0) {
     const found = await findOpeningRecord(html)
-    if (found) newActa = (await saveOfferers(due.tenderId, found.record, found.documentName)) > 0
+    if (found) {
+      if (dryRun) {
+        const opened = found.record.openedAt ? found.record.openedAt.toISOString().slice(0, 16).replace('T', ' ') : 'sin fecha'
+        console.log(`${tag} ${due.tenderId}: acta ${found.documentName} (${opened}), ${found.record.offerers.length} oferentes:`)
+        for (const o of found.record.offerers) console.log(`${tag}   RUT ${o.rut} ${o.name}`)
+        newActa = true
+      } else {
+        newActa = (await saveOfferers(due.tenderId, found.record, found.documentName)) > 0
+      }
+      offerers = found.record.offerers
+    } else if (dryRun) {
+      console.log(`${tag} ${due.tenderId}: todavía sin acta de apertura entre los documentos`)
+    }
+  } else if (dryRun) {
+    console.log(`${tag} ${due.tenderId}: acta ya guardada, ${offerers.length} oferentes`)
   }
   const opportunities = await opportunitiesOnTender(due.tenderId)
-  await applyOfferers(due.tenderId, opportunities)
+  await applyOfferers(due.tenderId, opportunities, { dryRun, offerers })
 
   // Adjudication: who won each item (shared), then each bidding company's outcome.
   const awardStatus = awardStatusOf(adjudicationState(html))
   if (awardStatus) {
-    const lines = await saveAwardLines(due.tenderId, html)
-    await applyAward(due.tenderId, awardStatus, lines, opportunities)
+    const lines = dryRun ? awardRowsOf(html) : await saveAwardLines(due.tenderId, html)
+    if (dryRun) {
+      console.log(`${tag} ${due.tenderId}: ${awardStatus}, ${lines.length} líneas adjudicadas`)
+      for (const l of lines) console.log(`${tag}   ítem ${l.itemNumber}: ${l.supplierName} ${l.supplierRut ?? ''} ${l.unitPriceNoTax ?? '—'} ${l.currency ?? ''}`)
+    }
+    await applyAward(due.tenderId, awardStatus, lines, opportunities, { dryRun, offerers })
+  } else if (dryRun) {
+    console.log(`${tag} ${due.tenderId}: sin adjudicación publicada`)
   }
-  await prisma.globalTender.update({
-    where: { tenderId: due.tenderId },
-    data: {
-      awardCheckedAt: now,
-      followUpUntil: followUpUntilFor(due.closing),
-      ...(awardStatus ? { awardStatus } : {}),
-    },
-  })
+  if (!dryRun) {
+    await prisma.globalTender.update({
+      where: { tenderId: due.tenderId },
+      data: {
+        awardCheckedAt: now,
+        ...(due.closing ? { followUpUntil: followUpUntilFor(due.closing) } : {}),
+        ...(awardStatus ? { awardStatus } : {}),
+      },
+    })
+  }
   return { checked: true, newActa, newAward: awardStatus !== null && !previous?.awardStatus }
 }
 
-async function followUp(now: Date): Promise<FollowUpCounts> {
+async function followUp(now: Date, options: FollowUpOptions): Promise<FollowUpCounts> {
   const opportunities = await prisma.opportunity.findMany({
     where: {
       OR: [
@@ -128,12 +175,19 @@ async function followUp(now: Date): Promise<FollowUpCounts> {
   })
   const tenders = new Map(tenderRows.map((t) => [t.tenderId, t]))
   const rss = await loadRssPublications(now)
-  const due = dueFollowUps(candidates, tenders, rss, now)
+  // Named calls are checked now, whatever the cadence (anchored to their latest closing, if any).
+  const due: Check[] = options.only?.length
+    ? options.only.map((tenderId) => ({
+        tenderId,
+        closing: latestClosing(candidates.filter((c) => c.tenderId === tenderId).map((c) => c.closingDate)),
+        reason: 'manual' as const,
+      }))
+    : dueFollowUps(candidates, tenders, rss, now)
 
   const counts: FollowUpCounts = { checked: 0, newActas: 0, newAwards: 0 }
   for (let i = 0; i < due.length; i++) {
     try {
-      const result = await checkTender(due[i], tenders.get(due[i].tenderId), rss.get(due[i].tenderId) ?? null, now)
+      const result = await checkTender(due[i], tenders.get(due[i].tenderId), rss.get(due[i].tenderId) ?? null, now, options)
       if (result.checked) counts.checked++
       if (result.newActa) counts.newActas++
       if (result.newAward) counts.newAwards++
@@ -147,7 +201,10 @@ async function followUp(now: Date): Promise<FollowUpCounts> {
 }
 
 /** The daily follow-up job (cron + `npm run award:followup`). Never throws. */
-export async function runAwardFollowUp(now: Date = new Date()): Promise<FollowUpCounts | null> {
+export async function runAwardFollowUp(
+  now: Date = new Date(),
+  options: FollowUpOptions = {}
+): Promise<FollowUpCounts | null> {
   if (running) {
     console.log('[CRIBAL][SEGUIMIENTO] Ya hay un seguimiento en curso — se omite')
     return null
@@ -155,9 +212,9 @@ export async function runAwardFollowUp(now: Date = new Date()): Promise<FollowUp
   running = true
   try {
     const counts = await runUnscoped('award follow-up: public results of calls companies worked (system code)', () =>
-      followUp(now)
+      followUp(now, options)
     )
-    console.log(followUpLogLine(counts))
+    console.log(options.dryRun ? followUpLogLine(counts).replace('[SEGUIMIENTO]', '[SEGUIMIENTO][PRUEBA]') : followUpLogLine(counts))
     return counts
   } catch (error) {
     const message = error instanceof Error ? error.message : String(error)
