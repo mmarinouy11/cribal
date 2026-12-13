@@ -1,7 +1,8 @@
 import cron from 'node-cron'
 import { runPipelineAllCompanies } from '@/lib/pipeline'
-import { ARCE_HEALTH_CRON, ARCE_HEALTH_RETRY_CRON, CONDITIONS_JOB_CRON, MORNING_JOB_CRON, RUN_CRON, RUN_TIME_LABEL, SUBSCRIPTION_JOB_CRON, TIME_ZONE } from '@/lib/schedule'
+import { ARCE_HEALTH_CRON, AWARD_FOLLOWUP_CRON, ARCE_HEALTH_RETRY_CRON, CONDITIONS_JOB_CRON, MORNING_JOB_CRON, RUN_CRON, RUN_TIME_LABEL, SUBSCRIPTION_JOB_CRON, TIME_ZONE } from '@/lib/schedule'
 import { runMorningEmails } from '@/lib/email/morning'
+import { runAwardFollowUp } from '@/lib/award-followup/job'
 import { runArceHealthCheck } from '@/lib/arce/health-job'
 import { kickConditionsWorker, runDailyConditionsJob } from '@/lib/tender-conditions/queue'
 import { runSubscriptionLifecycle } from '@/lib/subscriptions/lifecycle-job'
@@ -62,10 +63,15 @@ export function startPipelineCron() {
   cron.schedule(ARCE_HEALTH_CRON, () => runArceHealthCheck(1), { timezone: TIME_ZONE })
   cron.schedule(ARCE_HEALTH_RETRY_CRON, () => runArceHealthCheck(2), { timezone: TIME_ZONE })
 
+  // Every day at 13:20 Montevideo (after the 12:00 criba refreshed the feeds):
+  // opening records and adjudications of the calls companies worked, for 180
+  // days after their closing. Public ARCE data, paced and cached.
+  cron.schedule(AWARD_FOLLOWUP_CRON, () => runAwardFollowUp(), { timezone: TIME_ZONE })
+
   // Resume whatever the queue held when the server restarted.
   kickConditionsWorker()
 
   console.log(
-    `[CRIBAL][CRON] Scheduler iniciado — criba L-V ${RUN_TIME_LABEL}, suscripciones y "Cierran hoy" todos los días 09:00, condiciones de pliego 06:40, chequeo de ARCE L-V 11:30/11:45 ${TIME_ZONE}`
+    `[CRIBAL][CRON] Scheduler iniciado — criba L-V ${RUN_TIME_LABEL}, suscripciones y "Cierran hoy" todos los días 09:00, condiciones de pliego 06:40, chequeo de ARCE L-V 11:30/11:45, seguimiento de cerrados 13:20 ${TIME_ZONE}`
   )
 }
