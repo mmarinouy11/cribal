@@ -55,6 +55,7 @@ import { loadTenderConditions } from '@/lib/tender-conditions/load'
 import { reconcileOpening, wallIsoOf } from '@/lib/tender-conditions/requirements'
 import { formatWallIso, keyDataFacts, usableConditions } from '@/lib/tender-conditions/view'
 import { KeyDataCard } from '@/components/opportunity/key-data-card'
+import { openingNotice } from '@/lib/award-followup/acta'
 import { prioritizeConditionsOnOpen } from '@/lib/tender-conditions/queue'
 import type { ProposalBranding } from '@/lib/export/proposal-docx'
 import { formatItemQuantity } from '@/lib/scraper/arce-parser'
@@ -183,6 +184,7 @@ export default async function OpportunityDetailPage({
       where: { companyId: scope.companyId },
       select: {
         legalName: true,
+        rut: true,
         logoUrl: true,
         brandColorPrimary: true,
         brandColorSecondary: true,
@@ -191,6 +193,19 @@ export default async function OpportunityDetailPage({
   ])
 
   const chatMessages = chatRow?.messages ?? []
+
+  // MKT3a: the call's opening record (shared, public) and what it says about this company's bid.
+  const openingOfferers = await prisma.tenderOfferer.findMany({
+    where: { globalTenderId: arceTenderId(opportunity) },
+    select: { rut: true, openedAt: true },
+  })
+  const openingAlert = openingNotice({
+    status: opportunity.status,
+    statusSource: opportunity.statusSource,
+    companyRut: companyProfile?.rut ?? null,
+    offerers: openingOfferers,
+    openedAt: openingOfferers[0]?.openedAt ?? null,
+  })
 
   const savedProposal: string | null = proposalRow?.fullText ?? null
 
@@ -460,6 +475,35 @@ export default async function OpportunityDetailPage({
                       demotePrimaryCta={demotePrimaryCta}
                     />
                     </div>
+                    {openingAlert && (
+                      <p
+                        className={cn(
+                          'mt-3 flex items-start gap-1.5 rounded-md px-3 py-2 text-sm',
+                          openingAlert.kind === 'not-in-acta'
+                            ? 'bg-amber-50 text-amber-800'
+                            : 'bg-[#f0f9ff] text-[#0c1e3c]'
+                        )}
+                      >
+                        <i
+                          className={cn(
+                            'ti mt-0.5',
+                            openingAlert.kind === 'not-in-acta' ? 'ti-alert-triangle' : 'ti-file-check'
+                          )}
+                          aria-hidden
+                        />
+                        <span>
+                          {openingAlert.text}
+                          {openingAlert.kind === 'no-rut' && (
+                            <>
+                              {' '}
+                              <Link href={openingAlert.href} className="font-medium text-[#0e7490] hover:underline">
+                                Ir al perfil →
+                              </Link>
+                            </>
+                          )}
+                        </span>
+                      </p>
+                    )}
                   </div>
                 </CardBody>
               </Card>

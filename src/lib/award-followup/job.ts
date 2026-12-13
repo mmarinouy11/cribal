@@ -5,6 +5,7 @@ import { normalize } from '@/lib/pipeline/normalizer'
 import type { RssItem } from '@/lib/pipeline/fetcher'
 import { delay, getOrFetchDetailHtml, INTER_REQUEST_DELAY_MS } from '@/lib/pipeline/global-ingestion'
 import { adjudicationState } from '@/lib/scraper/arce-parser'
+import { applyOfferers, findOpeningRecord, opportunitiesOnTender, saveOfferers } from './offerers'
 import {
   awardStatusOf,
   dueFollowUps,
@@ -63,8 +64,21 @@ async function checkTender(due: DueTender, previous: FollowUpTenderState | undef
   })
   if (html === null) {
     console.warn(`[CRIBAL][SEGUIMIENTO] ${due.tenderId}: no se pudo leer la página del llamado`)
-    return { checked: false, newAward: false }
+    return { checked: false, newActa: false, newAward: false }
   }
+
+  // Opening record: looked for until found (then read from the shared table),
+  // and applied to every company's opportunity on each check — a company that
+  // loads its RUT later is confirmed on the next one.
+  let newActa = false
+  const knownOfferers = await prisma.tenderOfferer.count({ where: { globalTenderId: due.tenderId } })
+  if (knownOfferers === 0) {
+    const found = await findOpeningRecord(html)
+    if (found) newActa = (await saveOfferers(due.tenderId, found.record, found.documentName)) > 0
+  }
+  const opportunities = await opportunitiesOnTender(due.tenderId)
+  await applyOfferers(due.tenderId, opportunities)
+
   const awardStatus = awardStatusOf(adjudicationState(html))
   await prisma.globalTender.update({
     where: { tenderId: due.tenderId },
@@ -74,7 +88,7 @@ async function checkTender(due: DueTender, previous: FollowUpTenderState | undef
       ...(awardStatus ? { awardStatus } : {}),
     },
   })
-  return { checked: true, newAward: awardStatus !== null && !previous?.awardStatus }
+  return { checked: true, newActa, newAward: awardStatus !== null && !previous?.awardStatus }
 }
 
 async function followUp(now: Date): Promise<FollowUpCounts> {
@@ -115,6 +129,7 @@ async function followUp(now: Date): Promise<FollowUpCounts> {
     try {
       const result = await checkTender(due[i], tenders.get(due[i].tenderId), rss.get(due[i].tenderId) ?? null, now)
       if (result.checked) counts.checked++
+      if (result.newActa) counts.newActas++
       if (result.newAward) counts.newAwards++
     } catch (error) {
       const message = error instanceof Error ? error.message : String(error)
