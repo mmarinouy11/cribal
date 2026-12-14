@@ -1,43 +1,11 @@
 import { OpportunityStatus } from '@prisma/client'
 import { prisma } from '@/lib/db/prisma'
-import { documentKind } from '@/lib/tender-conditions/document-kind'
-import { extractDocumentLinks, type TenderDocument } from '@/lib/tender-conditions/documents'
-import { readTenderDocuments } from '@/lib/tender-conditions/generate'
-import { normalizeRut, openingTransition, parseOpeningRecord, type OpeningRecord } from './acta'
+import { normalizeRut, openingTransition, type OpeningRecord } from './acta'
 
-// MKT3a: find a call's opening record among its documents, store its offerers
+// MKT3a: store the offerers of a call's opening record (found by acta-source.ts)
 // (shared, public data) and apply them to every company's opportunity. System
 // code: the follow-up job runs it inside runUnscoped, and every write names the
 // row's company explicitly.
-
-// At most this many candidate documents are downloaded per check.
-const MAX_ACTA_CANDIDATES = 3
-
-/**
- * The documents that may be the opening record, most likely first: named as
- * one (acta_*), then clarifications and unnamed files — SICE publishes the
- * record as "aclar_llamado_<id>_<n>.pdf" too — newest (last listed) first.
- * Never the pliego, the pedido or annexes. Pure.
- */
-export function actaCandidates(docs: readonly TenderDocument[]): TenderDocument[] {
-  const usable = docs.filter((d) => !/\/Pliegos\//i.test(d.url))
-  const named = usable.filter((d) => documentKind(d.name) === 'ACTA_APERTURA')
-  const maybe = usable.filter((d) => ['ACLARACION', 'OTRO'].includes(documentKind(d.name))).reverse()
-  return [...named, ...maybe].slice(0, MAX_ACTA_CANDIDATES)
-}
-
-/** Download the candidates one by one until one reads as an opening record with offerers. */
-export async function findOpeningRecord(
-  html: string
-): Promise<{ record: OpeningRecord; documentName: string } | null> {
-  for (const candidate of actaCandidates(extractDocumentLinks(html))) {
-    const [read] = await readTenderDocuments([candidate])
-    if (read?.kind !== 'ok' || read.doc.kind !== 'ACTA_APERTURA') continue
-    const record = parseOpeningRecord(read.doc.text)
-    if (record.offerers.length > 0) return { record, documentName: candidate.name }
-  }
-  return null
-}
 
 /** Store the offerers of a call (idempotent). Returns how many rows were new. */
 export async function saveOfferers(tenderId: string, record: OpeningRecord, documentName: string): Promise<number> {

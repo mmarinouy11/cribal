@@ -35,8 +35,11 @@ export function normalizeRut(value: string | null | undefined): string | null {
   return digits.length > 0 ? digits : null
 }
 
-// "09/12/26 12:00 PM" (two- or four-digit year; AM/PM optional → 24 h).
-const OPENING_DATE = /(?<!\d)(\d{1,2})\/(\d{1,2})\/(\d{4}|\d{2})\s+(\d{1,2}):(\d{2})(?:\s*([AaPp])\.?\s*[Mm]\.?)?/
+// "09/12/26 12:00 PM" (two- or four-digit year; AM/PM optional → 24 h). pdf-parse
+// joins the cells of a row without a space ("09/12/2612:00 PM"), so the year
+// is two digits when a time follows right away, and the space is optional.
+const OPENING_DATE =
+  /(?<!\d)(\d{1,2})\/(\d{1,2})\/(\d{2}(?=\s*\d{1,2}:\d{2})|\d{4})\s*(\d{1,2}):(\d{2})(?:\s*([AaPp])\.?\s*[Mm]\.?)?/
 
 /** The opening instant of the record's header, as Montevideo wall time. */
 export function parseOpeningDate(text: string): Date | null {
@@ -57,8 +60,15 @@ export function parseOpeningDate(text: string): Date | null {
 
 // One offerer: the document type, its number, the supplier's name up to the end
 // of the line (or the next offerer / the closing sentence when the PDF text
-// joined lines).
-const OFFERER = /(?:^|\s)(?:RUT|R\.U\.T\.|C\.?I\.?)\s+(\d[\d.\-\s]{5,}\d)\s+(.+?)(?=\s+(?:RUT|R\.U\.T\.|C\.?I\.?)\s+\d|\s+Los oferentes\b|\n|$)/g
+// joined lines). SICE's PDF puts each cell in its own text item and pdf-parse
+// joins a row's items WITHOUT a space — "RUT216526000014BICLIMA SRL" — so no
+// space is required anywhere: a RUT is exactly 12 digits, a cédula 7–8 (with
+// optional dots and check digit), and the name starts with a letter.
+const DOC_TYPE = String.raw`(?:R\.?U\.?T\.?|(?<![A-Za-z])C\.?I\.?)`
+const OFFERER = new RegExp(
+  String.raw`${DOC_TYPE}\s*(\d{12}(?!\d)|\d{1,2}\.?\d{3}\.?\d{3}-?\d?(?!\d))\s*(?=[A-Za-zÁÉÍÓÚÑÜáéíóúñü])(.+?)(?=\s*${DOC_TYPE}\s*\d|\s*Los oferentes\b|\n|$)`,
+  'g'
+)
 
 function cleanName(name: string): string {
   return name.replace(/\s+/g, ' ').trim()
@@ -66,7 +76,7 @@ function cleanName(name: string): string {
 
 /** Parse an opening record's text: its date and the offerers (deduplicated by document number). */
 export function parseOpeningRecord(text: string): OpeningRecord {
-  const start = text.search(/Tipo\s+Nro\.?\s+Documento/i)
+  const start = text.search(/Tipo\s*Nro\.?\s*Documento/i)
   const body = start >= 0 ? text.slice(start) : text
   const offerers: Offerer[] = []
   const seen = new Set<string>()

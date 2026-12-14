@@ -8,7 +8,9 @@ import {
   followUpDecision,
   followUpLogLine,
   followUpUntilFor,
+  nothingReadable,
   opportunityNeedsFollowUp,
+  readProblem,
   type FollowUpOpportunity,
 } from '../selection'
 import { rssPublications } from '../job'
@@ -149,9 +151,28 @@ test('RSS publications: latest per call', () => {
   assert.equal(map.size, 2)
 })
 
-test('daily log line', () => {
+test('daily log line: read errors apart from news', () => {
   assert.equal(
-    followUpLogLine({ checked: 4, newActas: 1, newAwards: 2 }),
-    '[CRIBAL][SEGUIMIENTO] 4 llamados revisados, 1 actas nuevas, 2 adjudicaciones nuevas'
+    followUpLogLine({ checked: 4, readErrors: 1, newActas: 1, newAwards: 2 }),
+    '[CRIBAL][SEGUIMIENTO] 4 llamados revisados, 1 con error de lectura, 1 actas nuevas, 2 adjudicaciones nuevas'
   )
+  assert.equal(nothingReadable({ checked: 3, readErrors: 3, newActas: 0, newAwards: 0 }), true)
+  assert.equal(nothingReadable({ checked: 3, readErrors: 2, newActas: 0, newAwards: 0 }), false)
+  assert.equal(nothingReadable({ checked: 0, readErrors: 0, newActas: 0, newAwards: 0 }), false)
+})
+
+test('a read error is never "no news": no page, an old copy, or a candidate that could not be downloaded', () => {
+  assert.equal(readProblem({ source: 'none', error: 'fetch failed (UND_ERR_CONNECT_TIMEOUT)' }), 'página del llamado: fetch failed (UND_ERR_CONNECT_TIMEOUT)')
+  // The page "read" from an older cached copy because ARCE did not answer.
+  assert.equal(readProblem({ source: 'stale', error: 'HTTP 503' }), 'página del llamado: HTTP 503')
+  assert.equal(readProblem({ source: 'cache', error: null }), null)
+  assert.equal(readProblem({ source: 'network', error: null }), null)
+  const page = { source: 'network' as const, error: null }
+  assert.equal(
+    readProblem(page, { found: null, readError: 'aclar_llamado_1389707_1.pdf: fetch failed (ETIMEDOUT)' }),
+    'documento aclar_llamado_1389707_1.pdf: fetch failed (ETIMEDOUT)'
+  )
+  // Found anyway (another candidate failed): no error. Nothing failed: no error ("todavía sin acta").
+  assert.equal(readProblem(page, { found: {}, readError: 'x.pdf: HTTP 500' }), null)
+  assert.equal(readProblem(page, { found: null, readError: null }), null)
 })
