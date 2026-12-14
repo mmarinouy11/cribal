@@ -1,3 +1,4 @@
+import { formatPrice } from '@/lib/market/format'
 import { fold } from './text'
 import type { IvaRate, QuoteCurrency } from '@/lib/quote/quote'
 
@@ -130,6 +131,16 @@ export interface ItemOfferStats {
   min: number
   median: number
   n: number
+}
+
+/**
+ * "Ofertas de este llamado (según tu reporte): mín $ X · mediana $ Y · N
+ * ofertas"; with another prefix ("Ítem 2") where the heading already says it.
+ */
+export function offerStatsText(stats: ItemOfferStats, prefix = 'Ofertas de este llamado (según tu reporte)'): string {
+  const money = (n: number) =>
+    stats.currency ? formatPrice(n, stats.currency) : n.toLocaleString('es-UY', { minimumFractionDigits: 2, maximumFractionDigits: 2 })
+  return `${prefix}: mín ${money(stats.min)} · mediana ${money(stats.median)} · ${stats.n} ${stats.n === 1 ? 'oferta' : 'ofertas'}`
 }
 
 export function itemOfferStats(summary: ItemOfferSummary): ItemOfferStats | null {

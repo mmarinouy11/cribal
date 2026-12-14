@@ -11,6 +11,7 @@ import {
   itemOfferStats,
   ivaRateOf,
   median,
+  offerStatsText,
   quoteFillPlan,
   reportCountsText,
   summarizeItems,
@@ -77,6 +78,14 @@ test('Mercado line: min, median and count per item', () => {
   const stats = summarizeItems(lines(null)).map(itemOfferStats)
   assert.deepEqual(stats[1], { currency: 'UYU', min: 1399, median: 2175, n: 9 })
   assert.deepEqual(stats[2], { currency: 'UYU', min: 4500, median: (9423.92 + 9500) / 2, n: 8 })
+})
+
+test('Mercado line text, apart from the adjudications', () => {
+  const stats = itemOfferStats(summarizeItems(lines(null))[1])
+  assert.ok(stats)
+  assert.equal(offerStatsText(stats), 'Ofertas de este llamado (según tu reporte): mín $ 1.399,00 · mediana $ 2.175,00 · 9 ofertas')
+  assert.equal(offerStatsText(stats, 'Ítem 2'), 'Ítem 2: mín $ 1.399,00 · mediana $ 2.175,00 · 9 ofertas')
+  assert.equal(offerStatsText({ currency: 'USD', min: 10, median: 10, n: 1 }, 'Ítem 1'), 'Ítem 1: mín U$S 10,00 · mediana U$S 10,00 · 1 oferta')
 })
 
 test('several currencies in an item: compared in the company\'s currency (or the most common one)', () => {

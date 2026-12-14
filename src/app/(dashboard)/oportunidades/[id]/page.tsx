@@ -61,7 +61,7 @@ import { autoOutcomeReason } from '@/lib/award-followup/view'
 import { AperturaCard, OfferResultCard, ResultadoCard } from '@/components/opportunity/award-followup'
 import { OfferReportSection } from '@/components/offer-report/offer-report-section'
 import { loadOfferReport } from '@/lib/offer-report/load'
-import { quoteFillPlan, summarizeItems } from '@/lib/offer-report/view'
+import { itemOfferStats, quoteFillPlan, summarizeItems, type ItemOfferStats } from '@/lib/offer-report/view'
 import { prioritizeConditionsOnOpen } from '@/lib/tender-conditions/queue'
 import type { ProposalBranding } from '@/lib/export/proposal-docx'
 import { formatItemQuantity } from '@/lib/scraper/arce-parser'
@@ -343,7 +343,7 @@ export default async function OpportunityDetailPage({
       (opportunity.status === 'OFERTADA' && closingHasPassed))
 
   // MKT3b: the SICE offers report the company uploaded (private to it), in Propuesta and Mercado.
-  const offerReport = tab === 'propuesta' ? await loadOfferReport(scope, opportunity.id) : null
+  const offerReport = tab === 'propuesta' || tab === 'mercado' ? await loadOfferReport(scope, opportunity.id) : null
   const offerSummaries = offerReport ? summarizeItems(offerReport.lines) : []
   const fillableItems = offerReport?.ownSupplierName ? quoteFillPlan(offerSummaries, items, quoteLines).length : 0
   // "Ofertas presentadas": once there is an opening record, the company offered or the call closed.
@@ -351,6 +351,14 @@ export default async function OpportunityDetailPage({
     offerReport !== null || followUp.offerers.length > 0 || opportunity.status === 'OFERTADA' || effective === 'CERRADA'
   const openingPositions = Object.fromEntries(
     offerSummaries.flatMap((s) => (s.ownPosition ? [[s.itemNumber, s.ownPosition] as const] : []))
+  )
+
+  // Mercado: the call's offers per item from the report, apart from the adjudications (MKT3b).
+  const offerStats: Record<number, ItemOfferStats> = Object.fromEntries(
+    offerSummaries.flatMap((s) => {
+      const stats = itemOfferStats(s)
+      return stats ? [[s.itemNumber, stats] as const] : []
+    })
   )
 
   // "Mi cotización" against the pliego (READY conditions, trusted values only).
@@ -714,6 +722,7 @@ export default async function OpportunityDetailPage({
             analysis={marketAnalysis}
             launchBlock={marketBlock}
             quotes={quoteLines}
+            offerStats={offerReport ? offerStats : undefined}
           />
         )}
 

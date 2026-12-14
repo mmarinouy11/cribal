@@ -8,7 +8,8 @@ import { processAndAnalyzeMarket, triggerMarketAnalysis } from '@/lib/actions/ma
 import { articleJobState, type MarketDocV2, type MarketJobState } from '@/lib/market/analysis-doc'
 import { marketLaunchLabel, READ_ONLY_TOOLTIP, type ReadOnlyReason } from '@/lib/market/launch'
 import type { CompetitorProfile } from '@/lib/scraper/market-intelligence'
-import { ItemMarketView } from './item-market-view'
+import { ItemMarketView, OfferStatsLine } from './item-market-view'
+import type { ItemOfferStats } from '@/lib/offer-report/view'
 import type { QuoteLineView } from '@/lib/quote/load'
 import { LegacyMarketView, type MarketAnalysisView } from './legacy-market-view'
 import { marketPanelMode, marketProgressText, pendingSettled } from '@/lib/market/panel-mode'
@@ -40,6 +41,8 @@ interface MarketPanelProps {
   launchBlock: ReadOnlyReason | null
   /** "Mi cotización" lines (MKT2), shown read-only per item. */
   quotes?: QuoteLineView[]
+  /** MKT3b: per item number, the offers of this call from the company's uploaded report (private to it). */
+  offerStats?: Readonly<Record<number, ItemOfferStats>>
 }
 
 const POLL_MS = 3000
@@ -87,6 +90,7 @@ export function MarketPanel({
   analysis,
   launchBlock,
   quotes = [],
+  offerStats,
 }: MarketPanelProps) {
   const router = useRouter()
   // Optimistic "re-analysing" flag: set on click, cleared only once the page
@@ -142,6 +146,26 @@ export function MarketPanel({
       setToast({ message: 'No se pudo iniciar el análisis de mercado', type: 'error' })
     }
   }
+
+  // Without a per-item analysis on screen, the report's offers still show, on their own.
+  const offerEntries = Object.entries(offerStats ?? {})
+  const offersCard =
+    offerEntries.length > 0 ? (
+      <Card>
+        <h3 className="font-semibold text-[#0c1e3c]">Ofertas de este llamado (según tu reporte)</h3>
+        <p className="mt-0.5 text-xs text-[#6b7280]">
+          Del reporte de SICE que subiste en Propuesta: precios unitarios sin IVA, aparte de las adjudicaciones. Solo lo ve tu
+          empresa.
+        </p>
+        <ul className="mt-1">
+          {offerEntries.map(([itemNumber, stats]) => (
+            <li key={itemNumber}>
+              <OfferStatsLine stats={stats} prefix={`Ítem ${itemNumber}`} />
+            </li>
+          ))}
+        </ul>
+      </Card>
+    ) : null
 
   const toastNode = toast && <Toast message={toast.message} type={toast.type} onClose={() => setToast(null)} />
   const progress = itemAnalysis?.state === 'running' ? itemAnalysis.doc.progress : null
@@ -218,6 +242,7 @@ export function MarketPanel({
               analyzedAt={shown.doc.finishedAt ?? shown.analyzedAt}
               awardsAnalysed={shown.doc.awardsAnalysed}
               quotes={quotes}
+              offerStats={offerStats}
               opportunityId={opportunityId}
               coverageDoc={{
                 codes: shown.doc.codes,
@@ -251,6 +276,7 @@ export function MarketPanel({
     // Older analyses (before the per-item view) stay visible in every status.
     return (
       <div className="space-y-6">
+        {offersCard}
         <LegacyMarketView analysis={analysis} />
         <div>
           <LaunchButton block={launchBlock} label={marketLaunchLabel(true)} variant="secondary" onClick={() => start('rerun')} />
@@ -261,7 +287,7 @@ export function MarketPanel({
   }
 
   return (
-    <>
+    <div className="space-y-6">
       <Card>
         <h2 className="flex items-center gap-1.5 font-semibold text-[#0c1e3c]">
           <i className="ti ti-chart-bar" aria-hidden />
@@ -287,7 +313,8 @@ export function MarketPanel({
           </p>
         )}
       </Card>
+      {offersCard}
       {toastNode}
-    </>
+    </div>
   )
 }
