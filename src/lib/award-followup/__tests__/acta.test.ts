@@ -46,12 +46,12 @@ test('CD 69/2026: the 19 offerers, a two-line organismo header, names with perio
 })
 
 test('PDF text with the table lines joined still splits the offerers', () => {
-  const joined = ACTA_7044.replace(/\nRUT /g, ' RUT ').replace(/\nLos oferentes/, ' Los oferentes')
+  const joined = ACTA_7044.replace(/\nRUT/g, ' RUT').replace(/\nLos oferentes/, ' Los oferentes')
   const record = parseOpeningRecord(joined)
   assert.equal(record.offerers.length, 4)
   assert.equal(record.offerers[3].name, 'GASTELUMENDI MARQUEZ ALEJANDRO JOSE')
   for (const [acta, count] of [[ACTA_128, 12], [ACTA_69, 19]] as const) {
-    const flat = parseOpeningRecord(acta.replace(/\nRUT /g, ' RUT ').replace(/\nLos oferentes/, ' Los oferentes'))
+    const flat = parseOpeningRecord(acta.replace(/\nRUT/g, ' RUT').replace(/\nLos oferentes/, ' Los oferentes'))
     assert.deepEqual(flat.offerers, parseOpeningRecord(acta).offerers)
     assert.equal(flat.offerers.length, count)
   }

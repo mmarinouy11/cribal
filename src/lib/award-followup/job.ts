@@ -8,7 +8,7 @@ import { join } from 'node:path'
 import { delay, INTER_REQUEST_DELAY_MS, readDetailHtml } from '@/lib/pipeline/global-ingestion'
 import { fetchArceRead } from '@/lib/scraper/fetch-arce'
 import { sendAdminMailOnce, sixHourSlot } from '@/lib/email/admin-alert'
-import { electronicOpeningUrl, findOpeningRecord, type OpeningSearch } from './acta-source'
+import { electronicOpening, findOpeningRecord, type OpeningSearch } from './acta-source'
 import { adjudicationState } from '@/lib/scraper/arce-parser'
 import { applyAward, awardRowsOf, saveAwardLines } from './results'
 import { applyOfferers, followUpTag, opportunitiesOnTender, saveOfferers } from './offerers'
@@ -43,7 +43,7 @@ export interface FollowUpOptions {
   debug?: boolean
   /** Read the call pages from ARCE, never from the day's cache. */
   noCache?: boolean
-  /** Save each call page read (and its "Apertura electrónica" page) as <dir>/tender-<id>-detalle.html. */
+  /** Save each call page read as <dir>/tender-<id>-detalle.html (and its "Apertura electrónica" page, if that button is a link). */
   saveHtmlDir?: string | null
 }
 
@@ -75,7 +75,7 @@ async function saveHtml(dir: string, tenderId: string, html: string, debug: (lin
   const file = join(dir, `tender-${tenderId}-detalle.html`)
   writeFileSync(file, html)
   debug(`HTML guardado en ${file}`)
-  const electronic = electronicOpeningUrl(html)
+  const electronic = electronicOpening(html)?.url ?? null
   if (electronic) {
     const read = await fetchArceRead(electronic)
     if (read.html !== null) {
@@ -90,7 +90,9 @@ async function saveHtml(dir: string, tenderId: string, html: string, debug: (lin
 
 /** --debug: the page's Aclaraciones entries, documents, candidates and every download's verdict. */
 function debugSearch(search: OpeningSearch, debug: (line: string) => void, html: string): void {
-  debug(`"Apertura electrónica": ${electronicOpeningUrl(html) ?? 'sin botón'}`)
+  const electronic = electronicOpening(html)
+  const note = electronic?.note ? ` («${electronic.note}»)` : ''
+  debug(`"Apertura electrónica": ${!electronic ? 'sin botón' : electronic.url ? `enlace a ${electronic.url}${note}` : `botón sin enlace${note}`}`)
   debug(`Aclaraciones: ${search.aclaraciones.length} entrada(s)`)
   for (const e of search.aclaraciones) debug(`  ${e.date ?? 'sin fecha'} · «${e.text}» · ${e.url ?? 'sin archivo'}`)
   debug(`Documentos con enlace: ${search.links.length}`)

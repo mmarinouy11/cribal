@@ -8,7 +8,8 @@ import { extractDocumentLinks } from '@/lib/tender-conditions/documents'
 import { parseOpeningRecord } from '../acta'
 import {
   actaCandidates,
-  electronicOpeningUrl,
+  decode,
+  electronicOpening,
   entryDate,
   isActaEntry,
   judgeCandidate,
@@ -16,10 +17,15 @@ import {
   parseAclaraciones,
   type ActaCandidate,
 } from '../acta-source'
-import { ACTA_7044_PDF_TEXT } from './fixtures/actas'
-import { acta7044Pdf } from './fixtures/table-pdf'
+import { ACTA_128, ACTA_69, ACTA_7044 } from './fixtures/actas'
 
-const html = readFileSync(join(__dirname, 'fixtures', 'detalle-1389707.html'), 'utf8')
+// Real ARCE pages and PDFs, downloaded on 14/12/2026 (fixtures/detalle-<id>.html,
+// fixtures/acta-<id>.pdf). ARCE writes dates as 09&sol;12&sol;2026 and lists
+// "Aclaraciones:" as a table, after a hidden "Historial de cambios" modal that
+// repeats the same rows.
+const fixture = (name: string) => readFileSync(join(__dirname, 'fixtures', name))
+const html = fixture('detalle-1389707.html').toString('utf8')
+const ELECTRONIC_NOTE = 'Este procedimiento sólo admite ofertas en línea. La apertura de ofertas se realizará en forma electrónica.'
 const ACTA_URL = 'https://www.comprasestatales.gub.uy/Aclaraciones/aclar_llamado_1389707_1.pdf'
 
 test('1389707: the record is the "Acta de Apertura" entry of Aclaraciones, not an attached file', () => {
@@ -28,7 +34,7 @@ test('1389707: the record is the "Acta de Apertura" entry of Aclaraciones, not a
     { date: '09/12/2026 12:01', text: 'Acta de Apertura', url: ACTA_URL },
     {
       date: '26/11/2026 10:29',
-      text: 'Se puede cotizar para una, varias o todas las dependencias detalladas en el pedido.',
+      text: 'Se puede cotizar para una, varias o todas las dependencias. En la oferta debe quedar claro para cuál o cuáles dependencias se está cotizando.',
       url: null,
     },
   ])
@@ -38,7 +44,65 @@ test('1389707: the record is the "Acta de Apertura" entry of Aclaraciones, not a
     extractDocumentLinks(html).map((d) => d.name),
     ['pedido_1389707.docx', 'aclar_llamado_1389707_1.pdf']
   )
-  assert.equal(electronicOpeningUrl(html), 'https://www.comprasestatales.gub.uy/consultas/detalle/mostrar-apertura/1/id/1389707')
+  // "Apertura electrónica" is a popover button, not a link.
+  assert.deepEqual(electronicOpening(html), { url: null, note: ELECTRONIC_NOTE })
+})
+
+test('1389707: the section stops at its table (no contact info, items or analytics script in the entries)', () => {
+  const texts = parseAclaraciones(html).map((e) => e.text).join(' ')
+  for (const leak of ['Información de contacto', 'Ítems del llamado', 'pageview', 'Fecha y texto', 'Archivo adjunto de la aclaración', '&sol;']) {
+    assert.ok(!texts.includes(leak), leak)
+  }
+})
+
+test('1389575: five entries, each with its file (.pdf / .docx), the record first', () => {
+  const page = fixture('detalle-1389575.html').toString('utf8')
+  const entries = parseAclaraciones(page)
+  const url = (n: string) => `https://www.comprasestatales.gub.uy/Aclaraciones/aclar_llamado_1389575_${n}`
+  assert.deepEqual(entries, [
+    { date: '02/12/2026 12:01', text: 'Acta de Apertura', url: url('4.pdf') },
+    { date: '01/12/2026 15:44', text: 'Consulta y respuesta 3', url: url('3.docx') },
+    { date: '01/12/2026 15:42', text: 'Consulta y respuesta', url: url('2.docx') },
+    { date: '27/11/2026 15:59', text: 'Consultas y aclaraciones 2', url: url('1.docx') },
+    { date: '26/11/2026 12:08', text: 'Consultas y aclaraciones', url: url('0.docx') },
+  ])
+  const candidates = actaCandidates({ links: extractDocumentLinks(page), aclaraciones: entries, condDocs: [] })
+  assert.deepEqual(candidates[0] && [candidates[0].name, candidates[0].via], ['aclar_llamado_1389575_4.pdf', 'ACLARACION'])
+  assert.ok(!candidates.some((c) => c.name.startsWith('pliego_')))
+  assert.deepEqual(electronicOpening(page), { url: null, note: ELECTRONIC_NOTE })
+})
+
+test('1389813: an entry without a file, and a date inside an entry\'s text stays in the text', () => {
+  const page = fixture('detalle-1389813.html').toString('utf8')
+  const url = (n: string) => `https://www.comprasestatales.gub.uy/Aclaraciones/aclar_llamado_1389813_${n}.pdf`
+  assert.deepEqual(parseAclaraciones(page), [
+    { date: '07/12/2026 11:01', text: 'Acta de Apertura', url: url('4') },
+    {
+      date: '30/11/2026 09:15',
+      text: 'SE REALIZARA VISITA DE CARACTER OBLIGATORIO EL DIA MARTES 01/12/2026 A LA HORA 10:00 EN Bvar. JOSE BATLLE Y ORDOÑEZ 4016',
+      url: null,
+    },
+    { date: '27/11/2026 09:15', text: 'ACLARACIONES', url: url('2') },
+    { date: '27/11/2026 09:14', text: 'PLIEGO MODIFICADO', url: url('1') },
+    { date: '26/11/2026 14:11', text: 'ANEXO I', url: url('0') },
+  ])
+})
+
+test('entities: &sol;, &amp;, accents (any case), numeric, &nbsp;', () => {
+  assert.equal(decode('09&sol;12&sol;2026 &amp; INFORMACI&Oacute;N &aacute; N&ordm;&nbsp;1 &#39;x&#39; &#x2F;'), "09/12/2026 & INFORMACIÓN á Nº 1 'x' /")
+  const entity = '<div class="h4">Aclaraciones:</div><table><tr><td><strong>01&sol;12&sol;2026 10:00hs</strong><br/>Pliego &amp; anexo &Uacute;NICO</td>' +
+    '<td><a href="/Aclaraciones/a.pdf?x=1&amp;y=2">x</a></td></tr></table>'
+  assert.deepEqual(parseAclaraciones(entity), [
+    { date: '01/12/2026 10:00', text: 'Pliego & anexo ÚNICO x', url: 'https://www.comprasestatales.gub.uy/Aclaraciones/a.pdf?x=1&y=2' },
+  ])
+})
+
+test('"Apertura electrónica" as a link is still followed; no button, null', () => {
+  assert.deepEqual(electronicOpening('<a class="btn" href="/x/apertura&sol;1">Apertura electr&oacute;nica</a>'), {
+    url: 'https://www.comprasestatales.gub.uy/x/apertura/1',
+    note: null,
+  })
+  assert.equal(electronicOpening('<button>Ingresar</button>'), null)
 })
 
 test('1389707: the entry is the first candidate; the pedido never is one', () => {
@@ -89,8 +153,8 @@ const viaEntry: ActaCandidate = {
   condKind: null,
 }
 
-test('regression 1389707: the text pdf-parse gives (cells joined without spaces) yields the 4 offerers and the date', () => {
-  const record = parseOpeningRecord(ACTA_7044_PDF_TEXT)
+test('regression 1389707: the real record\'s text (cells joined without spaces) yields the 4 offerers and the date', () => {
+  const record = parseOpeningRecord(ACTA_7044)
   assert.equal(record.openedAt?.toISOString(), '2026-12-09T12:00:00.000Z')
   assert.deepEqual(record.offerers, [
     { rut: '216526000014', name: 'BICLIMA SRL' },
@@ -98,17 +162,20 @@ test('regression 1389707: the text pdf-parse gives (cells joined without spaces)
     { rut: '215506910017', name: 'ELECTROAIRE SRL' },
     { rut: '215943360014', name: 'GASTELUMENDI MARQUEZ ALEJANDRO JOSE' },
   ])
-  const verdict = judgeCandidate(viaEntry, ACTA_7044_PDF_TEXT, viaEntry.name)
+  const verdict = judgeCandidate(viaEntry, ACTA_7044, viaEntry.name)
   assert.equal(verdict.taken, true)
   assert.equal(verdict.contentKind, 'ACTA_APERTURA')
   assert.match(verdict.reason, /Acta de Apertura.*4 oferentes/)
 })
 
-test('regression 1389707: a SICE-like PDF through pdf-parse gives exactly that text', async () => {
+test('the real SICE PDFs through pdf-parse give exactly the fixture texts', async () => {
   // eslint-disable-next-line @typescript-eslint/no-require-imports
   const pdfParse = require('pdf-parse/lib/pdf-parse.js') as (data: Uint8Array) => Promise<{ text: string }>
-  const { text } = await pdfParse(new Uint8Array(acta7044Pdf()))
-  assert.equal(text.trim(), ACTA_7044_PDF_TEXT)
+  for (const [id, text, count] of [['1389707', ACTA_7044, 4], ['1391105', ACTA_128, 12], ['1389491', ACTA_69, 19]] as const) {
+    const parsed = (await pdfParse(new Uint8Array(fixture(`acta-${id}.pdf`)))).text.trim()
+    assert.equal(parsed, text, id)
+    assert.equal(parseOpeningRecord(parsed).offerers.length, count, id)
+  }
 })
 
 test('verdicts: a record without readable offerers, a blind file that is not a record, no text', () => {
@@ -119,7 +186,7 @@ test('verdicts: a record without readable offerers, a blind file that is not a r
   assert.match(judgeCandidate(viaEntry, 'Presentaron ofertas:ACTA DE APERTURA', viaEntry.name).reason, /no tiene oferentes/)
   const blind = { ...viaEntry, via: 'CONTENIDO' as const, entry: null }
   assert.match(judgeCandidate(blind, 'Se aclara que el plazo de entrega es de 30 días.', blind.name).reason, /no es un acta/)
-  assert.equal(judgeCandidate(blind, ACTA_7044_PDF_TEXT, blind.name).taken, true)
+  assert.equal(judgeCandidate(blind, ACTA_7044, blind.name).taken, true)
   assert.equal(judgeCandidate(viaEntry, null, viaEntry.name).reason, 'sin texto legible')
 })
 
