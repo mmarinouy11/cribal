@@ -146,7 +146,16 @@ function gap(diff: number | null): string {
  * price, the awardee, the awarded price, the gap and the result. Without a
  * quote: only the winner, and a hint to load prices.
  */
-export function OfferResultCard({ view, quotedItems }: { view: TenderFollowUpView; quotedItems: readonly number[] }) {
+export function OfferResultCard({
+  view,
+  quotedItems,
+  openingPositions,
+}: {
+  view: TenderFollowUpView
+  quotedItems: readonly number[]
+  /** MKT3b: the company's position per item at the opening ("7.º de 9"), from its uploaded offers report. */
+  openingPositions?: Readonly<Record<number, string>>
+}) {
   const headline = offerResultHeadline({
     awardStatus: view.awardStatus,
     results: view.results,
@@ -155,7 +164,9 @@ export function OfferResultCard({ view, quotedItems }: { view: TenderFollowUpVie
     openedAt: view.openedAt,
   })
   const hasQuote = quotedItems.length > 0
-  const rows = view.results.filter((r) => r.winners.length > 0 || quotedItems.includes(r.itemNumber))
+  const rows = view.results.filter(
+    (r) => r.winners.length > 0 || quotedItems.includes(r.itemNumber) || openingPositions?.[r.itemNumber] !== undefined
+  )
   return (
     <Card>
       <CardBody>
@@ -170,6 +181,7 @@ export function OfferResultCard({ view, quotedItems }: { view: TenderFollowUpVie
                 <tr className="text-left text-xs uppercase text-[#6b7280]">
                   <th className="px-3 py-2">Ítem</th>
                   {hasQuote && <th className="px-3 py-2 text-right">Tu precio</th>}
+                  {openingPositions && <th className="px-3 py-2">Puesto en la apertura</th>}
                   <th className="px-3 py-2">Adjudicado a</th>
                   <th className="px-3 py-2 text-right">Precio adjudicado</th>
                   {hasQuote && <th className="px-3 py-2 text-right">Diferencia</th>}
@@ -184,6 +196,9 @@ export function OfferResultCard({ view, quotedItems }: { view: TenderFollowUpVie
                       <td className="px-3 py-2 align-top text-[#6b7280]">{r.itemNumber}</td>
                       {hasQuote && (
                         <td className="px-3 py-2 text-right align-top tabular-nums">{price(r.ownPrice, r.ownCurrency)}</td>
+                      )}
+                      {openingPositions && (
+                        <td className="px-3 py-2 align-top tabular-nums text-[#0c1e3c]">{openingPositions[r.itemNumber] ?? '—'}</td>
                       )}
                       <td className="px-3 py-2 align-top text-[#0c1e3c]">
                         {r.winners.length === 0 ? '—' : r.winners.map((w) => w.name).join(' · ')}

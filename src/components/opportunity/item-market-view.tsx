@@ -17,6 +17,7 @@ import type { ReadOnlyReason } from '@/lib/market/launch'
 type CoverageDoc = Partial<Pick<MarketDocV2, 'codes' | 'awardsAvailable' | 'articleJobs'>>
 import Link from 'next/link'
 import type { QuoteLineView } from '@/lib/quote/load'
+import { offerStatsText, type ItemOfferStats } from '@/lib/offer-report/view'
 import { formatPct, POSITION_LABEL, quoteReferenceOf, quoteVsReference, type QuoteComparison } from '@/lib/quote/quote'
 import { AiMarkdown } from '@/components/ui/ai-markdown'
 
@@ -198,9 +199,27 @@ function YourPriceLine({
   )
 }
 
+/**
+ * MKT3b: the call's own offers, from the SICE report the company uploaded —
+ * private to the company and kept apart from the adjudications (never part of
+ * their reference or median).
+ */
+export function OfferStatsLine({ stats, prefix }: { stats: ItemOfferStats; prefix?: string }) {
+  return (
+    <p className="mt-2 flex items-start gap-1.5 rounded-md bg-[#f5f3ff] px-3 py-1.5 text-sm text-[#5b21b6]">
+      <i className="ti ti-file-spreadsheet mt-0.5 shrink-0" aria-hidden />
+      <span>
+        {offerStatsText(stats, prefix)}
+        {!prefix && <span className="text-xs text-[#7c3aed]"> · solo lo ve tu empresa</span>}
+      </span>
+    </p>
+  )
+}
+
 function ItemBlock({
   market,
   quote,
+  offers,
   opportunityId,
   coverageDoc,
   launchBlock,
@@ -208,6 +227,8 @@ function ItemBlock({
 }: {
   market: ItemMarket
   quote?: QuoteLineView
+  /** MKT3b: the offers of this call for the item, from the company's report. */
+  offers?: ItemOfferStats
   opportunityId: string
   coverageDoc: CoverageDoc
   launchBlock: ReadOnlyReason | null
@@ -250,6 +271,7 @@ function ItemBlock({
       {item.currency && item.currency !== 'UYU' && (
         <p className="mt-0.5 text-xs text-[#6b7280]">Moneda del ítem: {item.currency}</p>
       )}
+      {offers && <OfferStatsLine stats={offers} />}
 
       {coverage.kind !== 'ok' && coverage.kind !== 'unknown' ? (
         <>
@@ -330,11 +352,14 @@ export function ItemMarketView({
   analyzedAt,
   awardsAnalysed,
   quotes = [],
+  offerStats,
   opportunityId,
   coverageDoc = {},
   launchBlock = null,
 }: {
   quotes?: QuoteLineView[]
+  /** MKT3b: per item number, the offers of this call from the company's uploaded report. */
+  offerStats?: Readonly<Record<number, ItemOfferStats>>
   opportunityId: string
   /** Per-code coverage and article jobs (v3 documents). */
   coverageDoc?: CoverageDoc
@@ -374,6 +399,7 @@ export function ItemMarketView({
             key={`${market.item.itemNumber}-${i}`}
             market={market}
             quote={quotes.find((q) => q.itemNumber === market.item.itemNumber)}
+            offers={offerStats?.[market.item.itemNumber]}
             opportunityId={opportunityId}
             coverageDoc={coverageDoc}
             launchBlock={launchBlock}

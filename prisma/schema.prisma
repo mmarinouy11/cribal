@@ -64,6 +64,8 @@ model CompanyConfig {
   proposalChats     ProposalChat[]
   quoteLines        QuoteLine[]
   requirementChecks RequirementCheck[]
+  offerReports      OfferReport[]
+  offerReportLines  OfferReportLine[]
 
   // Target of MemberCompany's composite FK (companyId, organizationId): it lets
   // the database guarantee an assigned company belongs to the member's own
@@ -267,6 +269,7 @@ model User {
   companyAccesses          CompanyAccess[]
   quoteLinesUpdated        QuoteLine[]
   requirementChecksUpdated RequirementCheck[]
+  offerReportsUploaded     OfferReport[]
 
   @@map("users")
 }
@@ -471,6 +474,7 @@ model Opportunity {
   proposalChat      ProposalChat?
   quoteLines        QuoteLine[]
   requirementChecks RequirementCheck[]
+  offerReports      OfferReport[]
 
   @@unique([companyId, opportunityId])
   // Target of the (opportunityId, companyId) composite FKs on market analyses,
@@ -564,6 +568,67 @@ model RequirementCheck {
   @@unique([opportunityId, requirementKey])
   @@index([companyId])
   @@map("requirement_checks")
+}
+
+/// MKT3b: the "Reporte de comparación de ofertas" a company exported from SICE
+/// (with its own login) and uploaded for one of its opportunities. PRIVATE to
+/// that company: never global, never part of another company's market data.
+/// Only the parsed offers are stored, never the file. One per opportunity: a
+/// new upload replaces the previous one.
+model OfferReport {
+  id            String        @id @default(uuid())
+  companyId     String
+  opportunityId String
+  // Composite FK: same company as the opportunity (enforced by the database).
+  opportunity   Opportunity   @relation(fields: [opportunityId, companyId], references: [id, companyId], onDelete: Cascade)
+  company       CompanyConfig @relation(fields: [companyId], references: [id], onDelete: Cascade)
+
+  fileName        String
+  uploadedById    String?
+  uploadedBy      User?    @relation(fields: [uploadedById], references: [id], onDelete: SetNull)
+  // The supplier name (as the report writes it) that is this company; null = not chosen / not in the report.
+  ownSupplierName String?
+  itemsCount      Int
+  offersCount     Int
+  createdAt       DateTime @default(now())
+
+  lines OfferReportLine[]
+
+  @@unique([opportunityId])
+  @@unique([id, companyId])
+  @@index([companyId])
+  @@map("offer_reports")
+}
+
+/// MKT3b: one offer of an uploaded report (one supplier on one item).
+model OfferReportLine {
+  id        String        @id @default(uuid())
+  companyId String
+  reportId  String
+  // Composite FK: same company as the report (enforced by the database).
+  report    OfferReport   @relation(fields: [reportId, companyId], references: [id, companyId], onDelete: Cascade)
+  company   CompanyConfig @relation(fields: [companyId], references: [id], onDelete: Cascade)
+
+  itemNumber     Int
+  articleCode    String?
+  itemTitle      String?
+  supplierName   String
+  variation      String?
+  unitPriceNoTax Decimal?  @db.Decimal(14, 4)
+  currency       String? // as the report writes it ("PESOS URUGUAYOS")
+  quantity       String? // "350.00 (UNIDAD)"
+  tax            String? // "IVA BASICO"
+  totalWithTax   Decimal?  @db.Decimal(16, 4)
+  observation    String?
+  preference     String?
+  submittedAt    DateTime? // Montevideo wall time (dates.ts convention)
+  // Position in the item by unit price without tax, within its currency (ties share it).
+  rankInItem     Int?
+  isOwn          Boolean   @default(false)
+
+  @@index([reportId])
+  @@index([companyId])
+  @@map("offer_report_lines")
 }
 
 model Proposal {
