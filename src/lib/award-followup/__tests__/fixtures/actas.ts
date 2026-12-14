@@ -1,84 +1,85 @@
-// Real SICE opening records (actas de apertura), as their PDF text reads.
+// Real SICE opening records (actas de apertura): the text pdf-parse gives for
+// the PDFs downloaded from ARCE on 14/12/2026 (fixtures/acta-<id>.pdf, from
+// /Aclaraciones/aclar_llamado_<id>_<n>.pdf). Verbatim: the cells of a table row
+// come joined WITHOUT a space ("RUT216526000014BICLIMA SRL") and some names
+// keep a double space ("MENASOL  SOCIEDAD ANONIMA").
 
 /** Compra Directa 7044/2026 (1389707), Corte Electoral: 4 offerers. */
-export const ACTA_7044 = `Corte Electoral - Corte Electoral
-09/12/26 12:00 PM
-En el día de la fecha se procede a realizar la apertura de las ofertas de la Compra Directa
-número 7044 de 2026, Adquisición e instalación de equipos de aire acondicionado para
-Montevideo e interior del país según detalle adjunto..
-Presentaron ofertas:
-ACTA DE APERTURA
-Tipo Nro. Documento Nombre Proveedor
-RUT 216526000014 BICLIMA SRL
-RUT 130188730018 ELDUAYEN VALLEJO PABLO FEDERICO
-RUT 215506910017 ELECTROAIRE SRL
-RUT 215943360014 GASTELUMENDI MARQUEZ ALEJANDRO JOSE
-Los oferentes podrán consultar las ofertas presentadas ingresando al siguiente enlace
-http://www.comprasestatales.gub.uy/sice/login/1389707`
+export const ACTA_7044 =
+  'Corte Electoral - Corte Electoral\n' +
+  '09/12/26 12:00 PM\n' +
+  'En el día de la fecha se procede a realizar la apertura de las ofertas de la Compra Directa\n' +
+  'número 7044 de 2026, Adquisición e instalación de equipos de aire acondicionado para\n' +
+  'Montevideo e interior del país según detalle adjunto..\n' +
+  '\n' +
+  'Presentaron ofertas:\n' +
+  '\n' +
+  'ACTA DE APERTURA\n' +
+  'TipoNro. DocumentoNombre Proveedor\n' +
+  'RUT216526000014BICLIMA SRL\n' +
+  'RUT130188730018ELDUAYEN VALLEJO PABLO FEDERICO\n' +
+  'RUT215506910017ELECTROAIRE SRL\n' +
+  'RUT215943360014GASTELUMENDI MARQUEZ ALEJANDRO JOSE\n' +
+  'Los oferentes podrán consultar las ofertas presentadas ingresando al siguiente enlace\n' +
+  'http://www.comprasestatales.gub.uy/sice/login/1389707'
 
 /** Compra Directa 128/2026 (1391105), Policía Caminera: 12 offerers. */
-export const ACTA_128 = `Ministerio del Interior - Dirección Nacional de Policía Caminera
-08/12/26 10:00 AM
-En el día de la fecha se procede a realizar la apertura de las ofertas de la Compra Directa
-número 128 de 2026, Adquisición de electrodomésticos varios - FAVOR COTIZAR SEGÚN
-PLIEGO Y AJUSTARSE A EL -.
-Presentaron ofertas:
-ACTA DE APERTURA
-Tipo Nro. Documento Nombre Proveedor
-RUT 040099750014 BARBADOS S A
-RUT 212901670010 BIDALCOR SOCIEDAD ANONIMA
-RUT 212040370018 CERAMICAS CASTRO S A
-RUT 211223070015 CONAGRO LIMITADA
-RUT 080062780016 J S LTDA
-RUT 216577410015 MENASOL SOCIEDAD ANONIMA
-RUT 211454500015 MERCOLUZ S A
-RUT 216549380018 NALFER S.A.
-RUT 190248260016 PEDRAGOSA FERNANDEZ ALFONSO JAVIER
-RUT 213435620015 PREGHENELLA CURBELO GERARDO ALEJANDRO
-RUT 212319150018 SCALABRINI DE MAINE JORGE DANIEL
-RUT 210908930011 TERCIR S R L
-Los oferentes podrán consultar las ofertas presentadas ingresando al siguiente enlace
-http://www.comprasestatales.gub.uy/sice/login/1391105`
+export const ACTA_128 =
+  'Ministerio del Interior - Dirección Nacional de Policía Caminera\n' +
+  '08/12/26 10:00 AM\n' +
+  'En el día de la fecha se procede a realizar la apertura de las ofertas de la Compra Directa\n' +
+  'número 128 de 2026, Adquisición de electrodomésticos varios - FAVOR COTIZAR SEGÚN\n' +
+  'PLIEGO Y AJUSTARSE A EL -.\n' +
+  '\n' +
+  'Presentaron ofertas:\n' +
+  '\n' +
+  'ACTA DE APERTURA\n' +
+  'TipoNro. DocumentoNombre Proveedor\n' +
+  'RUT040099750014BARBADOS S A\n' +
+  'RUT212901670010BIDALCOR SOCIEDAD ANONIMA\n' +
+  'RUT212040370018CERAMICAS CASTRO S A\n' +
+  'RUT211223070015CONAGRO LIMITADA\n' +
+  'RUT080062780016J S LTDA\n' +
+  'RUT216577410015MENASOL  SOCIEDAD ANONIMA\n' +
+  'RUT211454500015MERCOLUZ S A\n' +
+  'RUT216549380018NALFER S.A.\n' +
+  'RUT190248260016PEDRAGOSA FERNANDEZ ALFONSO JAVIER\n' +
+  'RUT213435620015PREGHENELLA CURBELO GERARDO ALEJANDRO\n' +
+  'RUT212319150018SCALABRINI DE MAINE JORGE DANIEL\n' +
+  'RUT210908930011TERCIR S R L\n' +
+  'Los oferentes podrán consultar las ofertas presentadas ingresando al siguiente enlace\n' +
+  'http://www.comprasestatales.gub.uy/sice/login/1391105'
 
 /** Compra Directa 69/2026 (1389491), INISA: 19 offerers. */
-export const ACTA_69 = `Instituto Nacional de Inclusion Social Adolescente - Instituto Nacional
-de Inclusion Social Adolescente
-04/12/26 10:00 AM
-En el día de la fecha se procede a realizar la apertura de las ofertas de la Compra Directa
-número 69 de 2026, ADQUISICION DE ELECTRODOMESTICOS .
-Presentaron ofertas:
-ACTA DE APERTURA
-Tipo Nro. Documento Nombre Proveedor
-RUT 213808530016 ACLAN S.A.
-RUT 216293620015 BALANIR SOCIEDAD ANONIMA
-RUT 040099750014 BARBADOS S A
-RUT 212901670010 BIDALCOR SOCIEDAD ANONIMA
-RUT 218162530019 CABRERA CERRATO ANDRES
-RUT 220672660013 CANGURORP SAS
-RUT 212040370018 CERAMICAS CASTRO S A
-RUT 211599370015 CERNY S A
-RUT 212209280014 D Y D S A
-RUT 080062780016 J S LTDA
-RUT 219079460015 MAAMATZ SAS
-RUT 216577410015 MENASOL SOCIEDAD ANONIMA
-RUT 211454500015 MERCOLUZ S A
-RUT 216549380018 NALFER S.A.
-RUT 211746860011 PUNKTAL S A
-RUT 215070200018 SONIBEL SOCIEDAD ANONIMA
-RUT 210908930011 TERCIR S R L
-RUT 212509200016 VANTEC LTDA
-RUT 210849440017 WALAN LTDA
-Los oferentes podrán consultar las ofertas presentadas ingresando al siguiente enlace
-http://www.comprasestatales.gub.uy/sice/login/1389491`
-
-/**
- * What pdf-parse really returns for the CD 7044/2026 record laid out as SICE's
- * report PDF (fixtures/table-pdf.ts): the cells of a row are joined WITHOUT a
- * space. The text the follow-up's parser actually sees.
- */
-export const ACTA_7044_PDF_TEXT =
-  'Corte Electoral - Corte Electoral\n09/12/2612:00 PM\nEn el día de la fecha se procede a realizar la apertura de las ofertas de la Compra Directa\n' +
-  'número 7044 de 2026, Adquisición e instalación de equipos de aire acondicionado para\nMontevideo e interior del país según detalle adjunto..\n' +
-  'Presentaron ofertas:ACTA DE APERTURA\nTipoNro. DocumentoNombre Proveedor\nRUT216526000014BICLIMA SRL\nRUT130188730018ELDUAYEN VALLEJO PABLO FEDERICO\n' +
-  'RUT215506910017ELECTROAIRE SRL\nRUT215943360014GASTELUMENDI MARQUEZ ALEJANDRO JOSE\n' +
-  'Los oferentes podrán consultar las ofertas presentadas ingresando al siguiente enlace\nhttp://www.comprasestatales.gub.uy/sice/login/1389707'
+export const ACTA_69 =
+  'Instituto Nacional de Inclusion Social Adolescente - Instituto Nacional\n' +
+  'de Inclusion Social Adolescente\n' +
+  '04/12/26 10:00 AM\n' +
+  'En el día de la fecha se procede a realizar la apertura de las ofertas de la Compra Directa\n' +
+  'número 69 de 2026, ADQUISICION DE ELECTRODOMESTICOS .\n' +
+  '\n' +
+  'Presentaron ofertas:\n' +
+  '\n' +
+  'ACTA DE APERTURA\n' +
+  'TipoNro. DocumentoNombre Proveedor\n' +
+  'RUT213808530016ACLAN S.A.\n' +
+  'RUT216293620015BALANIR SOCIEDAD ANONIMA\n' +
+  'RUT040099750014BARBADOS S A\n' +
+  'RUT212901670010BIDALCOR SOCIEDAD ANONIMA\n' +
+  'RUT218162530019CABRERA CERRATO ANDRES\n' +
+  'RUT220672660013CANGURORP SAS\n' +
+  'RUT212040370018CERAMICAS CASTRO S A\n' +
+  'RUT211599370015CERNY S A\n' +
+  'RUT212209280014D Y D S A\n' +
+  'RUT080062780016J S LTDA\n' +
+  'RUT219079460015MAAMATZ SAS\n' +
+  'RUT216577410015MENASOL  SOCIEDAD ANONIMA\n' +
+  'RUT211454500015MERCOLUZ S A\n' +
+  'RUT216549380018NALFER S.A.\n' +
+  'RUT211746860011PUNKTAL S A\n' +
+  'RUT215070200018SONIBEL SOCIEDAD ANONIMA\n' +
+  'RUT210908930011TERCIR S R L\n' +
+  'RUT212509200016VANTEC LTDA\n' +
+  'RUT210849440017WALAN LTDA\n' +
+  'Los oferentes podrán consultar las ofertas presentadas ingresando al siguiente enlace\n' +
+  'http://www.comprasestatales.gub.uy/sice/login/1389491'

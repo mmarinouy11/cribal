@@ -13,7 +13,7 @@ import { runAwardFollowUp } from '../award-followup/job'
  *   --debug              per call: page read (cache / network), Aclaraciones entries,
  *                        documents, candidates, downloads and why each is or is not the acta
  *   --sin-cache          read the call pages from ARCE, never from the day's cache
- *   --save-html <dir>    save each page read (and its "Apertura electrónica" page) in <dir>
+ *   --save-html <dir>    save each page read in <dir> (and its "Apertura electrónica" page, if a link)
  */
 const args = process.argv.slice(2)
 const flag = (...names: string[]) => names.some((n) => args.includes(n))
