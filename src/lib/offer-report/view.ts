@@ -1,0 +1,170 @@
+import { fold } from './text'
+import type { IvaRate, QuoteCurrency } from '@/lib/quote/quote'
+
+// MKT3b: what the Propuesta tab ("Ofertas presentadas") and the Mercado tab
+// show from the company's uploaded offers report. Pure, unit-tested; the rows
+// come from lib/offer-report/load.ts. Prices are unit prices WITHOUT tax and
+// are only compared within one currency (no exchange rate).
+
+/** One stored offer, as plain values. */
+export interface OfferLine {
+  itemNumber: number
+  articleCode: string | null
+  itemTitle: string | null
+  supplierName: string
+  variation: string | null
+  unitPriceNoTax: number | null
+  currency: string | null
+  quantity: string | null
+  tax: string | null
+  totalWithTax: number | null
+  observation: string | null
+  preference: string | null
+  rankInItem: number | null
+  isOwn: boolean
+}
+
+/** "PESOS URUGUAYOS" → "UYU" (the codes formatPrice knows); the text itself otherwise. */
+export function currencyCode(currency: string | null): string | null {
+  if (!currency) return null
+  const f = fold(currency)
+  if (f.includes('peso') && f.includes('urug')) return 'UYU'
+  if (f.includes('dolar') || f === 'usd' || f === 'u$s') return 'USD'
+  if (f.includes('euro')) return 'EUR'
+  if (f.includes('indexada')) return 'UI'
+  if (f.includes('reajustable')) return 'UR'
+  return currency
+}
+
+/** The IVA rate an offer's "Impuesto" means (22 % by default). */
+export function ivaRateOf(tax: string | null): IvaRate {
+  const f = fold(tax ?? '')
+  if (f.includes('minim')) return 10
+  if (f.includes('exent') || f.includes('no gravad')) return 0
+  return 22
+}
+
+/** "7.º de 9". */
+export function positionLabel(rank: number, of: number): string {
+  return `${rank}.º de ${of}`
+}
+
+export function median(values: readonly number[]): number | null {
+  if (values.length === 0) return null
+  const s = [...values].sort((a, b) => a - b)
+  const mid = Math.floor(s.length / 2)
+  return s.length % 2 ? s[mid] : (s[mid - 1] + s[mid]) / 2
+}
+
+/** (a − b) / b in %, or null. */
+export function pctDiff(a: number | null, b: number | null): number | null {
+  return a === null || b === null || b === 0 ? null : ((a - b) / b) * 100
+}
+
+export interface ItemOfferSummary {
+  itemNumber: number
+  articleCode: string | null
+  title: string | null
+  /** Every offer of the item: by position (no price last), then as the report listed them. */
+  offers: OfferLine[]
+  /** The currency the comparison is made in (the company's offer's, or the most common one), as a code. */
+  currency: string | null
+  /** Offers with a price in that currency. */
+  comparable: number
+  /** The company's best offer in the item, if it offered. */
+  own: OfferLine | null
+  /** "7.º de 9", when the company offered with a price. */
+  ownPosition: string | null
+  cheapest: { supplierName: string; price: number } | null
+  median: number | null
+  ownVsCheapestPct: number | null
+  ownVsMedianPct: number | null
+}
+
+const byPosition = (a: OfferLine, b: OfferLine) => (a.rankInItem ?? Infinity) - (b.rankInItem ?? Infinity)
+
+/** The per-item comparison of the report. */
+export function summarizeItems(lines: readonly OfferLine[]): ItemOfferSummary[] {
+  const items = [...new Set(lines.map((l) => l.itemNumber))].sort((a, b) => a - b)
+  return items.map((itemNumber) => {
+    const offers = lines.filter((l) => l.itemNumber === itemNumber).sort(byPosition)
+    const priced = offers.filter((o) => o.unitPriceNoTax !== null)
+    const own = offers.filter((o) => o.isOwn).sort(byPosition)[0] ?? null
+    // The company's currency; without an own price, the most common one.
+    let key: string | null = own && own.unitPriceNoTax !== null ? fold(own.currency ?? '') : null
+    if (key === null && priced.length > 0) {
+      const counts = new Map<string, number>()
+      for (const o of priced) counts.set(fold(o.currency ?? ''), (counts.get(fold(o.currency ?? '')) ?? 0) + 1)
+      key = [...counts.entries()].sort((a, b) => b[1] - a[1])[0][0]
+    }
+    const same = priced.filter((o) => fold(o.currency ?? '') === key)
+    const prices = same.map((o) => o.unitPriceNoTax as number)
+    const cheapestOffer = same[0] ?? null
+    const med = median(prices)
+    const ownPrice = own?.unitPriceNoTax ?? null
+    return {
+      itemNumber,
+      articleCode: offers[0]?.articleCode ?? null,
+      title: offers[0]?.itemTitle ?? null,
+      offers,
+      currency: currencyCode(same[0]?.currency ?? null),
+      comparable: same.length,
+      own,
+      ownPosition: own && own.rankInItem !== null ? positionLabel(own.rankInItem, same.length) : null,
+      cheapest: cheapestOffer ? { supplierName: cheapestOffer.supplierName, price: cheapestOffer.unitPriceNoTax as number } : null,
+      median: med,
+      ownVsCheapestPct: pctDiff(ownPrice, cheapestOffer?.unitPriceNoTax ?? null),
+      ownVsMedianPct: pctDiff(ownPrice, med),
+    }
+  })
+}
+
+/** "26 ofertas en 3 ítems". */
+export function reportCountsText(offers: number, items: number): string {
+  return `${offers} ${offers === 1 ? 'oferta' : 'ofertas'} en ${items} ${items === 1 ? 'ítem' : 'ítems'}`
+}
+
+/** The Mercado tab's line for one item: the call's offers (from the company's report). */
+export interface ItemOfferStats {
+  currency: string | null
+  min: number
+  median: number
+  n: number
+}
+
+export function itemOfferStats(summary: ItemOfferSummary): ItemOfferStats | null {
+  if (!summary.cheapest || summary.median === null) return null
+  return { currency: summary.currency, min: summary.cheapest.price, median: summary.median, n: summary.comparable }
+}
+
+/** One "Mi cotización" price to fill from the report. */
+export interface QuoteFill {
+  itemNumber: number
+  articleCode: string | null
+  unitPrice: number
+  currency: QuoteCurrency
+  ivaRate: IvaRate
+}
+
+/**
+ * "Completar Mi cotización con tus precios del reporte": the company's price
+ * for each call item it offered on and has no price in its quote. Never an
+ * item with a price (never overwrites), never one the call does not have,
+ * never a currency the quote cannot hold.
+ */
+export function quoteFillPlan(
+  summaries: readonly ItemOfferSummary[],
+  callItems: readonly { itemNumber: number; articleCode: string | null }[],
+  quote: readonly { itemNumber: number; unitPrice: number | null }[]
+): QuoteFill[] {
+  const priced = new Set(quote.filter((l) => l.unitPrice !== null).map((l) => l.itemNumber))
+  const call = new Map(callItems.map((i) => [i.itemNumber, i]))
+  return summaries.flatMap((s) => {
+    const item = call.get(s.itemNumber)
+    const own = s.own
+    if (!item || !own || own.unitPriceNoTax === null || priced.has(s.itemNumber)) return []
+    const currency = currencyCode(own.currency)
+    if (currency !== 'UYU' && currency !== 'USD') return []
+    return [{ itemNumber: s.itemNumber, articleCode: item.articleCode, unitPrice: own.unitPriceNoTax, currency, ivaRate: ivaRateOf(own.tax) }]
+  })
+}

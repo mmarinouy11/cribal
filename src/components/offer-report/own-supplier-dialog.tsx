@@ -17,6 +17,7 @@ export function OwnSupplierDialog({
   suppliers,
   current,
   candidates,
+  reason,
   onClose,
   onError,
 }: {
@@ -27,6 +28,8 @@ export function OwnSupplierDialog({
   current: string | null
   /** The offerers the razón social matched (several): listed first. */
   candidates?: readonly string[]
+  /** Why it opens: no match after an upload, several matches, or the user changing it. */
+  reason: 'none' | 'ambiguous' | 'change'
   onClose: () => void
   onError: (message: string) => void
 }) {
@@ -62,9 +65,11 @@ export function OwnSupplierDialog({
       onCancel={onClose}
     >
       <p className="mb-3 text-[#475569]">
-        {candidates && candidates.length > 1
+        {reason === 'ambiguous'
           ? 'Tu razón social coincide con más de un oferente. Elegí el que es tu empresa.'
-          : 'No encontramos tu razón social entre los oferentes. Elegí cuál es tu empresa.'}{' '}
+          : reason === 'none'
+            ? 'No encontramos tu razón social entre los oferentes. Elegí cuál es tu empresa.'
+            : 'Elegí cuál de los oferentes es tu empresa.'}{' '}
         Podés cambiarlo después.
       </p>
       <fieldset className="max-h-72 space-y-1 overflow-y-auto">

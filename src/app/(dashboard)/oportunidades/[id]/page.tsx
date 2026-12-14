@@ -59,6 +59,9 @@ import { openingNotice } from '@/lib/award-followup/acta'
 import { loadTenderFollowUp } from '@/lib/award-followup/load'
 import { autoOutcomeReason } from '@/lib/award-followup/view'
 import { AperturaCard, OfferResultCard, ResultadoCard } from '@/components/opportunity/award-followup'
+import { OfferReportSection } from '@/components/offer-report/offer-report-section'
+import { loadOfferReport } from '@/lib/offer-report/load'
+import { quoteFillPlan, summarizeItems } from '@/lib/offer-report/view'
 import { prioritizeConditionsOnOpen } from '@/lib/tender-conditions/queue'
 import type { ProposalBranding } from '@/lib/export/proposal-docx'
 import { formatItemQuantity } from '@/lib/scraper/arce-parser'
@@ -338,6 +341,17 @@ export default async function OpportunityDetailPage({
     (followUp.awardStatus !== null ||
       effective === 'CERRADA' ||
       (opportunity.status === 'OFERTADA' && closingHasPassed))
+
+  // MKT3b: the SICE offers report the company uploaded (private to it), in Propuesta and Mercado.
+  const offerReport = tab === 'propuesta' ? await loadOfferReport(scope, opportunity.id) : null
+  const offerSummaries = offerReport ? summarizeItems(offerReport.lines) : []
+  const fillableItems = offerReport?.ownSupplierName ? quoteFillPlan(offerSummaries, items, quoteLines).length : 0
+  // "Ofertas presentadas": once there is an opening record, the company offered or the call closed.
+  const showOfferReport =
+    offerReport !== null || followUp.offerers.length > 0 || opportunity.status === 'OFERTADA' || effective === 'CERRADA'
+  const openingPositions = Object.fromEntries(
+    offerSummaries.flatMap((s) => (s.ownPosition ? [[s.itemNumber, s.ownPosition] as const] : []))
+  )
 
   // "Mi cotización" against the pliego (READY conditions, trusted values only).
   const readyConditions = usableConditions(tenderConditions)
@@ -723,7 +737,21 @@ export default async function OpportunityDetailPage({
         {tab === 'propuesta' && (
           <div className="space-y-6">
             {showOfferResult && (
-              <OfferResultCard view={followUp} quotedItems={quoteLines.filter((l) => l.unitPrice !== null).map((l) => l.itemNumber)} />
+              <OfferResultCard
+                view={followUp}
+                quotedItems={quoteLines.filter((l) => l.unitPrice !== null).map((l) => l.itemNumber)}
+                openingPositions={offerReport ? openingPositions : undefined}
+              />
+            )}
+            {showOfferReport && (
+              <OfferReportSection
+                opportunityId={opportunity.id}
+                tenderId={arceTenderId(opportunity)}
+                report={offerReport}
+                items={offerSummaries}
+                fillableItems={fillableItems}
+                readOnlyTooltip={marketBlock ? QUOTE_READ_ONLY_TOOLTIP[marketBlock] : null}
+              />
             )}
             <ComplianceChecklist
               opportunityId={opportunity.id}
@@ -735,6 +763,8 @@ export default async function OpportunityDetailPage({
             />
             <div id="mi-cotizacion" className="scroll-mt-24" />
             <QuoteSection
+              // Remounted (fresh prices) after "Completar Mi cotización" from the offers report.
+              key={firstValue(searchParams.cotizacion) ?? 'quote'}
               opportunityId={opportunity.id}
               items={items}
               lines={quoteLines}

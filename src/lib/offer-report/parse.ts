@@ -1,3 +1,5 @@
+import { fold } from './text'
+import { NOT_SICE_REPORT_MESSAGE } from './upload'
 import { columnLetters, mergeAnchor, readXlsx, XlsxReadError, type CellValue, type Sheet } from './xlsx'
 
 // MKT3b: the "Reporte de comparación de ofertas" SICE lets an offerer export
@@ -12,7 +14,7 @@ import { columnLetters, mergeAnchor, readXlsx, XlsxReadError, type CellValue, ty
 //   preferencia, Fecha de Ingreso (Excel date).
 // Pure (bytes in, offers out), no AI. Labels are matched without case or accents.
 
-export const NOT_SICE_REPORT_MESSAGE = 'Este archivo no parece el reporte de comparación de ofertas de ARCE.'
+export { NOT_SICE_REPORT_MESSAGE }
 
 /** The file is not the SICE offers report (shown to the user as is). */
 export class OfferReportFormatError extends Error {
@@ -59,16 +61,6 @@ export interface OfferReport {
   offersCount: number
   /** Not errors: what the user should know (items in several currencies). */
   warnings: string[]
-}
-
-/** Lowercase, no accents, single spaces. */
-export function fold(text: string): string {
-  return text
-    .normalize('NFD')
-    .replace(/[̀-ͯ]/g, '')
-    .toLowerCase()
-    .replace(/\s+/g, ' ')
-    .trim()
 }
 
 const clean = (text: string) => text.replace(/\s+/g, ' ').trim()
