@@ -36,7 +36,8 @@
     "tenders:clean-titles": "ts-node src/lib/scripts/clean-titles.ts",
     "mail:preview": "ts-node src/lib/scripts/mail-preview.ts",
     "scheduler": "ts-node src/app/api/scheduler.ts",
-    "postinstall": "prisma generate && PLAYWRIGHT_BROWSERS_PATH=/app/.playwright-browsers npx playwright install chromium --with-deps"
+    "postinstall": "prisma generate && PLAYWRIGHT_BROWSERS_PATH=/app/.playwright-browsers npx playwright install chromium --with-deps",
+    "companies:regen-keywords": "ts-node src/lib/scripts/regen-keywords.ts"
   },
   "dependencies": {
     "@anthropic-ai/sdk": "^0.115.0",
