@@ -510,7 +510,7 @@ export async function runGlobalIngestion(
         tenderRows.set(tender.tenderId, {
           tenderId: tender.tenderId,
           familia,
-          title: item.title,
+          title: tender.title, // cleaned (entities, trailing "Publicado: …")
           rssContent: item.content,
           publicationDate: tender.publicationDate,
         })

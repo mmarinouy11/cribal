@@ -1,3 +1,4 @@
+import { cleanTenderTitle } from '../text/tender-title'
 import type { RssItem } from './fetcher'
 
 export interface NormalizedTender {
@@ -61,17 +62,19 @@ export function normalize(item: RssItem): NormalizedTender {
   const url = item.link
   const tenderId = extractTenderId(url)
   const rawDescription = item.content || item.contentSnippet || ''
-  const description = stripHtml(rawDescription).slice(0, 800)
+  // Entities decoded and the feed's trailing "Publicado: <date>" dropped (cleanTenderTitle).
+  const description = cleanTenderTitle(stripHtml(rawDescription)).slice(0, 800)
+  const title = cleanTenderTitle(stripHtml(item.title))
 
   return {
     tenderId,
     opportunityId: `arce|${tenderId}`,
-    title: stripHtml(item.title),
+    title,
     description,
     url,
     publicationDate: parseDate(item.pubDate),
-    organismo: extractOrganismo(item.title),
-    tenderType: inferTenderType(item.title),
+    organismo: extractOrganismo(title),
+    tenderType: inferTenderType(title),
     source: 'ARCE',
   }
 }

@@ -1,4 +1,5 @@
 import { truncateAtWord } from '../format'
+import { cleanTenderTitle } from '../text/tender-title'
 import { isGenericText } from '../pipeline/generic-text'
 // Sentence-case normalization for mostly-uppercase text (shared with niche titles).
 import { toDisplayCase as normalizeCase } from '../text/display-case'
@@ -49,7 +50,7 @@ function resolveTenderType(tenderType: string | null, title: string): string | n
  * normalization the lists use. Truncated to `maxLength`.
  */
 export function opportunityObjeto(opp: OpportunityLabelFields, maxLength = 80): string {
-  const objeto = opp.objectDescription?.trim() || opp.description?.trim() || opp.title.trim()
+  const objeto = cleanTenderTitle(opp.objectDescription?.trim() || opp.description?.trim() || opp.title.trim())
   return truncateAtWord(normalizeCase(objeto), maxLength)
 }
 
@@ -231,14 +232,15 @@ function stripOrganismoPrefix(text: string, organismo: string | null): string {
 
 /** Clean a raw pedido text: strip boilerplate prefixes and normalize casing. */
 function cleanPedidoText(opp: PedidoFields): { text: string; full: string } {
-  const base = opp.objectDescription?.trim() || opp.description?.trim() || opp.title.trim()
+  // Old rows may still carry feed entities / a trailing "Publicado: <date>".
+  const base = cleanTenderTitle(opp.objectDescription?.trim() || opp.description?.trim() || opp.title.trim())
   let cleaned = collapseWhitespace(base)
   cleaned = stripProcedurePrefix(cleaned)
   cleaned = stripExpedientePrefix(cleaned)
   cleaned = stripOrganismoPrefix(cleaned, opp.organismo)
   cleaned = collapseWhitespace(cleaned)
   cleaned = normalizeCase(cleaned)
-  const full = cleaned || opp.title.trim()
+  const full = cleaned || cleanTenderTitle(opp.title)
   return { text: truncateAtWord(full, PEDIDO_MAX_CHARS), full }
 }
 
