@@ -31,7 +31,7 @@ export const BASE_EXCLUSION_KEYWORDS: string[] = [
 ]
 
 // Context signals that make an excluded-product mention a license-only purchase.
-const LICENSE_ONLY_SIGNALS: string[] = [
+export const LICENSE_ONLY_SIGNALS: string[] = [
   'licencia',
   'renovación',
   'suscripción',
@@ -40,7 +40,7 @@ const LICENSE_ONLY_SIGNALS: string[] = [
 ]
 
 // Context signals that indicate a broader scope worth keeping.
-const BROADER_SCOPE_SIGNALS: string[] = [
+export const BROADER_SCOPE_SIGNALS: string[] = [
   'servicio gestionado',
   'migración',
   'implementación',

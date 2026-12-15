@@ -1,5 +1,5 @@
 import type { NormalizedTender } from './normalizer'
-import { compileTerms } from '@/lib/text/keyword-match'
+import { compileTerms, type MatchTerm } from '@/lib/text/keyword-match'
 import { findTermIn, tenderMatchText, type TenderMatchData } from './match-text'
 
 export interface KeywordFilterResult {
@@ -21,6 +21,22 @@ export interface KeywordFilterOptions {
   // The company's catalog article ids chosen in onboarding; an item whose article
   // code is in this set counts as a keyword hit (tenders with items only).
   catalogArticleIds?: number[]
+}
+
+/** Why a tender passes the keyword filter: a term and where it was found, or a catalog article code. */
+export type KeywordHit = { term: string; place: 'object' | 'item' } | { catalogCode: string }
+
+/** The keyword hit of one tender (CRIBA2 matcher and match text), or null. Pure. */
+export function keywordHit(
+  tender: NormalizedTender,
+  relevant: readonly MatchTerm[],
+  extra: TenderMatchData | undefined,
+  catalogArticleIds: ReadonlySet<string>
+): KeywordHit | null {
+  const found = findTermIn(relevant, tenderMatchText(tender, extra))
+  if (found) return { term: found.term.term, place: found.place }
+  const code = extra && catalogArticleIds.size > 0 ? extra.articleCodes.find((c) => catalogArticleIds.has(c)) : undefined
+  return code ? { catalogCode: code } : null
 }
 
 /**
@@ -59,14 +75,9 @@ export function filterByKeywords(
     // CRIBA2: search the object (title without "Tipo N/AAAA - Organismo |
     // Unidad", the detail object, the RSS description) and each item name —
     // never the buyer or the procedure type (see match-text.ts).
-    const extra = itemsByTenderId.get(tender.tenderId)
-    let matches = findTermIn(relevant, tenderMatchText(tender, extra)) !== null
-
-    // An article code the company picked in its catalog counts as a keyword hit
+    // An article code the company picked in its catalog also counts as a hit
     // (tenders with items only).
-    if (!matches && extra && catalogArticleIds.size > 0) {
-      matches = extra.articleCodes.some((code) => catalogArticleIds.has(code))
-    }
+    const matches = keywordHit(tender, relevant, itemsByTenderId.get(tender.tenderId), catalogArticleIds) !== null
 
     if (matches) {
       passed.push(tender)
