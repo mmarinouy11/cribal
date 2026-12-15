@@ -81,6 +81,7 @@ export interface TenderClosingInfo {
   closingDate: Date | null
   isClosed: boolean // adjudicated, or the closing date is already in the past
   isAdjudicated: boolean // the detail page shows the tender was already awarded
+  detailFetched: boolean // false when ARCE did not answer (then "no date" proves nothing)
 }
 
 /**
@@ -92,11 +93,11 @@ export interface TenderClosingInfo {
  */
 export async function fetchTenderClosing(tenderId: string): Promise<TenderClosingInfo> {
   const html = await getOrFetchDetailHtml(tenderId, detailUrl(tenderId))
-  if (!html) return { closingDate: null, isClosed: false, isAdjudicated: false }
-  if (adjudicationState(html)) return { closingDate: null, isClosed: true, isAdjudicated: true }
+  if (!html) return { closingDate: null, isClosed: false, isAdjudicated: false, detailFetched: false }
+  if (adjudicationState(html)) return { closingDate: null, isClosed: true, isAdjudicated: true, detailFetched: true }
   const { closingDate } = parseTenderDetail(html)
   const isClosed = closingDate !== null && isClosingInPast(closingDate)
-  return { closingDate, isClosed, isAdjudicated: false }
+  return { closingDate, isClosed, isAdjudicated: false, detailFetched: true }
 }
 
 /** The call-view items of a tender (shared cache), or [] when ARCE did not answer. */

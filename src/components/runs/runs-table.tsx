@@ -19,6 +19,8 @@ export interface RunRowData {
   typeLabel: string
   newInPeriod: number
   saved: number
+  /** "· N ya cerradas (no se analizaron)", or null. */
+  closedBeforeAiLabel: string | null
   funnel: FunnelStage[]
   /** "Todas mis empresas": the run's company (Empresa column). */
   companyName?: string
@@ -74,7 +76,12 @@ function RunRow({ run, showCompany }: { run: RunRowData; showCompany: boolean })
         )}
         <Td className="whitespace-nowrap text-[#334155]">{run.typeLabel}</Td>
         <Td className="tabular-nums text-[#334155]">{run.newInPeriod}</Td>
-        <Td className="tabular-nums font-medium text-[#0c1e3c]">{run.saved}</Td>
+        <Td className="tabular-nums font-medium text-[#0c1e3c]">
+          {run.saved}
+          {run.closedBeforeAiLabel && (
+            <span className="ml-1 whitespace-nowrap text-xs font-normal text-[#94a3b8]">{run.closedBeforeAiLabel}</span>
+          )}
+        </Td>
         <Td className="whitespace-nowrap text-[#6b7280]">{formatDuration(started, finished)}</Td>
         <Td>
           <RunStatusBadge status={run.status} />

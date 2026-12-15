@@ -4,6 +4,7 @@ import assert from 'node:assert/strict'
 import test from 'node:test'
 import {
   arceTenderId,
+  closedBeforeAiReason,
   promotionDecision,
   staleOpenReason,
   STALE_UNKNOWN_CLOSING_DAYS,
@@ -93,4 +94,35 @@ test('cleanup reasons: adjudication from enrichment or the cached page, or no da
   )
   assert.equal(staleOpenReason({ ...opp, closingDate: null, publicationDate: days(-3) }, null, NOW), null)
   assert.equal(staleOpenReason({ ...opp, status: 'PROCESANDO', closingDate: null, publicationDate: days(-60) }, 'Desierta', NOW), null)
+})
+
+// MAIL1.3: the closed-call filter applied before the AI (same rule as before the digest).
+test('closedBeforeAiReason: adjudicated, expired, undated and old, open', () => {
+  const now = new Date('2026-12-14T15:00:00Z') // 14/12 12:00 Montevideo
+  const daysAgo = (d: number) => new Date(now.getTime() - d * 24 * 60 * 60 * 1000)
+  const base = { adjudicated: false, detailFetched: true, closing: null, publicationDate: daysAgo(3) }
+  const candidates = [
+    { id: 'adjudicado', evidence: { ...base, adjudicated: true, closing: new Date('2026-12-20T10:00:00Z') } },
+    { id: 'vencido', evidence: { ...base, closing: new Date('2026-12-10T10:00:00Z') } },
+    { id: 'sin-fecha-25-dias', evidence: { ...base, publicationDate: daysAgo(25) } },
+    { id: 'abierto', evidence: { ...base, closing: new Date('2026-12-18T10:00:00Z') } },
+  ]
+  const reasons = candidates.map((c) => [c.id, closedBeforeAiReason(c.evidence, now)])
+  assert.deepEqual(reasons, [
+    ['adjudicado', 'adjudicada'],
+    ['vencido', 'vencida'],
+    ['sin-fecha-25-dias', 'sin_fecha_antigua'],
+    ['abierto', null],
+  ])
+  const sent = candidates.filter((c) => closedBeforeAiReason(c.evidence, now) === null).map((c) => c.id)
+  assert.deepEqual(sent, ['abierto'])
+})
+
+test('closedBeforeAiReason: undated but recent, or ARCE did not answer → still classified', () => {
+  const now = new Date('2026-12-14T15:00:00Z')
+  const old = new Date(now.getTime() - 25 * 24 * 60 * 60 * 1000)
+  const recent = new Date(now.getTime() - 5 * 24 * 60 * 60 * 1000)
+  assert.equal(closedBeforeAiReason({ adjudicated: false, detailFetched: true, closing: null, publicationDate: recent }, now), null)
+  assert.equal(closedBeforeAiReason({ adjudicated: false, detailFetched: false, closing: null, publicationDate: old }, now), null)
+  assert.equal(closedBeforeAiReason({ adjudicated: false, detailFetched: true, closing: null, publicationDate: null }, now), null)
 })
