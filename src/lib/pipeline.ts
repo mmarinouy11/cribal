@@ -12,7 +12,7 @@ import { normalize, type NormalizedTender } from './pipeline/normalizer'
 import { filterByDate } from './pipeline/dateFilter'
 import { filterByKeywords } from './pipeline/keywordFilter'
 import { filterExclusions } from './pipeline/exclusionFilter'
-import { runTriage, triageConfig, triagePromotedReason, triageRejectedReason } from './pipeline/triage'
+import { runTriage, triageConfig, triageLogLine, triagePromotedReason, triageRejectedReason } from './pipeline/triage'
 import { applyStageGate, type StageGateResult } from './pipeline/stageGate'
 import { parseClosingFromText } from './pipeline/generic-text'
 import {
@@ -413,7 +413,7 @@ async function runPipelineForCompany(companyId: string, options: PipelineOptions
     const uncheckedIds = new Set(triageOutcome.unchecked.map((c) => c.tender.opportunityId))
     if (triageEligible.length > 0) {
       console.log(
-        `[CRIBAL][TRIAGE] empresa=${company.companyName} modelo=${triage.model} candidatos=${triageEligible.length} tandas=${triageOutcome.batches} fallidas=${triageOutcome.failedBatches} promovidos=${triagePromoted.length} fuera_del_tope=${triageOutcome.overCap.length}`
+        `[CRIBAL][TRIAGE] empresa=${company.companyName} modelo=${triage.model} ${triageLogLine(triageOutcome, triageEligible.length)}`
       )
     }
     for (const { tender, reason } of keywordResult.rejected) {
@@ -423,7 +423,7 @@ async function runPipelineForCompany(companyId: string, options: PipelineOptions
         ? reason
         : triageRejectedReason(
             reason,
-            overCapIds.has(id) ? 'fuera_del_tope' : uncheckedIds.has(id) ? 'sin_triage' : 'no_promovido',
+            overCapIds.has(id) ? 'fuera_del_tope' : uncheckedIds.has(id) ? 'sin_triage' : 'descartado',
             triage.maxPromoted
           )
       await saveRawPublication(

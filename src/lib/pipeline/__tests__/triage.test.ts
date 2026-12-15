@@ -10,10 +10,14 @@ import {
   triageLine,
   triagePromotedReason,
   triageRejectedReason,
+  estimateTriage,
   type TriageCandidate,
   type TriageModelCall,
 } from '../triage'
 import type { NormalizedTender } from '../normalizer'
+
+const U = (inputTokens: number, outputTokens: number) => ({ inputTokens, outputTokens, cacheWriteTokens: 0, cacheReadTokens: 0 })
+const reply = (text: string) => ({ text, usage: U(1000, 100) })
 
 function tender(id: string, title: string, description = ''): NormalizedTender {
   return {
@@ -77,14 +81,17 @@ test('batches of 50, promoted in the model order up to the cap, the rest over th
     calls.push(user)
     const lines = user.split('\n').filter((l) => /^\d+\. /.test(l))
     // Flag every line of every batch.
-    return JSON.stringify({ matches: lines.map((_, i) => ({ index: i + 1, reason: 'posible' })) })
+    return reply(JSON.stringify({ matches: lines.map((_, i) => ({ index: i + 1, reason: 'posible' })) }))
   }
-  const outcome = await runTriage(MALU, candidates(120), { enabled: true, model: 'm', maxPromoted: 15 }, call)
+  const outcome = await runTriage(MALU, candidates(120), { enabled: true, model: 'claude-haiku-5-5', maxPromoted: 15 }, call)
   assert.equal(calls.length, 3)
   assert.equal(outcome.batches, 3)
   assert.equal(outcome.promoted.length, 15)
   assert.equal(outcome.overCap.length, 105)
   assert.equal(outcome.promoted[0].candidate.tender.tenderId, '0')
+  // 3 calls × (1000 in, 100 out) on claude-haiku-5-5 at $0.10 / $0.50 per MTok.
+  assert.deepEqual(outcome.usage, U(3000, 300))
+  assert.equal(outcome.costUsd.toFixed(6), '0.000450')
 })
 
 test('a failing batch (API error or bad JSON) is skipped, the run goes on', async () => {
@@ -92,8 +99,8 @@ test('a failing batch (API error or bad JSON) is skipped, the run goes on', asyn
   const call: TriageModelCall = async () => {
     n++
     if (n === 1) throw Object.assign(new Error('overloaded'), { status: 529 })
-    if (n === 2) return 'not json at all'
-    return '{"matches":[{"index":1,"reason":"víveres secos"}]}'
+    if (n === 2) return reply('not json at all')
+    return reply('{"matches":[{"index":1,"reason":"víveres secos"}]}')
   }
   const outcome = await runTriage(MALU, candidates(120), { enabled: true, model: 'm', maxPromoted: 15 }, call)
   assert.equal(outcome.failedBatches, 2)
@@ -113,7 +120,14 @@ test('disabled or nothing to check → no model call', async () => {
 test('raw_publications reasons', () => {
   assert.equal(triagePromotedReason('pastas frescas'), 'Triage: promovido — pastas frescas')
   const kw = 'Sin keywords relevantes: revisado 21 términos'
-  assert.equal(triageRejectedReason(kw, 'no_promovido', 15), `${kw} · Triage: no promovido`)
-  assert.equal(triageRejectedReason(kw, 'fuera_del_tope', 15), `${kw} · Triage: interesante pero fuera del tope de 15 por corrida`)
+  assert.equal(triageRejectedReason(kw, 'descartado', 15), 'Triage: descartado')
+  assert.equal(triageRejectedReason(kw, 'fuera_del_tope', 15), 'Triage: descartado — fuera del tope de 15 por corrida')
   assert.equal(triageRejectedReason(kw, 'sin_triage', 15), `${kw} · Triage: no se pudo correr`)
+})
+
+test('estimate before calling: batches and a cost in the right order of magnitude', () => {
+  const est = estimateTriage(MALU, candidates(120), 'claude-haiku-5-5')
+  assert.equal(est.batches, 3)
+  assert.ok(est.usage.inputTokens > 1000 && est.usage.inputTokens < 20000)
+  assert.ok(est.costUsd > 0 && est.costUsd < 0.01)
 })

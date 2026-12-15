@@ -2,6 +2,7 @@ import Anthropic from '@anthropic-ai/sdk'
 import { recoverJson } from '@/lib/tender-conditions/normalize'
 import { stripClosingMetadata } from '@/lib/tenders/object-text'
 import { classifyAiError } from '@/lib/ai/errors'
+import { usageCostUsd, type PricedUsage } from '@/lib/ai/pricing'
 import type { NormalizedTender } from './normalizer'
 import { splitTenderTitle, type TenderMatchData } from './match-text'
 
@@ -53,7 +54,7 @@ export function triageLine(index: number, candidate: TriageCandidate): string {
 
 export const TRIAGE_SYSTEM = `You pre-screen Uruguayan public procurement calls (ARCE) for one company. A keyword filter already rejected every call in the list; your job is to catch the ones it missed that this company could plausibly bid on (same products or services, synonyms, broader wording, items that match what it sells).
 
-Be inclusive but not indiscriminate: flag a call when it could reasonably interest the company; skip clearly unrelated ones. A later, more careful analysis decides.
+Be inclusive: when in doubt, flag it — a false positive costs little (a later, careful analysis discards it), a missed call is lost for good. Only skip calls clearly outside the company's line of business.
 
 Answer ONLY with JSON, no prose: {"matches":[{"index":<number from the list>,"reason":"<short reason in Spanish, max 12 words>"}]}. Use {"matches":[]} when none fits.`
 
@@ -98,19 +99,72 @@ export function parseTriageResponse(text: string, batchLength: number): TriagePi
   return picks
 }
 
-/** One model call: the prompt in, the text answer out (throws on API errors). */
-export type TriageModelCall = (model: string, system: string, user: string) => Promise<string>
+/** One model call: the prompt in, the text answer and its usage out (throws on API errors). */
+export type TriageModelCall = (model: string, system: string, user: string) => Promise<{ text: string; usage: PricedUsage }>
 
 let cachedClient: Anthropic | null = null
 const defaultModelCall: TriageModelCall = async (model, system, user) => {
   if (!cachedClient) cachedClient = new Anthropic({ apiKey: process.env.ANTHROPIC_API_KEY })
+  // A screening call: no thinking, low effort, room for 50 short reasons.
   const response = await cachedClient.messages.create({
     model,
-    max_tokens: 2048,
+    max_tokens: 4096,
+    thinking: { type: 'disabled' },
+    output_config: { effort: 'low' },
     system,
     messages: [{ role: 'user', content: user }],
   })
-  return response.content.flatMap((b) => (b.type === 'text' ? [b.text] : [])).join('')
+  const u = response.usage
+  const cacheWrite = u.cache_creation_input_tokens ?? 0
+  const cacheRead = u.cache_read_input_tokens ?? 0
+  return {
+    text: response.content.flatMap((b) => (b.type === 'text' ? [b.text] : [])).join(''),
+    usage: {
+      inputTokens: u.input_tokens + cacheWrite + cacheRead,
+      outputTokens: u.output_tokens,
+      cacheWriteTokens: cacheWrite,
+      cacheReadTokens: cacheRead,
+    },
+  }
+}
+
+const ZERO_USAGE: PricedUsage = { inputTokens: 0, outputTokens: 0, cacheWriteTokens: 0, cacheReadTokens: 0 }
+
+function addUsage(a: PricedUsage, b: PricedUsage): PricedUsage {
+  return {
+    inputTokens: a.inputTokens + b.inputTokens,
+    outputTokens: a.outputTokens + b.outputTokens,
+    cacheWriteTokens: a.cacheWriteTokens + b.cacheWriteTokens,
+    cacheReadTokens: a.cacheReadTokens + b.cacheReadTokens,
+  }
+}
+
+// Rough token count for an estimate before calling (Spanish text, ~3.5 chars per token).
+const CHARS_PER_TOKEN = 3.5
+// Expected answer per flagged call (~25 tokens) and share of calls flagged.
+const OUTPUT_TOKENS_PER_PICK = 25
+const EXPECTED_PICK_SHARE = 0.2
+
+/** Estimated tokens and USD of a triage over these candidates, before calling the model. Pure. */
+export function estimateTriage(
+  company: { companyName: string; description: string | null; capabilities: string[]; relevantKeywords: string[] },
+  candidates: TriageCandidate[],
+  model: string
+): { batches: number; usage: PricedUsage; costUsd: number } {
+  let usage = ZERO_USAGE
+  let batches = 0
+  for (let start = 0; start < candidates.length; start += TRIAGE_BATCH_SIZE) {
+    const batch = candidates.slice(start, start + TRIAGE_BATCH_SIZE)
+    batches++
+    const prompt = buildTriagePrompt(company, batch.map((c, i) => triageLine(i + 1, c)))
+    usage = addUsage(usage, {
+      inputTokens: Math.ceil((TRIAGE_SYSTEM.length + prompt.length) / CHARS_PER_TOKEN),
+      outputTokens: Math.ceil(20 + batch.length * EXPECTED_PICK_SHARE * OUTPUT_TOKENS_PER_PICK),
+      cacheWriteTokens: 0,
+      cacheReadTokens: 0,
+    })
+  }
+  return { batches, usage, costUsd: usageCostUsd(model, usage) }
 }
 
 export interface TriageOutcome {
@@ -122,6 +176,9 @@ export interface TriageOutcome {
   unchecked: TriageCandidate[]
   batches: number
   failedBatches: number
+  /** Tokens of every model call of this triage (failed ones too). */
+  usage: PricedUsage
+  costUsd: number
 }
 
 /** Run the triage over the candidates. Never throws. */
@@ -131,7 +188,7 @@ export async function runTriage(
   config: TriageConfig,
   call: TriageModelCall = defaultModelCall
 ): Promise<TriageOutcome> {
-  const outcome: TriageOutcome = { promoted: [], overCap: [], unchecked: [], batches: 0, failedBatches: 0 }
+  const outcome: TriageOutcome = { promoted: [], overCap: [], unchecked: [], batches: 0, failedBatches: 0, usage: ZERO_USAGE, costUsd: 0 }
   if (!config.enabled || candidates.length === 0) return outcome
   const flagged: { candidate: TriageCandidate; reason: string }[] = []
   for (let start = 0; start < candidates.length; start += TRIAGE_BATCH_SIZE) {
@@ -139,7 +196,8 @@ export async function runTriage(
     outcome.batches++
     try {
       const prompt = buildTriagePrompt(company, batch.map((c, i) => triageLine(i + 1, c)))
-      const answer = await call(config.model, TRIAGE_SYSTEM, prompt)
+      const { text: answer, usage } = await call(config.model, TRIAGE_SYSTEM, prompt)
+      outcome.usage = addUsage(outcome.usage, usage)
       const picks = parseTriageResponse(answer, batch.length)
       if (!picks) {
         outcome.failedBatches++
@@ -155,6 +213,7 @@ export async function runTriage(
       console.error(`[CRIBAL][TRIAGE] empresa=${company.companyName} tanda ${outcome.batches}: error ${classified.type} — se sigue sin triage (${classified.message})`)
     }
   }
+  outcome.costUsd = usageCostUsd(config.model, outcome.usage)
   outcome.promoted = flagged.slice(0, config.maxPromoted)
   outcome.overCap = flagged.slice(config.maxPromoted)
   return outcome
@@ -165,12 +224,18 @@ export function triagePromotedReason(reason: string): string {
   return `Triage: promovido — ${reason}`
 }
 
-export function triageRejectedReason(keywordReason: string, status: 'no_promovido' | 'fuera_del_tope' | 'sin_triage', max: number): string {
-  const suffix =
-    status === 'no_promovido'
-      ? 'Triage: no promovido'
-      : status === 'fuera_del_tope'
-        ? `Triage: interesante pero fuera del tope de ${max} por corrida`
-        : 'Triage: no se pudo correr'
-  return `${keywordReason} · ${suffix}`
+/**
+ * filterReason of a keyword-rejected tender the triage looked at: "Triage:
+ * descartado" (not flagged), with the cap when it was flagged but over it. A
+ * tender whose batch failed keeps its keyword reason (the triage did not run).
+ */
+export function triageRejectedReason(keywordReason: string, status: 'descartado' | 'fuera_del_tope' | 'sin_triage', max: number): string {
+  if (status === 'descartado') return 'Triage: descartado'
+  if (status === 'fuera_del_tope') return `Triage: descartado — fuera del tope de ${max} por corrida`
+  return `${keywordReason} · Triage: no se pudo correr`
+}
+
+/** "triage_sent=120 triage_promoted=4 cost_usd=0.0012 (in=9800 out=310 tokens)". */
+export function triageLogLine(outcome: TriageOutcome, sent: number): string {
+  return `triage_sent=${sent} triage_promoted=${outcome.promoted.length} cost_usd=${outcome.costUsd.toFixed(4)} (in=${outcome.usage.inputTokens} out=${outcome.usage.outputTokens} tokens, tandas=${outcome.batches}, fallidas=${outcome.failedBatches}, fuera_del_tope=${outcome.overCap.length})`
 }
