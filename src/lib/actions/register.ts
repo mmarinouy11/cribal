@@ -10,6 +10,7 @@ import Parser from 'rss-parser'
 import type Anthropic from '@anthropic-ai/sdk'
 import { normalizeFeedToFamily } from '@/lib/arce/catalog'
 import { normalizeText } from '@/lib/text/normalize'
+import { compileTerms, findTerm, matchTokens } from '@/lib/text/keyword-match'
 import { batchClassify, type IdentifiedResult } from '@/lib/ai/batch-classify'
 import { getTenderObjectText } from '@/lib/tenders/object-text'
 import { fetchFeedWithRetries, type RssItem } from '@/lib/pipeline/fetcher'
@@ -474,15 +475,16 @@ async function fetchAndClassifyCore(
   const afterDate = rawItems.filter((raw) => withinRecencyWindow(raw, cutoff))
   const allItems = afterDate.map(toSampleItem)
 
-  const keywordsToMatch = relevantKeywords.map(normalizeText).filter(Boolean)
-  const exclusionsToMatch = (extra.exclusions ?? []).map(normalizeText).filter(Boolean)
+  // Same token matcher as the pipeline (CRIBA2): whole words, connector words
+  // allowed inside phrases.
+  const keywordsToMatch = compileTerms(relevantKeywords)
+  const exclusionsToMatch = compileTerms(extra.exclusions ?? [])
   const filtered =
     keywordsToMatch.length > 0
-      ? allItems.filter(
-          (item) =>
-            keywordsToMatch.some((kw) => item.searchText.includes(kw)) &&
-            !exclusionsToMatch.some((ex) => item.searchText.includes(ex))
-        )
+      ? allItems.filter((item) => {
+          const tokens = matchTokens(item.searchText)
+          return findTerm(keywordsToMatch, tokens) !== null && findTerm(exclusionsToMatch, tokens) === null
+        })
       : []
 
   // Only fall back to an unfiltered sample when there are ZERO matches — even 1

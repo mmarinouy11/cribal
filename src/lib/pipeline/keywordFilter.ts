@@ -1,5 +1,5 @@
 import type { NormalizedTender } from './normalizer'
-import { normalizeForMatch } from '@/lib/text/normalize'
+import { compileTerms, findTerm } from '@/lib/text/keyword-match'
 
 export interface KeywordFilterResult {
   passed: NormalizedTender[]
@@ -36,11 +36,11 @@ export function filterByKeywords(
 ): KeywordFilterResult {
   const itemsByTenderId = options.itemsByTenderId ?? new Map<string, TenderItemsForMatch>()
   const catalogArticleIds = new Set((options.catalogArticleIds ?? []).map((id) => String(id)))
-  // Normalize keywords diacritic- and plural/singular-insensitively, so
-  // "bicicleta electrica" matches "bicicleta eléctrica" and "etiquetas
-  // autoadhesivas" matches "etiqueta autoadhesiva de vinilo". The same
-  // normalization is applied to the text below, so both sides are stemmed alike.
-  const relevant = relevantKeywords.map(normalizeForMatch).filter(Boolean)
+  // Token matching (CRIBA2): accent- and simple-plural-insensitive, whole words
+  // only, phrases with only connector words between their terms — see
+  // keyword-match.ts. "pan" no longer hits "Pando"; "desarrollo software" hits
+  // "Desarrollo de software".
+  const relevant = compileTerms(relevantKeywords)
 
   // No company keywords → do not filter; let the AI classifier decide.
   if (relevant.length === 0) {
@@ -60,9 +60,7 @@ export function filterByKeywords(
     // no entry here, so their matching is unchanged.
     const extra = itemsByTenderId.get(tender.tenderId)
     const itemText = extra ? ` ${extra.itemNames.join(' ')}` : ''
-    const haystack = normalizeForMatch(`${tender.title} ${tender.description}${itemText}`)
-
-    let matches = relevant.some((keyword) => haystack.includes(keyword))
+    let matches = findTerm(relevant, `${tender.title} ${tender.description}${itemText}`) !== null
 
     // An article code the company picked in its catalog counts as a keyword hit
     // (generic tenders with items only).
