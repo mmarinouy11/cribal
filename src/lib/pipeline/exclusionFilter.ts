@@ -1,5 +1,6 @@
 import type { NormalizedTender } from './normalizer'
 import { compileTerms, findTerm, matchTokens } from '@/lib/text/keyword-match'
+import { applicableExclusion, tenderMatchText, type TenderMatchData } from './match-text'
 
 // Base exclusion keywords: reject if ANY of these appear in title + description.
 export const BASE_EXCLUSION_KEYWORDS: string[] = [
@@ -64,14 +65,20 @@ export interface ExclusionFilterResult {
  * After base exclusions, the special product logic applies: an excluded product
  * is only rejected when the context is license/renewal-only and there is no
  * broader managed-service/implementation/integration scope.
+ *
+ * CRIBA2: searched in the same text as the keywords (object + item names, never
+ * the buyer). An exclusion found only in an item does not drop a call whose
+ * object matches a company keyword (see applicableExclusion).
  */
 export function filterExclusions(
   tenders: NormalizedTender[],
   excludedProducts: string[],
-  relevantKeywords: string[] = []
+  relevantKeywords: string[] = [],
+  itemsByTenderId: Map<string, TenderMatchData> = new Map()
 ): ExclusionFilterResult {
   // Same token matcher as the keyword filter (CRIBA2): accent-insensitive, whole
   // words, so "construcción" never excludes "reconstrucción".
+  const keywords = compileTerms(relevantKeywords)
   const relevantTokens = relevantKeywords.map(matchTokens)
   const baseExclusions = compileTerms(BASE_EXCLUSION_KEYWORDS).filter(
     // Do not exclude a term the company explicitly marked relevant.
@@ -85,10 +92,11 @@ export function filterExclusions(
   const rejected: { tender: NormalizedTender; reason: string }[] = []
 
   for (const tender of tenders) {
-    const haystack = matchTokens(`${tender.title} ${tender.description}`)
+    const text = tenderMatchText(tender, itemsByTenderId.get(tender.tenderId))
+    const haystack = [...text.object, ...text.items.flatMap((item) => ['#', ...item])]
 
     // 1. Base exclusion keywords.
-    const matchedExclusion = findTerm(baseExclusions, haystack)
+    const matchedExclusion = applicableExclusion(baseExclusions, keywords, text)
     if (matchedExclusion) {
       rejected.push({
         tender,
@@ -98,7 +106,7 @@ export function filterExclusions(
     }
 
     // 2. Excluded product special logic.
-    const matchedProduct = findTerm(products, haystack)
+    const matchedProduct = applicableExclusion(products, keywords, text)
     if (matchedProduct) {
       const hasBroaderScope = findTerm(broaderScope, haystack) !== null
       const hasLicenseOnly = findTerm(licenseOnly, haystack) !== null

@@ -1,5 +1,6 @@
 import type { NormalizedTender } from './normalizer'
-import { compileTerms, findTerm } from '@/lib/text/keyword-match'
+import { compileTerms } from '@/lib/text/keyword-match'
+import { findTermIn, tenderMatchText, type TenderMatchData } from './match-text'
 
 export interface KeywordFilterResult {
   passed: NormalizedTender[]
@@ -13,11 +14,12 @@ export interface TenderItemsForMatch {
 }
 
 export interface KeywordFilterOptions {
-  // Item names + article codes for GENERIC tenders only (keyed by tenderId). The
-  // caller omits non-generic tenders, so existing behavior is unchanged for them.
-  itemsByTenderId?: Map<string, TenderItemsForMatch>
+  // What the shared ingestion stored for each tender (items, article codes,
+  // object), keyed by tenderId. A tender without an entry is matched on its RSS
+  // text alone.
+  itemsByTenderId?: Map<string, TenderMatchData>
   // The company's catalog article ids chosen in onboarding; an item whose article
-  // code is in this set counts as a keyword hit (generic tenders with items only).
+  // code is in this set counts as a keyword hit (tenders with items only).
   catalogArticleIds?: number[]
 }
 
@@ -34,7 +36,7 @@ export function filterByKeywords(
   _additionalExcluded: string[],
   options: KeywordFilterOptions = {}
 ): KeywordFilterResult {
-  const itemsByTenderId = options.itemsByTenderId ?? new Map<string, TenderItemsForMatch>()
+  const itemsByTenderId = options.itemsByTenderId ?? new Map<string, TenderMatchData>()
   const catalogArticleIds = new Set((options.catalogArticleIds ?? []).map((id) => String(id)))
   // Token matching (CRIBA2): accent- and simple-plural-insensitive, whole words
   // only, phrases with only connector words between their terms — see
@@ -54,16 +56,14 @@ export function filterByKeywords(
   const rejected: { tender: NormalizedTender; reason: string }[] = []
 
   for (const tender of tenders) {
-    // For generic tenders the second pass stored the real items; widen the
-    // haystack with their names so "etiquetas autoadhesivas" matches a tender
-    // whose RSS text only said "artículos de almacenes". Non-generic tenders have
-    // no entry here, so their matching is unchanged.
+    // CRIBA2: search the object (title without "Tipo N/AAAA - Organismo |
+    // Unidad", the detail object, the RSS description) and each item name —
+    // never the buyer or the procedure type (see match-text.ts).
     const extra = itemsByTenderId.get(tender.tenderId)
-    const itemText = extra ? ` ${extra.itemNames.join(' ')}` : ''
-    let matches = findTerm(relevant, `${tender.title} ${tender.description}${itemText}`) !== null
+    let matches = findTermIn(relevant, tenderMatchText(tender, extra)) !== null
 
     // An article code the company picked in its catalog counts as a keyword hit
-    // (generic tenders with items only).
+    // (tenders with items only).
     if (!matches && extra && catalogArticleIds.size > 0) {
       matches = extra.articleCodes.some((code) => catalogArticleIds.has(code))
     }

@@ -4,6 +4,7 @@ import { type RssItem } from './pipeline/fetcher'
 import {
   fetchCompanyFeeds,
   loadGenericTenderItems,
+  loadTenderMatchData,
   runGlobalIngestion,
 } from './pipeline/global-ingestion'
 import { FAILURE_FEED_URLS } from './pipeline/failed-tenders'
@@ -337,16 +338,22 @@ async function runPipelineForCompany(companyId: string, options: PipelineOptions
       dedupedInRun.push(tender)
     }
 
-    // 7a. Keyword filter. For generic-text tenders, widen the haystack with the
-    // items the shared second pass stored on global_tenders (and match the
-    // company's catalog article codes), so a real object hidden behind a generic
-    // RSS text is not discarded here.
+    // 7a. Keyword filter (CRIBA2). Searched in the object — title without the
+    // procedure/buyer header, the detail object and the RSS description — and in
+    // the item names the shared ingestion stored on global_tenders (it runs
+    // before the per-company criba), never in the buyer or the procedure type.
+    // The generic-tender items still go to the classifier as before.
     const genericItems = await loadGenericTenderItems(dedupedInRun)
+    const matchData = await loadTenderMatchData(dedupedInRun)
+    const withItems = dedupedInRun.filter((t) => (matchData.get(t.tenderId)?.itemNames.length ?? 0) > 0).length
+    console.log(
+      `[CRIBAL][KEYWORDS] empresa=${company.companyName} con_items=${withItems}/${dedupedInRun.length} (${dedupedInRun.length > 0 ? Math.round((withItems * 100) / dedupedInRun.length) : 0}%)`
+    )
     const keywordResult = filterByKeywords(
       dedupedInRun,
       company.relevantKeywords,
       company.excludedKeywords,
-      { itemsByTenderId: genericItems, catalogArticleIds: company.catalogArticleIds }
+      { itemsByTenderId: matchData, catalogArticleIds: company.catalogArticleIds }
     )
     for (const { tender, reason } of keywordResult.rejected) {
       await saveRawPublication(
@@ -362,7 +369,8 @@ async function runPipelineForCompany(companyId: string, options: PipelineOptions
     const exclusionResult = filterExclusions(
       keywordResult.passed,
       company.excludedProducts,
-      company.relevantKeywords
+      company.relevantKeywords,
+      matchData
     )
     for (const { tender, reason } of exclusionResult.rejected) {
       await saveRawPublication(
