@@ -437,7 +437,7 @@ export function ConfigForm({
           </Field>
           <Field
             label="Notificaciones por email"
-            helper="Con la segunda opción solo te escribimos cuando hay algo que importa: una oportunidad nueva relevante, o un recordatorio de cierre (3 y 1 día antes) de una oportunidad que estás trabajando. Si no hay nada de eso, ese día no recibís email."
+            helper="Con la segunda opción solo te escribimos cuando hay algo urgente: una oportunidad nueva relevante, un cierre en los próximos 2 días hábiles de un llamado que estás trabajando, o un resultado (acta de apertura o adjudicación). Con la primera también te llega si hay otros llamados nuevos, nichos o gestiones; si no hay nada en ninguna sección, ese día no recibís email."
           >
             <div className="space-y-2">
               <label className="flex cursor-pointer items-start gap-2 text-sm text-[#0c1e3c]">
@@ -448,7 +448,7 @@ export function ConfigForm({
                   onChange={() => commitField('emailOnlyWhenRelevant', false)}
                   className="mt-0.5 h-4 w-4 border-[#cbd5e1] text-[#06b6d4] focus:ring-[#06b6d4]"
                 />
-                Enviar resumen diario siempre (aunque no haya oportunidades relevantes)
+                Enviar el resumen diario aunque no haya nada urgente (relevantes nuevos, cierres en 2 días hábiles o resultados)
               </label>
               <label className="flex cursor-pointer items-start gap-2 text-sm text-[#0c1e3c]">
                 <input
@@ -458,7 +458,7 @@ export function ConfigForm({
                   onChange={() => commitField('emailOnlyWhenRelevant', true)}
                   className="mt-0.5 h-4 w-4 border-[#cbd5e1] text-[#06b6d4] focus:ring-[#06b6d4]"
                 />
-                Enviar solo cuando hay oportunidades relevantes
+                Enviar solo cuando hay algo urgente
               </label>
             </div>
           </Field>

@@ -794,8 +794,8 @@ export function CompanyWizard(props: CompanyWizardProps) {
                     onChange={() => setEmailOnlyWhenRelevant(true)}
                     className="mt-0.5 h-4 w-4"
                   />
-                  Enviar solo cuando hay algo que importa (oportunidad relevante o recordatorio de
-                  cierre)
+                  Enviar solo cuando hay algo urgente (relevantes nuevos, cierres en 2 días hábiles o
+                  resultados)
                 </label>
                 <label className="flex cursor-pointer items-start gap-2 text-sm text-[#0c1e3c]">
                   <input
@@ -805,7 +805,8 @@ export function CompanyWizard(props: CompanyWizardProps) {
                     onChange={() => setEmailOnlyWhenRelevant(false)}
                     className="mt-0.5 h-4 w-4"
                   />
-                  Enviar resumen todos los días hábiles
+                  Enviar el resumen diario aunque no haya nada urgente (relevantes nuevos, cierres en 2
+                  días hábiles o resultados)
                 </label>
               </div>
             </div>

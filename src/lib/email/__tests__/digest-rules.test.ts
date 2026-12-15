@@ -4,6 +4,7 @@ import assert from 'node:assert/strict'
 import test from 'node:test'
 import {
   decisionLabel,
+  decisionLabelFor,
   digestSendLogLine,
   digestSkipLogLine,
   shouldSendDigest,
@@ -70,4 +71,30 @@ test('logs and the mail:preview label', () => {
   )
   assert.equal(decisionLabel({ send: true, reasons: ['relevant', 'results'] }), 'sí (relevant, results)')
   assert.equal(decisionLabel({ send: false, reasons: [] }), 'no (sin disparadores)')
+})
+
+// MAIL1.3: "Enviar el resumen diario aunque no haya nada urgente".
+test('always on with only other new tenders → sent (always_on)', () => {
+  const decision = shouldSendDigest({ ...none(), others: 1, alwaysOn: true })
+  assert.deepEqual(decision, { send: true, reasons: ['always_on'] })
+  assert.equal(decisionLabel(decision), 'sí (always_on)')
+})
+
+test('always on with nothing in any section → not sent', () => {
+  const empty = { ...none(), alwaysOn: true }
+  assert.deepEqual(shouldSendDigest(empty), { send: false, reasons: [] })
+  assert.equal(decisionLabelFor(shouldSendDigest(empty), empty), 'no (sin contenido)')
+  assert.equal(digestSkipLogLine('5c956c23-aaaa', empty), '[digest] skip company=5c956c23 reason=empty (always_on sin contenido)')
+})
+
+test('always off (default) with only other new tenders → not sent (rule B unchanged)', () => {
+  assert.deepEqual(shouldSendDigest({ ...none(), others: 1, alwaysOn: false }), { send: false, reasons: [] })
+  assert.deepEqual(shouldSendDigest({ ...none(), others: 1 }), { send: false, reasons: [] })
+})
+
+test('always on: gestiones, niches or a far closing alone also send it; rule B reasons win when present', () => {
+  assert.equal(shouldSendDigest({ ...none(), gestiones: 1, alwaysOn: true }).send, true)
+  assert.equal(shouldSendDigest({ ...none(), niches: 1, alwaysOn: true }).send, true)
+  assert.deepEqual(shouldSendDigest({ ...none(), closings: [wall('2026-12-17T12:00')], alwaysOn: true }).reasons, ['always_on'])
+  assert.deepEqual(shouldSendDigest({ ...none(), relevant: 1, alwaysOn: true }).reasons, ['relevant'])
 })

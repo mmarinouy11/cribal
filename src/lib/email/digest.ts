@@ -781,6 +781,7 @@ export async function prepareDigest(
 
   // Rule B: sent only for a new relevant opportunity, a closing within 2
   // business days or a new result; every section is still shown when it goes.
+  // With "Enviar el resumen diario aunque no haya nada urgente" on, any content sends it.
   const ruleInput: DigestRuleInput = {
     relevant: relevant.length,
     others: otherTenders.length,
@@ -789,6 +790,7 @@ export async function prepareDigest(
     results: results.length,
     closings: urgentOpportunities.flatMap((o) => (o.closingDate ? [o.closingDate] : [])),
     now,
+    alwaysOn: company.emailOnlyWhenRelevant === false,
   }
   const decision = shouldSendDigest(ruleInput)
   if (!decision.send && !options.force) return { decision, ruleInput, messages: [], summary: '' }
