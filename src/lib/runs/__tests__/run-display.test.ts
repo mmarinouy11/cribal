@@ -2,7 +2,7 @@
 
 import assert from 'node:assert/strict'
 import test from 'node:test'
-import { deriveRunType, runFunnelStages, RUN_TYPE_LABEL } from '../run-display'
+import { closedBeforeAiLabel, deriveRunType, runFunnelStages, RUN_TYPE_LABEL } from '../run-display'
 
 // Scheduled hour is 12:00 Montevideo (15:00Z).
 const SCHEDULED = 12
@@ -92,4 +92,10 @@ test('funnel deltas never go negative and duplicates default to 0', () => {
   })
   for (const stage of stages) assert.ok(stage.count >= 0)
   assert.equal(stages.find((s) => s.key === 'ya_conocidos')?.count, 0)
+})
+
+test('Ejecuciones: "· N ya cerradas (no se analizaron)" only when N > 0', () => {
+  assert.equal(closedBeforeAiLabel(0), null)
+  assert.equal(closedBeforeAiLabel(1), '· 1 ya cerrada (no se analizó)')
+  assert.equal(closedBeforeAiLabel(7), '· 7 ya cerradas (no se analizaron)')
 })

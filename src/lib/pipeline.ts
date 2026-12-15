@@ -13,7 +13,13 @@ import { filterByKeywords } from './pipeline/keywordFilter'
 import { filterExclusions } from './pipeline/exclusionFilter'
 import { applyStageGate, type StageGateResult } from './pipeline/stageGate'
 import { parseClosingFromText } from './pipeline/generic-text'
-import { promotionDecision, unknownClosingDecision } from './opportunities/closing-evidence'
+import {
+  CLOSED_BEFORE_AI_NOTE,
+  closedBeforeAiReason,
+  promotionDecision,
+  unknownClosingDecision,
+  type ClosedBeforeAiReason,
+} from './opportunities/closing-evidence'
 import { filterDuplicates } from './pipeline/deduplicator'
 import { classifyTenders, type ClassificationOutcome } from './pipeline/classifier'
 import { getOnboardingExamples } from './actions/onboarding-opportunities'
@@ -38,7 +44,7 @@ import { enqueueConditionsForNewOpportunities } from './tender-conditions/queue'
 // instead of whatever happened to be published in the last 24h.
 const FIRST_RUN_WINDOW_DAYS = 45
 const FIRST_RUN_MAX_TO_CLASSIFY = 60
-const FIRST_RUN_ENRICH_DELAY_MS = 400
+const CLOSING_CHECK_DELAY_MS = 400
 
 interface PipelineError {
   stage: string
@@ -114,53 +120,66 @@ async function isFirstPipelineRun(companyId: string): Promise<boolean> {
   return completed === 0
 }
 
-interface FirstRunSelection {
-  selected: NormalizedTender[] // still-open tenders to classify (capped)
-  overflow: NormalizedTender[] // open tenders beyond the cap (retried next run)
-  expired: NormalizedTender[] // closing date already passed — dropped, not classified
-  adjudicated: NormalizedTender[] // already awarded — dropped, not classified
+interface ClosedCandidate {
+  tender: NormalizedTender
+  reason: ClosedBeforeAiReason
+}
+
+interface OpenCandidate {
+  tender: NormalizedTender
+  closingDate: Date | null
 }
 
 /**
- * First-run selection: enrich each candidate to learn its closing/award status,
- * then DROP the ones already closed or awarded (no tokens spent on them, and
- * they never become new opportunities). The still-open tenders are prioritised
- * by nearest closing and capped; the overflow beyond the cap is retried next
- * run. Unknown closing dates are treated as open (we never drop on an ARCE miss).
+ * MAIL1.3: before the AI, on every run (not only the first), learn each new
+ * candidate's closing/award status — only the ones that passed the keyword and
+ * stage gates and are not already known, never the whole feed — and split off
+ * the calls already closed with the same rule the digest applies (awarded,
+ * closing date past, or undated and published more than 21 days ago). The
+ * detail page comes from the shared cache, so the later enrichment of the saved
+ * opportunities reuses it.
  */
-async function selectFirstRunActiveTenders(
-  tenders: NormalizedTender[]
-): Promise<FirstRunSelection> {
-  const open: { tender: NormalizedTender; closingDate: Date | null }[] = []
-  const expired: NormalizedTender[] = []
-  const adjudicated: NormalizedTender[] = []
-
+async function splitClosedBeforeAi(
+  tenders: NormalizedTender[],
+  now: Date
+): Promise<{ open: OpenCandidate[]; closed: ClosedCandidate[] }> {
+  const open: OpenCandidate[] = []
+  const closed: ClosedCandidate[] = []
   for (const tender of tenders) {
-    const { closingDate, isClosed, isAdjudicated } = await fetchTenderClosing(tender.tenderId)
-    await delay(FIRST_RUN_ENRICH_DELAY_MS)
-    if (isAdjudicated) {
-      adjudicated.push(tender)
-    } else if (isClosed) {
-      expired.push(tender)
-    } else {
-      open.push({ tender, closingDate })
-    }
+    const info = await fetchTenderClosing(tender.tenderId)
+    await delay(CLOSING_CHECK_DELAY_MS)
+    const closingDate = info.closingDate ?? parseClosingFromText(`${tender.title} ${tender.description}`)
+    const reason = closedBeforeAiReason(
+      {
+        adjudicated: info.isAdjudicated,
+        detailFetched: info.detailFetched,
+        closing: closingDate,
+        publicationDate: tender.publicationDate,
+      },
+      now
+    )
+    if (reason) closed.push({ tender, reason })
+    else open.push({ tender, closingDate })
   }
+  return { open, closed }
+}
 
-  // Nearest closing first; unknown closing dates go last.
-  open.sort((a, b) => {
+/**
+ * First-run cap: the still-open tenders are prioritised by nearest closing and
+ * capped; the overflow beyond the cap is retried next run. Unknown closing
+ * dates go last.
+ */
+function capFirstRun(open: OpenCandidate[]): { selected: NormalizedTender[]; overflow: NormalizedTender[] } {
+  const sorted = [...open].sort((a, b) => {
     if (a.closingDate && b.closingDate) return a.closingDate.getTime() - b.closingDate.getTime()
     if (a.closingDate) return -1
     if (b.closingDate) return 1
     return 0
   })
-
-  const selected = open.slice(0, FIRST_RUN_MAX_TO_CLASSIFY).map((o) => o.tender)
-  const overflow = open.slice(FIRST_RUN_MAX_TO_CLASSIFY).map((o) => o.tender)
-  console.log(
-    `[CRIBAL][PIPELINE] primera corrida: ${open.length} abiertas, cerradas=${expired.length} adjudicadas=${adjudicated.length}, ${overflow.length} fuera del tope de ${FIRST_RUN_MAX_TO_CLASSIFY}`
-  )
-  return { selected, overflow, expired, adjudicated }
+  return {
+    selected: sorted.slice(0, FIRST_RUN_MAX_TO_CLASSIFY).map((o) => o.tender),
+    overflow: sorted.slice(FIRST_RUN_MAX_TO_CLASSIFY).map((o) => o.tender),
+  }
 }
 
 /**
@@ -525,49 +544,48 @@ async function runPipelineForCompany(companyId: string, options: PipelineOptions
       )
     }
 
-    // 7d-bis. First run only: enrich to learn closing dates, then classify every
-    // new tender up to the cap (nearest closing first) — open and closed alike,
-    // so none reaches the user without a verdict. Anything beyond the cap is left
-    // "sin clasificar" and retried next run (never silently dropped). Later runs
-    // classify every new tender, as before.
+    // 7d-bis. Every run: drop the new candidates whose call is already closed
+    // (awarded, closing past, or undated and older than 21 days) before the AI —
+    // the same rule the digest applies, so no tokens go to calls nobody can bid
+    // on. They are audited but do NOT make the run PARTIAL. The first run then
+    // classifies the open ones up to the cap (nearest closing first); anything
+    // beyond is left "sin clasificar" and retried next run (never dropped).
     let tendersToClassify = newTenders
     const firstRunOverflow: NormalizedTender[] = []
-    if (firstRun && newTenders.length > 0) {
-      const { selected, overflow, expired, adjudicated } =
-        await selectFirstRunActiveTenders(newTenders)
-      tendersToClassify = selected
-      itemsExpired += expired.length + adjudicated.length
-      // Closed / awarded tenders are dropped (not sent to AI, never a new
-      // opportunity). They are audited but do NOT make the run PARTIAL.
-      for (const tender of expired) {
+    let skippedClosedBeforeAi = 0
+    if (newTenders.length > 0) {
+      const { open, closed } = await splitClosedBeforeAi(newTenders, new Date())
+      skippedClosedBeforeAi = closed.length
+      itemsExpired += closed.length
+      for (const { tender, reason } of closed) {
         await saveRawPublication(
           run.id,
           tender,
           rawByOpportunityId.get(tender.opportunityId),
-          'vencida',
-          'Primera corrida: cierre ya pasado; no se envía a la IA'
+          reason === 'adjudicada' ? 'adjudicada' : 'vencida',
+          CLOSED_BEFORE_AI_NOTE[reason]
         )
       }
-      for (const tender of adjudicated) {
-        await saveRawPublication(
-          run.id,
-          tender,
-          rawByOpportunityId.get(tender.opportunityId),
-          'adjudicada',
-          'Primera corrida: ya adjudicada; no se envía a la IA'
-        )
+      if (firstRun) {
+        const { selected, overflow } = capFirstRun(open)
+        tendersToClassify = selected
+        for (const tender of overflow) {
+          firstRunOverflow.push(tender)
+          await saveRawPublication(
+            run.id,
+            tender,
+            rawByOpportunityId.get(tender.opportunityId),
+            'sin_clasificar',
+            'Primera corrida: fuera del tope de clasificación; se reintenta en la próxima corrida'
+          )
+        }
+      } else {
+        tendersToClassify = open.map((o) => o.tender)
       }
-      // Open tenders beyond the cap are retried next run (kept "sin clasificar").
-      for (const tender of overflow) {
-        firstRunOverflow.push(tender)
-        await saveRawPublication(
-          run.id,
-          tender,
-          rawByOpportunityId.get(tender.opportunityId),
-          'sin_clasificar',
-          'Primera corrida: fuera del tope de clasificación; se reintenta en la próxima corrida'
-        )
-      }
+      const byReason = (r: ClosedBeforeAiReason) => closed.filter((c) => c.reason === r).length
+      console.log(
+        `[CRIBAL][PIPELINE] empresa=${company.companyName} cerradas_por_ficha=${skippedClosedBeforeAi} (adjudicadas=${byReason('adjudicada')} vencidas=${byReason('vencida')} sin_fecha_antiguas=${byReason('sin_fecha_antigua')}) abiertas=${open.length}${firstRun ? ` fuera_del_tope=${firstRunOverflow.length}` : ''}`
+      )
     }
 
     // 7e. Passed all filters — sent to AI.
@@ -732,7 +750,7 @@ async function runPipelineForCompany(companyId: string, options: PipelineOptions
     // Funnel: one line per company/run so the whole pipeline is visible at a
     // glance (raw → date → keyword/exclusion → stage gate → dedup → promote → AI).
     console.log(
-      `[CRIBAL][PIPELINE] empresa=${company.companyName} crudos=${items.length} fecha=${afterDate.length} keyword=${exclusionResult.passed.length} etapa=${stageGatePassed.length} ya_existentes=${duplicates.length + onboardingMatches.length} vencidas_adjudicadas=${itemsExpired} promovidas=${itemsPromoted} nuevas=${newTenders.length} a_ia=${tendersToClassify.length} guardadas=${savedOpportunities.length}`
+      `[CRIBAL][PIPELINE] empresa=${company.companyName} crudos=${items.length} fecha=${afterDate.length} keyword=${exclusionResult.passed.length} etapa=${stageGatePassed.length} ya_existentes=${duplicates.length + onboardingMatches.length} skipped_closed_before_ai=${itemsExpired} promovidas=${itemsPromoted} nuevas=${newTenders.length} a_ia=${tendersToClassify.length} guardadas=${savedOpportunities.length}`
     )
 
     // 11b. Ingest failed tenders (desiertas / ofertas rechazadas) and recompute
@@ -838,6 +856,16 @@ async function runPipelineForCompany(companyId: string, options: PipelineOptions
       }
     }
     const relevantForEmail = freshRelevant.filter((o) => isOpportunityStillOpen(o, digestNow))
+    // MAIL1.3: "Guardadas" counts only the saved opportunities still open after
+    // the enrichment (an awarded or expired one is not a result of the run).
+    const savedIds = new Set(savedOpportunities.map((o) => o.id))
+    const savedStillOpen = relevantForEmail.filter((o) => savedIds.has(o.id)).length
+    if (savedStillOpen !== savedOpportunities.length) {
+      await prisma.run.update({ where: { id: run.id }, data: { opportunitiesSaved: savedStillOpen } })
+      console.log(
+        `[CRIBAL][PIPELINE] empresa=${company.companyName} guardadas_abiertas=${savedStillOpen} (de ${savedOpportunities.length} guardadas; el resto se cerró al enriquecer)`
+      )
+    }
     console.log(
       `[CRIBAL][PIPELINE] empresa=${company.companyName} relevantes=${relevantForEmail.length} (de ${relevantOpportunities.length} guardadas/promovidas, tras enriquecimiento)`
     )

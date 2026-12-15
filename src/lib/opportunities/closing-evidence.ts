@@ -94,3 +94,42 @@ export function staleOpenReason(
   if (unknownClosingDecision(opp, now) === 'close') return 'sin fecha y antigua'
   return null
 }
+
+/** Why a candidate is dropped before the AI because the call is already closed. */
+export type ClosedBeforeAiReason = 'adjudicada' | 'vencida' | 'sin_fecha_antigua'
+
+/** What we know about a candidate's closing before classifying it. */
+export interface ClosingEvidence {
+  /** The ARCE detail page shows a resolution (adjudicada, desierta, …). */
+  adjudicated: boolean
+  /** The detail page answered; on an ARCE miss "no date" proves nothing. */
+  detailFetched: boolean
+  /** "Recepción de ofertas hasta" from the detail page, else from the RSS text (wall time). */
+  closing: Date | null
+  publicationDate: Date | null
+}
+
+/**
+ * MAIL1.3: the same rule the digest applies, used before spending AI tokens on
+ * a candidate — drop it when it is already awarded, its closing date is past,
+ * or it has no closing date and was published more than
+ * STALE_UNKNOWN_CLOSING_DAYS ago. Null means "classify it". A candidate whose
+ * detail page could not be read is never dropped for having no date.
+ */
+export function closedBeforeAiReason(evidence: ClosingEvidence, now: Date): ClosedBeforeAiReason | null {
+  if (evidence.adjudicated) return 'adjudicada'
+  if (evidence.closing) return isClosingInPast(evidence.closing, now) ? 'vencida' : null
+  if (!evidence.detailFetched) return null
+  const decision = unknownClosingDecision(
+    { status: 'NUEVA', closingDate: null, publicationDate: evidence.publicationDate },
+    now
+  )
+  return decision === 'close' ? 'sin_fecha_antigua' : null
+}
+
+/** Spanish note for the run's audit (RawPublication), per reason. */
+export const CLOSED_BEFORE_AI_NOTE: Record<ClosedBeforeAiReason, string> = {
+  adjudicada: 'Ya adjudicada; no se envía a la IA',
+  vencida: 'Cierre de ofertas ya pasado; no se envía a la IA',
+  sin_fecha_antigua: `Sin fecha de cierre y publicada hace más de ${STALE_UNKNOWN_CLOSING_DAYS} días; no se envía a la IA`,
+}

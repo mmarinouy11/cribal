@@ -3,7 +3,7 @@ import { mkdirSync, writeFileSync } from 'node:fs'
 import { join } from 'node:path'
 import { prisma } from '../db/prisma'
 import { prepareDigest } from '../email/digest'
-import { decisionLabel, digestSkipLogLine } from '../email/digest-rules'
+import { decisionLabelFor, digestSkipLogLine } from '../email/digest-rules'
 import { buildMorningBatches, buildMorningHtml, buildMorningSubject, buildMorningText, morningCompanies, morningUnsubscribeTarget } from '../email/morning'
 import { unsubscribeUrl } from '../email/unsubscribe'
 
@@ -58,7 +58,7 @@ async function main(): Promise<void> {
     const saved = lastRun ? await prisma.opportunity.findMany({ where: { companyId, runId: lastRun.id } }) : []
     const digest = await prepareDigest(saved, [], company, lastRun?.id ?? 'preview', [], now, { force })
     console.log(`\n[MAIL-PREVIEW] Resumen diario (última corrida: ${lastRun ? lastRun.startedAt.toISOString() : '—'}, ${saved.length} oportunidad(es) guardada(s))`)
-    console.log(`  Se enviaría: ${decisionLabel(digest.decision)}`)
+    console.log(`  Se enviaría: ${decisionLabelFor(digest.decision, digest.ruleInput)}`)
     if (!digest.decision.send) {
       console.log(`  ${digestSkipLogLine(company.id, digest.ruleInput)}`)
       if (force) console.log('  --force: se renderiza igual')

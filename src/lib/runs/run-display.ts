@@ -135,3 +135,13 @@ export function runFunnelStages(
     { key: 'guardados', label: 'Guardados', count: run.opportunitiesSaved, tone: 'keep' },
   ]
 }
+
+/**
+ * MAIL1.3: next to "Guardadas" in Ejecuciones — "· 3 ya cerradas (no se
+ * analizaron)" for the candidates dropped before the AI because the call was
+ * already closed (itemsExpired); null when there were none.
+ */
+export function closedBeforeAiLabel(count: number): string | null {
+  if (count <= 0) return null
+  return count === 1 ? '· 1 ya cerrada (no se analizó)' : `· ${count} ya cerradas (no se analizaron)`
+}

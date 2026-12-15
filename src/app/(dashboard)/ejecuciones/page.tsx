@@ -6,7 +6,7 @@ import { RunsTable, type RunRowData } from '@/components/runs/runs-table'
 import { getDashboardScope, getPageContext, tryActiveCompanyScope } from '@/lib/authz/request-context'
 import { scopedWhere } from '@/lib/authz/guards'
 import { NoAccess } from '@/components/ui/no-access'
-import { deriveRunType, runFunnelStages, RUN_TYPE_LABEL } from '@/lib/runs/run-display'
+import { closedBeforeAiLabel, deriveRunType, runFunnelStages, RUN_TYPE_LABEL } from '@/lib/runs/run-display'
 
 const PAGE_SIZE = 20
 
@@ -68,6 +68,7 @@ export default async function RunsPage({
     typeLabel: RUN_TYPE_LABEL[deriveRunType(run)],
     newInPeriod: run.itemsAfterDateFilter,
     saved: run.opportunitiesSaved,
+    closedBeforeAiLabel: closedBeforeAiLabel(run.itemsExpired),
     funnel: runFunnelStages(run, { duplicates: duplicatesByRun.get(run.id) ?? 0 }),
     companyName: consolidated ? (nameOf.get(run.companyId) ?? '—') : undefined,
   }))
