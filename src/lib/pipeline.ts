@@ -12,6 +12,7 @@ import { normalize, type NormalizedTender } from './pipeline/normalizer'
 import { filterByDate } from './pipeline/dateFilter'
 import { filterByKeywords } from './pipeline/keywordFilter'
 import { filterExclusions } from './pipeline/exclusionFilter'
+import { runTriage, triageConfig, triagePromotedReason, triageRejectedReason } from './pipeline/triage'
 import { applyStageGate, type StageGateResult } from './pipeline/stageGate'
 import { parseClosingFromText } from './pipeline/generic-text'
 import {
@@ -83,6 +84,16 @@ function summarizeFeedFailures(errors: { feed: string; error: string }[]): strin
   return errors.map((e) => `${e.feed}: ${e.error}`).join(' | ')
 }
 
+// CRIBA2: tenders the cheap-model triage promoted carry "Triage: promovido —
+// <motivo>" in front of whatever reason their later stage records.
+const triageNotes = new WeakMap<NormalizedTender, string>()
+
+function withTriageNote(tender: NormalizedTender, reason: string | null): string | null {
+  const note = triageNotes.get(tender)
+  if (!note) return reason
+  return reason ? `${note} · ${reason}` : note
+}
+
 /** Persist a RawPublication for a tender, swallowing save errors per item. */
 async function saveRawPublication(
   runId: string,
@@ -99,7 +110,7 @@ async function saveRawPublication(
         rawRssItem: (rawItem ?? {}) as unknown as Prisma.InputJsonValue,
         normalized: tender as unknown as Prisma.InputJsonValue,
         filterResult,
-        filterReason,
+        filterReason: withTriageNote(tender, filterReason),
       },
     })
     return created.id
@@ -355,13 +366,72 @@ async function runPipelineForCompany(companyId: string, options: PipelineOptions
       company.excludedKeywords,
       { itemsByTenderId: matchData, catalogArticleIds: company.catalogArticleIds }
     )
+
+    // 7a-bis. Triage (CRIBA2): the keyword-rejected tenders that no exclusion
+    // drops go, in batches, to a cheap model with the company profile; the ones
+    // it flags (up to TRIAGE_MAX_PROMOTED) continue the normal flow — stage
+    // gate, full AI analysis, score threshold. A failure only skips the triage.
+    // Not worth a slot: tenders the company already has, or whose RSS text
+    // already shows a past closing (both are dropped later anyway).
+    const triage = triageConfig()
+    const notExcluded = triage.enabled
+      ? filterExclusions(
+          keywordResult.rejected.map((r) => r.tender),
+          company.excludedProducts,
+          company.relevantKeywords,
+          matchData
+        ).passed
+      : []
+    const knownIds = new Set(
+      notExcluded.length > 0
+        ? (
+            await prisma.opportunity.findMany({
+              where: { companyId: company.id, opportunityId: { in: notExcluded.map((t) => t.opportunityId) } },
+              select: { opportunityId: true },
+            })
+          ).map((o) => o.opportunityId)
+        : []
+    )
+    const triageNow = new Date()
+    const triageEligible = notExcluded.filter((t) => {
+      if (knownIds.has(t.opportunityId)) return false
+      const closing = parseClosingFromText(`${t.title} ${t.description}`)
+      return !(closing && isClosingInPast(closing, triageNow))
+    })
+    const triageOutcome = await runTriage(
+      company,
+      triageEligible.map((tender) => ({ tender, data: matchData.get(tender.tenderId) })),
+      triage
+    )
+    const triagePromoted = triageOutcome.promoted.map((p) => p.candidate.tender)
+    for (const { candidate, reason } of triageOutcome.promoted) {
+      triageNotes.set(candidate.tender, triagePromotedReason(reason))
+    }
+    const promotedIds = new Set(triagePromoted.map((t) => t.opportunityId))
+    const eligibleIds = new Set(triageEligible.map((t) => t.opportunityId))
+    const overCapIds = new Set(triageOutcome.overCap.map((p) => p.candidate.tender.opportunityId))
+    const uncheckedIds = new Set(triageOutcome.unchecked.map((c) => c.tender.opportunityId))
+    if (triageEligible.length > 0) {
+      console.log(
+        `[CRIBAL][TRIAGE] empresa=${company.companyName} modelo=${triage.model} candidatos=${triageEligible.length} tandas=${triageOutcome.batches} fallidas=${triageOutcome.failedBatches} promovidos=${triagePromoted.length} fuera_del_tope=${triageOutcome.overCap.length}`
+      )
+    }
     for (const { tender, reason } of keywordResult.rejected) {
+      if (promotedIds.has(tender.opportunityId)) continue
+      const id = tender.opportunityId
+      const finalReason = !eligibleIds.has(id)
+        ? reason
+        : triageRejectedReason(
+            reason,
+            overCapIds.has(id) ? 'fuera_del_tope' : uncheckedIds.has(id) ? 'sin_triage' : 'no_promovido',
+            triage.maxPromoted
+          )
       await saveRawPublication(
         run.id,
         tender,
         rawByOpportunityId.get(tender.opportunityId),
         'keyword_rechazado',
-        reason
+        finalReason
       )
     }
 
@@ -372,6 +442,8 @@ async function runPipelineForCompany(companyId: string, options: PipelineOptions
       company.relevantKeywords,
       matchData
     )
+    // Triage-promoted tenders already passed the exclusions above.
+    exclusionResult.passed.push(...triagePromoted)
     for (const { tender, reason } of exclusionResult.rejected) {
       await saveRawPublication(
         run.id,
@@ -613,7 +685,7 @@ async function runPipelineForCompany(companyId: string, options: PipelineOptions
     await prisma.run.update({
       where: { id: run.id },
       data: {
-        itemsAfterKeyword: keywordResult.passed.length,
+        itemsAfterKeyword: keywordResult.passed.length + triagePromoted.length,
         itemsAfterStageGate: stageGatePassed.length,
         itemsSentToAi: tendersToClassify.length,
       },
@@ -725,7 +797,7 @@ async function runPipelineForCompany(companyId: string, options: PipelineOptions
               where: { id: rawPubId },
               data: {
                 filterResult: 'guardado',
-                filterReason: `Relevante (score ${result.score}): ${result.summary}`,
+                filterReason: withTriageNote(tender, `Relevante (score ${result.score}): ${result.summary}`),
               },
             })
           }
@@ -740,7 +812,7 @@ async function runPipelineForCompany(companyId: string, options: PipelineOptions
         await prisma.rawPublication.update({
           where: { id: rawPubId },
           data: {
-            filterReason: `Descartado por IA (score ${result.score} < ${company.minimumScore}): ${result.summary}`,
+            filterReason: withTriageNote(tender, `Descartado por IA (score ${result.score} < ${company.minimumScore}): ${result.summary}`),
           },
         })
       }
@@ -758,7 +830,7 @@ async function runPipelineForCompany(companyId: string, options: PipelineOptions
     // Funnel: one line per company/run so the whole pipeline is visible at a
     // glance (raw → date → keyword/exclusion → stage gate → dedup → promote → AI).
     console.log(
-      `[CRIBAL][PIPELINE] empresa=${company.companyName} crudos=${items.length} fecha=${afterDate.length} keyword=${exclusionResult.passed.length} etapa=${stageGatePassed.length} ya_existentes=${duplicates.length + onboardingMatches.length} skipped_closed_before_ai=${itemsExpired} promovidas=${itemsPromoted} nuevas=${newTenders.length} a_ia=${tendersToClassify.length} guardadas=${savedOpportunities.length}`
+      `[CRIBAL][PIPELINE] empresa=${company.companyName} crudos=${items.length} fecha=${afterDate.length} keyword=${exclusionResult.passed.length} triage=+${triagePromoted.length} etapa=${stageGatePassed.length} ya_existentes=${duplicates.length + onboardingMatches.length} skipped_closed_before_ai=${itemsExpired} promovidas=${itemsPromoted} nuevas=${newTenders.length} a_ia=${tendersToClassify.length} guardadas=${savedOpportunities.length}`
     )
 
     // 11b. Ingest failed tenders (desiertas / ofertas rechazadas) and recompute
