@@ -3,7 +3,8 @@
 import assert from 'node:assert/strict'
 import test from 'node:test'
 import { OpportunityStatus, type CompanyConfig, type Opportunity } from '@prisma/client'
-import { buildDigestHtml, buildDigestText, buildSubject, digestSkipReason } from '@/lib/email/digest'
+import { buildDigestHtml, buildDigestText, buildSubject } from '@/lib/email/digest'
+import { shouldSendDigest } from '@/lib/email/digest-rules'
 import {
   buildMorningBatches,
   buildMorningHtml,
@@ -67,8 +68,9 @@ test('digest "Resultados": after Próximos cierres, html and text; no section wh
 })
 
 test('digest: results alone are worth an e-mail, and the subject counts them', () => {
-  assert.equal(digestSkipReason({ relevant: 0, others: 0, closings: 0, gestiones: 0, results: 1, onlyWhenRelevant: true }), null)
-  assert.notEqual(digestSkipReason({ relevant: 0, others: 0, closings: 0, gestiones: 0, results: 0, onlyWhenRelevant: false }), null)
+  const none = { relevant: 0, others: 0, niches: 0, gestiones: 0, results: 0, closings: [], now }
+  assert.deepEqual(shouldSendDigest({ ...none, results: 1 }), { send: true, reasons: ['results'] })
+  assert.equal(shouldSendDigest(none).send, false)
   assert.equal(
     buildSubject('Visuar Uruguay', { relevant: 0, newCount: 0, closings: 1, gestiones: 0, results: 2 }),
     'Cribal · Visuar Uruguay — 1 cierre próximo · 2 resultados'

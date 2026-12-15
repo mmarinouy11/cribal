@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict'
 import test from 'node:test'
 import { OpportunityStatus, type CompanyConfig, type Opportunity } from '@prisma/client'
-import { buildDigestHtml, buildDigestText, buildSubject, digestSkipReason, upcomingClosings } from '../digest'
+import { buildDigestHtml, buildDigestText, buildSubject, upcomingClosings } from '../digest'
 import { dueGestiones, dueLabel, type GestionSource } from '../gestiones'
 import { opportunityShortRef } from '@/lib/opportunities/opportunity-labels'
 import type { StoredConditions } from '@/lib/tender-conditions/stored'
@@ -114,15 +114,6 @@ test('subject: what the e-mail carries, never a countdown', () => {
     'Cribal · Visuar Uruguay — 1 llamado nuevo · 1 gestión por vencer'
   )
   assert.equal(buildSubject('Visuar Uruguay', { relevant: 0, newCount: 0, closings: 1, gestiones: 0 }), 'Cribal · Visuar Uruguay — 1 cierre próximo')
-})
-
-test('nothing in any section → no e-mail; "only relevant" mode still sends what is due', () => {
-  const none = { relevant: 0, others: 0, closings: 0, gestiones: 0, onlyWhenRelevant: false }
-  assert.ok(digestSkipReason(none))
-  assert.equal(digestSkipReason({ ...none, others: 2 }), null)
-  assert.ok(digestSkipReason({ ...none, others: 2, onlyWhenRelevant: true }))
-  assert.equal(digestSkipReason({ ...none, gestiones: 1, onlyWhenRelevant: true }), null)
-  assert.equal(digestSkipReason({ ...none, closings: 1 }), null)
 })
 
 test('order: new opportunities, then próximos cierres, then gestiones (html and text)', () => {
