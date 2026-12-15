@@ -38,7 +38,7 @@ const company = { companyName: 'RR Etiquetas' } as unknown as CompanyConfig
 
 test('digest text is present and carries the main Cribal + ARCE links', () => {
   const opp = opportunity({})
-  const text = buildDigestText([opp], [], [opp], [], company, '30 de noviembre', 1, { now })
+  const text = buildDigestText([opp], [opp], [], company, '30 de noviembre', { now })
   assert.ok(text.length > 0)
   assert.ok(text.includes('RR Etiquetas'))
   assert.ok(text.includes('Cierra hoy'))
@@ -110,6 +110,6 @@ test('reset-link text carries the single-use URL', () => {
 test('digest: a relevant opportunity without closing date says so, never as a normal call', () => {
   const now = new Date('2026-12-07T12:00:00Z')
   const opp = opportunity({ closingDate: null })
-  const text = buildDigestText([opp], [], [], [], company, '7 de diciembre', 1, { now })
+  const text = buildDigestText([opp], [], [], company, '7 de diciembre', { now })
   assert.ok(text.includes('Sin fecha de cierre informada · verificá en ARCE'), text)
 })

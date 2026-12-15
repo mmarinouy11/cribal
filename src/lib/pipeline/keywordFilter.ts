@@ -1,5 +1,6 @@
 import type { NormalizedTender } from './normalizer'
-import { normalizeForMatch } from '@/lib/text/normalize'
+import { compileTerms, type MatchTerm } from '@/lib/text/keyword-match'
+import { findTermIn, tenderMatchText, type TenderMatchData } from './match-text'
 
 export interface KeywordFilterResult {
   passed: NormalizedTender[]
@@ -13,12 +14,29 @@ export interface TenderItemsForMatch {
 }
 
 export interface KeywordFilterOptions {
-  // Item names + article codes for GENERIC tenders only (keyed by tenderId). The
-  // caller omits non-generic tenders, so existing behavior is unchanged for them.
-  itemsByTenderId?: Map<string, TenderItemsForMatch>
+  // What the shared ingestion stored for each tender (items, article codes,
+  // object), keyed by tenderId. A tender without an entry is matched on its RSS
+  // text alone.
+  itemsByTenderId?: Map<string, TenderMatchData>
   // The company's catalog article ids chosen in onboarding; an item whose article
-  // code is in this set counts as a keyword hit (generic tenders with items only).
+  // code is in this set counts as a keyword hit (tenders with items only).
   catalogArticleIds?: number[]
+}
+
+/** Why a tender passes the keyword filter: a term and where it was found, or a catalog article code. */
+export type KeywordHit = { term: string; place: 'object' | 'item' } | { catalogCode: string }
+
+/** The keyword hit of one tender (CRIBA2 matcher and match text), or null. Pure. */
+export function keywordHit(
+  tender: NormalizedTender,
+  relevant: readonly MatchTerm[],
+  extra: TenderMatchData | undefined,
+  catalogArticleIds: ReadonlySet<string>
+): KeywordHit | null {
+  const found = findTermIn(relevant, tenderMatchText(tender, extra))
+  if (found) return { term: found.term.term, place: found.place }
+  const code = extra && catalogArticleIds.size > 0 ? extra.articleCodes.find((c) => catalogArticleIds.has(c)) : undefined
+  return code ? { catalogCode: code } : null
 }
 
 /**
@@ -34,13 +52,13 @@ export function filterByKeywords(
   _additionalExcluded: string[],
   options: KeywordFilterOptions = {}
 ): KeywordFilterResult {
-  const itemsByTenderId = options.itemsByTenderId ?? new Map<string, TenderItemsForMatch>()
+  const itemsByTenderId = options.itemsByTenderId ?? new Map<string, TenderMatchData>()
   const catalogArticleIds = new Set((options.catalogArticleIds ?? []).map((id) => String(id)))
-  // Normalize keywords diacritic- and plural/singular-insensitively, so
-  // "bicicleta electrica" matches "bicicleta eléctrica" and "etiquetas
-  // autoadhesivas" matches "etiqueta autoadhesiva de vinilo". The same
-  // normalization is applied to the text below, so both sides are stemmed alike.
-  const relevant = relevantKeywords.map(normalizeForMatch).filter(Boolean)
+  // Token matching (CRIBA2): accent- and simple-plural-insensitive, whole words
+  // only, phrases with only connector words between their terms — see
+  // keyword-match.ts. "pan" no longer hits "Pando"; "desarrollo software" hits
+  // "Desarrollo de software".
+  const relevant = compileTerms(relevantKeywords)
 
   // No company keywords → do not filter; let the AI classifier decide.
   if (relevant.length === 0) {
@@ -54,21 +72,12 @@ export function filterByKeywords(
   const rejected: { tender: NormalizedTender; reason: string }[] = []
 
   for (const tender of tenders) {
-    // For generic tenders the second pass stored the real items; widen the
-    // haystack with their names so "etiquetas autoadhesivas" matches a tender
-    // whose RSS text only said "artículos de almacenes". Non-generic tenders have
-    // no entry here, so their matching is unchanged.
-    const extra = itemsByTenderId.get(tender.tenderId)
-    const itemText = extra ? ` ${extra.itemNames.join(' ')}` : ''
-    const haystack = normalizeForMatch(`${tender.title} ${tender.description}${itemText}`)
-
-    let matches = relevant.some((keyword) => haystack.includes(keyword))
-
-    // An article code the company picked in its catalog counts as a keyword hit
-    // (generic tenders with items only).
-    if (!matches && extra && catalogArticleIds.size > 0) {
-      matches = extra.articleCodes.some((code) => catalogArticleIds.has(code))
-    }
+    // CRIBA2: search the object (title without "Tipo N/AAAA - Organismo |
+    // Unidad", the detail object, the RSS description) and each item name —
+    // never the buyer or the procedure type (see match-text.ts).
+    // An article code the company picked in its catalog also counts as a hit
+    // (tenders with items only).
+    const matches = keywordHit(tender, relevant, itemsByTenderId.get(tender.tenderId), catalogArticleIds) !== null
 
     if (matches) {
       passed.push(tender)

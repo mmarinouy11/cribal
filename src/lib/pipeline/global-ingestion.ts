@@ -8,6 +8,7 @@ import { normalize } from './normalizer'
 import { aiCacheKey } from './ai-cache-key'
 import { isGenericText, parseClosingFromText } from './generic-text'
 import type { TenderItemsForMatch } from './keywordFilter'
+import type { TenderMatchData } from './match-text'
 import { extractBuyObject, parseTenderDetail, type TenderItem } from '../scraper/arce-parser'
 
 // Shared, company-independent ingestion. The daily pipeline downloads each ARCE
@@ -455,6 +456,31 @@ export async function loadGenericTenderItems(
       itemNames: items.map((item) => item.name).filter(Boolean),
       articleCodes: row.articleCodes,
     })
+  }
+  return result
+}
+
+/**
+ * CRIBA2: what the shared ingestion stored for EVERY tender of the run (not only
+ * generic ones) — item names, article codes and the detail object — for the
+ * keyword and exclusion match text. A tender not yet in global_tenders, or
+ * without detail, has no entry (it is matched on its RSS text). One query.
+ */
+export async function loadTenderMatchData(
+  tenders: { tenderId: string }[]
+): Promise<Map<string, TenderMatchData>> {
+  const result = new Map<string, TenderMatchData>()
+  const ids = [...new Set(tenders.map((t) => t.tenderId).filter(Boolean))]
+  if (ids.length === 0) return result
+  const rows = await prisma.globalTender.findMany({
+    where: { tenderId: { in: ids } },
+    select: { tenderId: true, tenderItems: true, articleCodes: true, objectDescription: true },
+  })
+  for (const row of rows) {
+    const items = (row.tenderItems as unknown as TenderItem[] | null) ?? []
+    const itemNames = items.map((item) => item.name).filter(Boolean)
+    if (itemNames.length === 0 && row.articleCodes.length === 0 && !row.objectDescription) continue
+    result.set(row.tenderId, { itemNames, articleCodes: row.articleCodes, objectDescription: row.objectDescription })
   }
   return result
 }

@@ -16,10 +16,10 @@ const at = (iso: string) => new Date(`${iso}-03:00`)
 const wall = (iso: string) => new Date(`${iso}:00Z`)
 // Monday 14/12/2026 12:00, the criba.
 const monday = at('2026-12-14T12:00')
-const none = (now: Date = monday): DigestRuleInput => ({ relevant: 0, others: 0, niches: 0, gestiones: 0, results: 0, closings: [], now })
+const none = (now: Date = monday): DigestRuleInput => ({ relevant: 0, niches: 0, gestiones: 0, results: 0, closings: [], now })
 
-test('only other new tenders and niches → no e-mail', () => {
-  assert.deepEqual(shouldSendDigest({ ...none(), others: 3, niches: 2 }), { send: false, reasons: [] })
+test('only niches → no e-mail', () => {
+  assert.deepEqual(shouldSendDigest({ ...none(), niches: 2 }), { send: false, reasons: [] })
 })
 
 test('one new relevant opportunity → sent', () => {
@@ -52,19 +52,19 @@ test('one result → sent; only gestiones → not', () => {
 })
 
 test('real 14/12, Malu panadería: 2 others + a closing in 2 business days + 1 niche → sent for closing_soon', () => {
-  const malu = { ...none(), others: 2, niches: 1, closings: [wall('2026-12-16T11:00')] }
+  const malu = { ...none(), niches: 1, closings: [wall('2026-12-16T11:00')] }
   assert.deepEqual(shouldSendDigest(malu), { send: true, reasons: ['closing_soon'] })
 })
 
 test('real 14/12, Visuar: 1 other + a closing tomorrow + 2 results → sent', () => {
-  const visuar = { ...none(), others: 1, results: 2, closings: [wall('2026-12-15T10:00')] }
+  const visuar = { ...none(), results: 2, closings: [wall('2026-12-15T10:00')] }
   assert.deepEqual(shouldSendDigest(visuar), { send: true, reasons: ['closing_soon', 'results'] })
 })
 
 test('logs and the mail:preview label', () => {
   const id = '5c956c23-aa85-4e03-aa04-7e9d92f0b752'
-  const skip = { ...none(), others: 2, niches: 1, closings: [wall('2026-12-21T10:00')] }
-  assert.equal(digestSkipLogLine(id, skip), '[digest] skip company=5c956c23 reason=no_trigger (otros=2, nichos=1, cierres>2d=1)')
+  const skip = { ...none(), niches: 1, closings: [wall('2026-12-21T10:00')] }
+  assert.equal(digestSkipLogLine(id, skip), '[digest] skip company=5c956c23 reason=no_trigger (nichos=1, gestiones=0, cierres>2d=1)')
   assert.equal(
     digestSendLogLine(id, { send: true, reasons: ['relevant', 'closing_soon'] }),
     '[digest] send company=5c956c23 triggers=relevant,closing_soon'
@@ -74,8 +74,8 @@ test('logs and the mail:preview label', () => {
 })
 
 // MAIL1.3: "Enviar el resumen diario aunque no haya nada urgente".
-test('always on with only other new tenders → sent (always_on)', () => {
-  const decision = shouldSendDigest({ ...none(), others: 1, alwaysOn: true })
+test('always on with only a niche → sent (always_on)', () => {
+  const decision = shouldSendDigest({ ...none(), niches: 1, alwaysOn: true })
   assert.deepEqual(decision, { send: true, reasons: ['always_on'] })
   assert.equal(decisionLabel(decision), 'sí (always_on)')
 })
@@ -87,9 +87,9 @@ test('always on with nothing in any section → not sent', () => {
   assert.equal(digestSkipLogLine('5c956c23-aaaa', empty), '[digest] skip company=5c956c23 reason=empty (always_on sin contenido)')
 })
 
-test('always off (default) with only other new tenders → not sent (rule B unchanged)', () => {
-  assert.deepEqual(shouldSendDigest({ ...none(), others: 1, alwaysOn: false }), { send: false, reasons: [] })
-  assert.deepEqual(shouldSendDigest({ ...none(), others: 1 }), { send: false, reasons: [] })
+test('always off (default) with only a niche → not sent (rule B unchanged)', () => {
+  assert.deepEqual(shouldSendDigest({ ...none(), niches: 1, alwaysOn: false }), { send: false, reasons: [] })
+  assert.deepEqual(shouldSendDigest({ ...none(), niches: 1 }), { send: false, reasons: [] })
 })
 
 test('always on: gestiones, niches or a far closing alone also send it; rule B reasons win when present', () => {

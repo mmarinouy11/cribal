@@ -100,3 +100,19 @@ test('an article code in the company catalog counts as a keyword hit', () => {
   })
   assert.equal(passed.length, 1)
 })
+
+test('CRIBA2: the keyword filter matches whole words (Malu "pan" vs Pando / PANEL / panceta)', () => {
+  const tenders = [
+    tender('Compra Directa 10/2026 - Centro Auxiliar de Pando', 'Reactivos de laboratorio'),
+    tender('PANEL DE GENES'),
+    tender('Panceta y fiambres'),
+    tender('Pan y bizcochos para el comedor'),
+  ]
+  const { passed } = filterByKeywords(tenders, ['pan'], [])
+  assert.deepEqual(passed.map((t) => t.title), ['Pan y bizcochos para el comedor'])
+})
+
+test('CRIBA2: "desarrollo software" passes "Desarrollo de software" (Tenarai)', () => {
+  const { passed } = filterByKeywords([tender('Contratación de desarrollo de software')], ['desarrollo software'], [])
+  assert.equal(passed.length, 1)
+})

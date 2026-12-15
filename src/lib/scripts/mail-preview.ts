@@ -56,7 +56,7 @@ async function main(): Promise<void> {
       select: { id: true, startedAt: true },
     })
     const saved = lastRun ? await prisma.opportunity.findMany({ where: { companyId, runId: lastRun.id } }) : []
-    const digest = await prepareDigest(saved, [], company, lastRun?.id ?? 'preview', [], now, { force })
+    const digest = await prepareDigest(saved, company, lastRun?.id ?? 'preview', [], now, { force })
     console.log(`\n[MAIL-PREVIEW] Resumen diario (última corrida: ${lastRun ? lastRun.startedAt.toISOString() : '—'}, ${saved.length} oportunidad(es) guardada(s))`)
     console.log(`  Se enviaría: ${decisionLabelFor(digest.decision, digest.ruleInput)}`)
     if (!digest.decision.send) {

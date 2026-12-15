@@ -13,6 +13,7 @@ import { runAction, type ActionResult } from '@/lib/authz/action-result'
 import { requireOrgManager } from '@/lib/authz/request-context'
 import { publicAiCallLimited, RATE_LIMIT_MESSAGE } from '@/lib/public-limits'
 import { logAiError } from '@/lib/ai/errors'
+import { cleanProposal, PLIEGO_KEYWORD_RULES } from '@/lib/keywords/pliego-vocabulary'
 
 /**
  * Force feeds to family-level and drop anything that is not a family feed. ARCE
@@ -165,10 +166,12 @@ Ejemplos correctos:
 - Proveedor de alimentos: ["https://www.comprasestatales.gub.uy/consultas/rss/tipo-pub/ALL/familia/2"]
 - Empresa de limpieza: ["https://www.comprasestatales.gub.uy/consultas/rss/tipo-pub/ALL/familia/3"]
 
+${PLIEGO_KEYWORD_RULES}
+
 Respondé ÚNICAMENTE con un objeto JSON válido, sin markdown, sin texto adicional:
 {
-  "relevantKeywords": string[],     // 10-20 términos en español específicos para este rubro
-  "excludedKeywords": string[],     // 5-15 términos que claramente NO aplican
+  "relevantKeywords": string[],     // 40-60 keywords cortas en vocabulario de pliego (ver reglas arriba)
+  "excludedKeywords": string[],     // 10-15 términos que claramente NO aplican, sin chocar con las keywords
   "excludedProducts": string[],     // 0-5 marcas/productos específicos a excluir (puede ser [])
   "rssFeeds": string[],             // 1-3 URLs de feeds SOLO a nivel familia (…/tipo-pub/ALL/familia/{N})
   "minimumScore": number,           // Entre 6 y 8
@@ -229,9 +232,11 @@ function parseGeneratedConfig(text: string): GeneratedCompanyConfig {
   // Enforce family-level feeds in code, no matter what the model returned.
   const familyFeeds = toFamilyFeeds(stringArray(obj.rssFeeds))
 
+  // Same cleaning as companies:regen-keywords: dedupe, cap, no exclusion that collides with a keyword.
+  const cleaned = cleanProposal({ keywords: stringArray(obj.relevantKeywords), exclusions: stringArray(obj.excludedKeywords) })
   return {
-    relevantKeywords: stringArray(obj.relevantKeywords),
-    excludedKeywords: stringArray(obj.excludedKeywords),
+    relevantKeywords: cleaned.keywords,
+    excludedKeywords: cleaned.exclusions,
     excludedProducts: stringArray(obj.excludedProducts),
     rssFeeds: familyFeeds.length > 0 ? familyFeeds : SAFE_CONFIG_DEFAULTS.rssFeeds,
     minimumScore,
@@ -283,7 +288,7 @@ Generá la configuración óptima para detectar licitaciones relevantes para est
   const callModel = async (): Promise<string> => {
     const response = await getAnthropic().messages.create({
       model: CONFIG_MODEL,
-      max_tokens: 1024,
+      max_tokens: 3000,
       system: CONFIG_SYSTEM_PROMPT,
       messages: [{ role: 'user', content: userMessage }],
     })

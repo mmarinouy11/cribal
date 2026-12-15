@@ -3,7 +3,7 @@ import { getBusinessDaysUntilClosing } from '@/lib/urgency-utils'
 // MAIL1.2: when the daily digest is worth an e-mail ("rule B"). It goes out
 // only when something in it calls for action — a new relevant opportunity, a
 // call worked on closing within 2 business days, or a new opening record /
-// adjudication. Other new tenders, niches, gestiones and closings further away
+// adjudication. Niches, gestiones and closings further away
 // never send it on their own, but are still shown when it goes out. Pure.
 //
 // MAIL1.3: a company that turned on "Enviar el resumen diario aunque no haya
@@ -19,8 +19,6 @@ export const CLOSING_SOON_BUSINESS_DAYS = 2
 export interface DigestRuleInput {
   /** "Relevantes para postular". */
   relevant: number
-  /** "Otros llamados nuevos". */
-  others: number
   niches: number
   /** "Gestiones que vencen". */
   gestiones: number
@@ -56,7 +54,7 @@ export function shouldSendDigest(data: DigestRuleInput): DigestDecision {
 /** Whether any section of the digest would show something. */
 export function hasContent(data: DigestRuleInput): boolean {
   return (
-    data.relevant + data.others + data.niches + data.gestiones + data.results > 0 || data.closings.length > 0
+    data.relevant + data.niches + data.gestiones + data.results > 0 || data.closings.length > 0
   )
 }
 
@@ -71,13 +69,13 @@ export function digestSendLogLine(companyId: string, decision: DigestDecision): 
 }
 
 /**
- * "[digest] skip company=5c956c23 reason=no_trigger (otros=2, nichos=1, cierres>2d=1)";
+ * "[digest] skip company=5c956c23 reason=no_trigger (nichos=1, gestiones=0, cierres>2d=1)";
  * "reason=empty" when the company has "always" on but there is nothing to show.
  */
 export function digestSkipLogLine(companyId: string, data: DigestRuleInput): string {
   if (data.alwaysOn) return `[digest] skip company=${shortId(companyId)} reason=empty (always_on sin contenido)`
   const far = data.closings.filter((c) => !closesSoon(c, data.now)).length
-  return `[digest] skip company=${shortId(companyId)} reason=no_trigger (otros=${data.others}, nichos=${data.niches}, cierres>${CLOSING_SOON_BUSINESS_DAYS}d=${far})`
+  return `[digest] skip company=${shortId(companyId)} reason=no_trigger (nichos=${data.niches}, gestiones=${data.gestiones}, cierres>${CLOSING_SOON_BUSINESS_DAYS}d=${far})`
 }
 
 /** "sí (relevant, results)" / "no (sin disparadores)" — for mail:preview. */
