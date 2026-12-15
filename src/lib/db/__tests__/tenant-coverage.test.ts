@@ -58,6 +58,24 @@ test('RequirementCheck is a direct tenant model: multi-row queries need a tenant
   assert.equal(q({ where: { companyId: 'c1', opportunityId: 'o1' } }).ok, true)
 })
 
+test('MKT3b: offer reports and their lines are company data (never global), every multi-row query filtered', () => {
+  const schema = readFileSync(join(__dirname, '..', '..', '..', '..', 'prisma', 'schema.prisma'), 'utf8')
+  const models = modelsWithCompanyId(schema)
+  for (const model of ['OfferReport', 'OfferReportLine']) {
+    assert.ok(models.includes(model), `${model} has no companyId`)
+    assert.ok(DIRECT_TENANT_MODELS.has(model), `${model} is not a direct tenant model`)
+    assert.ok(!GLOBAL_MODELS.has(model), `${model} must not be global`)
+    for (const operation of ['findMany', 'findFirst', 'count', 'deleteMany', 'updateMany', 'aggregate']) {
+      const q = (args: unknown) => checkTenantQuery({ model, operation, args, unscoped: false })
+      assert.equal(q({ where: { opportunityId: 'o1' } }).ok, false, `${model}.${operation} without companyId`)
+      assert.equal(q({ where: { reportId: 'r1' } }).ok, false, `${model}.${operation} by report only`)
+      assert.equal(q({ where: { companyId: 'c1', reportId: 'r1' } }).ok, true, `${model}.${operation} scoped`)
+    }
+    // companyId: undefined never reaches the database, even unscoped.
+    assert.equal(checkTenantQuery({ model, operation: 'findMany', args: { where: { companyId: undefined } }, unscoped: true }).ok, false)
+  }
+})
+
 test('global models carry no companyId and are never tenant models (TenderConditions included)', () => {
   const schema = readFileSync(join(__dirname, '..', '..', '..', '..', 'prisma', 'schema.prisma'), 'utf8')
   const withCompany = new Set(modelsWithCompanyId(schema))

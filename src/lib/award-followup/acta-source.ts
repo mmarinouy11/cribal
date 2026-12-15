@@ -1,3 +1,4 @@
+import he from 'he'
 import { prisma } from '@/lib/db/prisma'
 import { extractDocumentText } from '@/lib/pliego/document-text'
 import { arceFetch } from '@/lib/scraper/arce-http'
@@ -29,20 +30,8 @@ export interface AclaracionEntry {
   url: string | null
 }
 
-const decode = (t: string) =>
-  t
-    .replace(/&nbsp;/gi, ' ')
-    .replace(/&amp;/gi, '&')
-    .replace(/&quot;/gi, '"')
-    .replace(/&#0?39;|&apos;/gi, "'")
-    .replace(/&lt;/gi, '<')
-    .replace(/&gt;/gi, '>')
-    .replace(/&aacute;/gi, 'á')
-    .replace(/&eacute;/gi, 'é')
-    .replace(/&iacute;/gi, 'í')
-    .replace(/&oacute;/gi, 'ó')
-    .replace(/&uacute;/gi, 'ú')
-    .replace(/&ntilde;/gi, 'ñ')
+/** Every HTML entity (&sol;, &amp;, &oacute;, &#39;…); non-breaking spaces read as plain spaces. */
+export const decode = (t: string) => he.decode(t).replace(/\u00a0/g, ' ')
 
 const absolute = (href: string) => (/^https?:\/\//i.test(href) ? href : `${ARCE_BASE}${href.startsWith('/') ? '' : '/'}${href}`)
 
@@ -62,15 +51,21 @@ export function isActaEntry(entry: Pick<AclaracionEntry, 'text'>): boolean {
 }
 
 const LINK = '\u0001'
+// "Aclaraciones:" as a section heading (not the "Aclaración" column of the
+// "Historial de cambios" modal, which repeats the same rows).
 const SECTION_START = />\s*Aclaraciones\s*:?\s*</i
+// What follows the section on the page when it is not a table.
 const NEXT_SECTION =
-  />\s*(?:Archivos?\s+adjuntos?|Pr[óo]rrogas?|Comunicaci[óo]n(?:es)?|Modificaciones|Anexos?|Ofertas|Resoluci[óo]n(?:es)?|Adjudicaci[óo]n(?:es)?|Llamados?\s+relacionados?|Apertura\s+electr[óo]nica)\s*:?\s*</i
+  />\s*(?:Archivos?\s+adjuntos?|Pr[óo]rrogas?|Comunicaci[óo]n(?:es)?|Modificaciones|Anexos?|Ofertas|Resoluci[óo]n(?:es)?|Adjudicaci[óo]n(?:es)?|Llamados?\s+relacionados?|Apertura\s+electr[óo]nica|Ver\s+todos\s+los\s+cambios|Informaci(?:ó|&oacute;)n\s+de\s+contacto|[ÍI]tems\s+del\s+llamado)\s*:?\s*</i
+const SECTION_CAP = 8_000
 const ENTRY_DATE = /(\d{1,2}\/\d{1,2}\/\d{4})\s*(?:-\s*)?(\d{1,2}:\d{2})?\s*(?:hs\.?)?/g
 
-/** The page's text with each link replaced by a marker carrying its href. */
+/** The text of some HTML, each link replaced by a marker carrying its href, entities decoded. */
 function textWithLinks(html: string): string {
   return decode(
     html
+      .replace(/<(script|style)\b[\s\S]*?<\/\1>/gi, ' ')
+      .replace(/<caption\b[\s\S]*?<\/caption>|<thead\b[\s\S]*?<\/thead>|<span\b[^>]*\bsr-only\b[^>]*>[\s\S]*?<\/span>/gi, ' ')
       .replace(/<a\b[^>]*\bhref="([^"]+)"[^>]*>([\s\S]*?)<\/a>/gi, (_m, href: string, inner: string) => ` ${LINK}${href}${LINK} ${inner} `)
       .replace(/<(?:br|\/p|\/div|\/li|\/tr|\/h\d)[^>]*>/gi, '\n')
       .replace(/<[^>]+>/g, ' ')
@@ -85,11 +80,25 @@ function entryOf(date: string | null, chunk: string): AclaracionEntry {
     .replace(/\bDescargar\b/gi, ' ')
     .replace(/\s+/g, ' ')
     .trim()
-  return { date, text, url: href ? absolute(decode(href)) : null }
+  // The marker carries the raw href: textWithLinks already decoded it.
+  return { date, text, url: href ? absolute(href) : null }
+}
+
+/** One table row: its first date is the entry's, the rest is text (a date inside the text stays). */
+function rowEntry(rowHtml: string): AclaracionEntry | null {
+  const text = textWithLinks(rowHtml)
+  const m = new RegExp(ENTRY_DATE.source).exec(text)
+  const entry = m
+    ? entryOf(m[2] ? `${m[1]} ${m[2]}` : m[1], text.slice(0, m.index) + text.slice(m.index + m[0].length))
+    : entryOf(null, text)
+  return entry.text || entry.url ? entry : null
 }
 
 /**
- * The entries of the "Aclaraciones:" section (date, text, download link).
+ * The entries of the "Aclaraciones:" section (date, text, download link),
+ * newest first as the page lists them. ARCE renders the section as a table
+ * (one row per entry: "<strong>dd/mm/yyyy hh:mmhs</strong><br/>text", then a
+ * cell with the file link, if any); other markups are split at each date.
  * Without that heading, every link to /Aclaraciones/ is an entry, with the
  * text right before it. Pure.
  */
@@ -99,8 +108,16 @@ export function parseAclaraciones(html: string | null | undefined): AclaracionEn
   if (start) {
     const after = html.slice(start.index + start[0].length - 1)
     const end = NEXT_SECTION.exec(after.slice(1))
-    // Up to (and including) the '>' that opens the next section's label.
-    const section = textWithLinks(after.slice(0, end ? end.index + 2 : Math.min(after.length, 30_000)))
+    const bound = Math.min(end ? end.index + 1 : after.length, SECTION_CAP)
+    const table = /<table\b/i.exec(after)
+    if (table && table.index < bound) {
+      const close = after.indexOf('</table', table.index)
+      const body = after.slice(table.index, close < 0 ? bound : close)
+      return [...body.matchAll(/<tr\b[^>]*>([\s\S]*?)(?=<\/tr>|<tr\b|$)/gi)]
+        .filter((r) => !/<th\b/i.test(r[1]))
+        .flatMap((r) => rowEntry(r[1]) ?? [])
+    }
+    const section = textWithLinks(after.slice(0, bound + 1))
     const dates = [...section.matchAll(ENTRY_DATE)]
     if (dates.length === 0) {
       const lone = entryOf(null, section)
@@ -114,7 +131,10 @@ export function parseAclaraciones(html: string | null | undefined): AclaracionEn
       .filter((e) => e.text || e.url)
   }
   const entries: AclaracionEntry[] = []
+  const seen = new Set<string>()
   for (const m of html.matchAll(/<a\b[^>]*\bhref="([^"]*\/Aclaraciones\/[^"]+)"[^>]*>([\s\S]*?)<\/a>/gi)) {
+    if (seen.has(m[1])) continue
+    seen.add(m[1])
     const before = textWithLinks(html.slice(Math.max(0, (m.index ?? 0) - 400), m.index)).split('\n').filter((l) => l.trim()).slice(-2).join(' ')
     const date = /(\d{1,2}\/\d{1,2}\/\d{4})\s*(\d{1,2}:\d{2})?/.exec(before)
     entries.push(entryOf(date ? [date[1], date[2]].filter(Boolean).join(' ') : null, `${before} ${LINK}${m[1]}${LINK} ${m[2]}`))
@@ -122,11 +142,26 @@ export function parseAclaraciones(html: string | null | undefined): AclaracionEn
   return entries
 }
 
-/** "Apertura electrónica": where the page's button leads, if it has one. */
-export function electronicOpeningUrl(html: string | null | undefined): string | null {
+/** The page's "Apertura electrónica" button: where it leads (null when it is only a label) and its note. */
+export interface ElectronicOpening {
+  url: string | null
+  note: string | null
+}
+
+/**
+ * "Apertura electrónica": on ARCE it is a <button> that opens a popover
+ * ("Este procedimiento sólo admite ofertas en línea. La apertura de ofertas se
+ * realizará en forma electrónica."), not a link; the offers are only behind
+ * "Ingresar" (/sice/login/<id>). A link with that label is still followed.
+ * null when the page has no such button. Pure.
+ */
+export function electronicOpening(html: string | null | undefined): ElectronicOpening | null {
   if (!html) return null
-  for (const m of html.matchAll(/<a\b[^>]*\bhref="([^"]+)"[^>]*>([\s\S]*?)<\/a>/gi)) {
-    if (/apertura\s+electr/i.test(decode(m[2].replace(/<[^>]+>/g, ' ')))) return absolute(decode(m[1]))
+  for (const m of html.matchAll(/<(a|button)\b([^>]*)>([\s\S]*?)<\/\1>/gi)) {
+    if (!/apertura\s+electr/i.test(decode(m[3].replace(/<[^>]+>/g, ' ')))) continue
+    const href = /\bhref="([^"#][^"]*)"/i.exec(m[2])?.[1] ?? null
+    const note = /\bdata-content="([^"]*)"/i.exec(m[2])?.[1] ?? null
+    return { url: href ? absolute(decode(href)) : null, note: note ? decode(note).replace(/\s+/g, ' ').trim() : null }
   }
   return null
 }

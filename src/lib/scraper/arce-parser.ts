@@ -1,3 +1,5 @@
+import he from 'he'
+
 // Pure parsing functions for ARCE (comprasestatales.gub.uy) detail pages.
 // No network calls here — only string/regex parsing on raw HTML. The HTML is
 // consistent enough across tender types that regex extraction is reliable, and
@@ -110,25 +112,10 @@ export interface AdjudicationDetail {
 // ---------------------------------------------------------------------------
 
 function decodeEntities(str: string): string {
-  return str
-    .replace(/&nbsp;/gi, ' ')
-    .replace(/&amp;/gi, '&')
-    .replace(/&lt;/gi, '<')
-    .replace(/&gt;/gi, '>')
-    .replace(/&quot;/gi, '"')
-    .replace(/&#39;|&apos;/gi, "'")
-    .replace(/&sol;/gi, '/')
-    .replace(/&ordm;/gi, 'º')
-    .replace(/&aacute;/gi, 'á')
-    .replace(/&eacute;/gi, 'é')
-    .replace(/&iacute;/gi, 'í')
-    .replace(/&oacute;/gi, 'ó')
-    .replace(/&uacute;/gi, 'ú')
-    .replace(/&ntilde;/gi, 'ñ')
-    .replace(/&#(\d+);/g, (_, code: string) => String.fromCharCode(Number(code)))
-    .replace(/&#x([0-9a-f]+);/gi, (_, hex: string) => String.fromCharCode(parseInt(hex, 16)))
-    // Non-breaking spaces ("Ítem Nº&nbsp;1") read as plain spaces everywhere.
-    .replace(/\u00a0/g, ' ')
+  // Every named / numeric entity (ARCE writes dates as 09&sol;12&sol;2026,
+  // capitals as &Oacute;). Non-breaking spaces ("Ítem Nº&nbsp;1") read as
+  // plain spaces everywhere.
+  return he.decode(str).replace(/\u00a0/g, ' ')
 }
 
 function stripTags(html: string): string {

@@ -29,6 +29,9 @@ export const DIRECT_TENANT_MODELS: ReadonlySet<string> = new Set([
   'ProposalChat',
   'QuoteLine',
   'RequirementCheck',
+  // MKT3b: the SICE offers report a company uploads (private to it).
+  'OfferReport',
+  'OfferReportLine',
 ])
 
 /**

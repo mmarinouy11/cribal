@@ -1,3 +1,4 @@
+import he from 'he'
 import { createHash } from 'node:crypto'
 
 // The documents of a call, read from its cached ARCE detail page: every link to
@@ -14,13 +15,7 @@ export interface TenderDocument {
 }
 
 function decode(text: string): string {
-  return text
-    .replace(/&amp;/g, '&')
-    .replace(/&quot;/g, '"')
-    .replace(/&#0?39;/g, "'")
-    .replace(/&nbsp;/g, ' ')
-    .replace(/&lt;/g, '<')
-    .replace(/&gt;/g, '>')
+  return he.decode(text).replace(/\u00a0/g, ' ')
 }
 
 function absolute(href: string): string {
