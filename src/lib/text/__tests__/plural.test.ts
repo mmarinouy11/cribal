@@ -12,18 +12,18 @@ test('plural: one for exactly 1, many otherwise (0 too)', () => {
   assert.equal(pluralWord(1, 'Encontrado', 'Encontrados'), 'Encontrado')
 })
 
-test('digest header and subject: "1 llamado nuevo · 1 relevante · 1 encontrado"', () => {
-  assert.equal(digestHeadline(1, 1, 1), '1 llamado nuevo · 1 relevante · 1 encontrado')
-  assert.equal(digestHeadline(3, 0, 12), '3 llamados nuevos · 0 relevantes · 12 encontrados')
+test('digest header and subject: "1 relevante · 1 cierre próximo · 1 resultado"', () => {
+  assert.equal(digestHeadline(1, 1, 1), '1 relevante · 1 cierre próximo · 1 resultado')
+  assert.equal(digestHeadline(3, 0, 2), '3 relevantes · 0 cierres próximos · 2 resultados')
   assert.equal(
-    buildSubject('Visuar Uruguay', { relevant: 1, newCount: 1, closings: 1, gestiones: 1 }),
-    'Cribal · Visuar Uruguay — 1 oportunidad nueva · 1 cierre próximo · 1 gestión por vencer'
+    buildSubject('Visuar Uruguay', { relevant: 1, closings: 1, gestiones: 1 }),
+    'Cribal · Visuar Uruguay — 1 relevante · 1 cierre próximo · 1 gestión por vencer'
   )
   const company = { companyName: 'Visuar Uruguay' } as unknown as CompanyConfig
   const now = new Date('2026-12-09T15:00:00Z')
-  const text = buildDigestText([], [], [], [], company, '9 de diciembre', 1, { now })
-  assert.ok(text.includes('0 llamados nuevos · 0 relevantes · 1 encontrado'))
-  const html = buildDigestHtml([], [], [], [], company, '9 de diciembre', 1, { now })
-  assert.ok(html.includes('>Encontrado<'))
-  assert.ok(!/\b1 (llamados|relevantes|encontrados|gestiones)\b/.test(text))
+  const text = buildDigestText([], [], [], company, '9 de diciembre', { now })
+  assert.ok(text.includes('0 relevantes · 0 cierres próximos · 0 resultados'))
+  const html = buildDigestHtml([], [], [], company, '9 de diciembre', { now })
+  assert.ok(html.includes('>Relevantes<'))
+  assert.ok(!/\b1 (relevantes|resultados|gestiones)\b/.test(text))
 })

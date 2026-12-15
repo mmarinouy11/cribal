@@ -872,11 +872,6 @@ async function runPipelineForCompany(companyId: string, options: PipelineOptions
 
     // 12. Send the digest email — but not for a partial run unless it produced
     // new relevant opportunities (a partial run must never look like "no news").
-    // The email's "otros nuevos" must only list tenders the AI actually
-    // classified — never ones dropped by the first-run open/cap filter or left
-    // unclassified by a truncated response.
-    const classifiedIds = new Set(classifications.map((c) => c.opportunityId))
-    const classifiedTenders = tendersToClassify.filter((t) => classifiedIds.has(t.opportunityId))
     const suppressEmail = someFeedsFailed && relevantForEmail.length === 0
     if (suppressEmail) {
       console.log(
@@ -884,7 +879,7 @@ async function runPipelineForCompany(companyId: string, options: PipelineOptions
       )
     } else {
       try {
-        await sendDigest(relevantForEmail, classifiedTenders, company, run.id, newDigestNiches)
+        await sendDigest(relevantForEmail, company, run.id, newDigestNiches)
       } catch (error) {
         const message = error instanceof Error ? error.message : String(error)
         errors.push({ stage: 'email', message })

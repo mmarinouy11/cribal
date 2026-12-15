@@ -52,8 +52,8 @@ const results = [
 ]
 
 test('digest "Resultados": after Próximos cierres, html and text; no section when empty', () => {
-  const html = buildDigestHtml([], [], [closingSoon], [], company, '10 de diciembre', 0, { now, results })
-  const text = buildDigestText([], [], [closingSoon], [], company, '10 de diciembre', 0, { now, results })
+  const html = buildDigestHtml([], [closingSoon], [], company, '10 de diciembre', { now, results })
+  const text = buildDigestText([], [closingSoon], [], company, '10 de diciembre', { now, results })
   for (const body of [html, text]) {
     const iClose = body.search(/PR[ÓO]XIMOS CIERRES/)
     const iRes = body.search(/Resultados \(2\)|RESULTADOS \(2\)/)
@@ -62,17 +62,17 @@ test('digest "Resultados": after Próximos cierres, html and text; no section wh
     assert.ok(body.includes('CD 128/2026 · Adjudicada: ganaste 1 de 3 ítems'))
     assert.ok(body.includes('/oportunidades/opp-7044'))
   }
-  const empty = buildDigestText([], [], [closingSoon], [], company, '10 de diciembre', 0, { now, results: [] })
+  const empty = buildDigestText([], [closingSoon], [], company, '10 de diciembre', { now, results: [] })
   assert.ok(!/RESULTADOS/.test(empty))
-  assert.ok(!/Resultados \(/.test(buildDigestHtml([], [], [closingSoon], [], company, '10 de diciembre', 0, { now })))
+  assert.ok(!/Resultados \(/.test(buildDigestHtml([], [closingSoon], [], company, '10 de diciembre', { now })))
 })
 
 test('digest: results alone are worth an e-mail, and the subject counts them', () => {
-  const none = { relevant: 0, others: 0, niches: 0, gestiones: 0, results: 0, closings: [], now }
+  const none = { relevant: 0, niches: 0, gestiones: 0, results: 0, closings: [], now }
   assert.deepEqual(shouldSendDigest({ ...none, results: 1 }), { send: true, reasons: ['results'] })
   assert.equal(shouldSendDigest(none).send, false)
   assert.equal(
-    buildSubject('Visuar Uruguay', { relevant: 0, newCount: 0, closings: 1, gestiones: 0, results: 2 }),
+    buildSubject('Visuar Uruguay', { relevant: 0, closings: 1, gestiones: 0, results: 2 }),
     'Cribal · Visuar Uruguay — 1 cierre próximo · 2 resultados'
   )
 })

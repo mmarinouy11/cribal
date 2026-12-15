@@ -1,8 +1,6 @@
 import { Resend } from 'resend'
 import { UNKNOWN_CLOSING_LABEL } from '@/lib/opportunities/closing-evidence'
 import { type CompanyConfig, type NicheCategory, type Opportunity } from '@prisma/client'
-import type { NormalizedTender } from '../pipeline/normalizer'
-import { prisma } from '../db/prisma'
 import { getUrgentOpportunities, getBusinessDaysUntilClosing } from '../pipeline/urgency'
 import { dueGestiones, dueLabel, GESTION_BUSINESS_DAYS, type GestionItem } from './gestiones'
 import { loadGestionSources } from './gestiones-load'
@@ -44,36 +42,6 @@ export function isOpportunityStillOpen(
   return isOpportunityActive(opp, now)
 }
 
-/** The opportunity fields the digest needs to decide visibility. */
-export type DigestOpportunityStatus = Pick<Opportunity, 'status' | 'closingDate'>
-
-/**
- * Build the "otros nuevos" list from the classified tenders, dropping any that
- * are already shown as relevant and any whose saved opportunity enrichment later
- * hid (discarded/archived) or that already closed. Without this, a tender filtered
- * out of "relevantes" by isOpportunityStillOpen would reappear one section down,
- * because the only ids excluded from "otros nuevos" are the ones that STAYED
- * relevant. Returns the visible tenders and how many were dropped (for the log).
- */
-export function selectOtherTenders(
-  allNewTenders: NormalizedTender[],
-  relevantOpportunityIds: Set<string>,
-  savedStatusByOpportunityId: Map<string, DigestOpportunityStatus>,
-  now: Date
-): { others: NormalizedTender[]; dropped: number } {
-  let dropped = 0
-  const others = allNewTenders.filter((tender) => {
-    if (relevantOpportunityIds.has(tender.opportunityId)) return false // already shown as relevant
-    const saved = savedStatusByOpportunityId.get(tender.opportunityId)
-    if (saved && !isOpportunityStillOpen(saved, now)) {
-      dropped++
-      return false
-    }
-    return true
-  })
-  return { others, dropped }
-}
-
 /** Minimal niche shape the digest needs — high-signal niches detected in a run. */
 export interface NicheDigestItem {
   id: string
@@ -82,8 +50,6 @@ export interface NicheDigestItem {
   failureCount: number
   lastFailureAt: Date
 }
-
-const MAX_OTHER_TENDERS = 15
 
 let cachedResend: Resend | null = null
 
@@ -100,10 +66,8 @@ function getResend(): Resend {
 
 /** What the digest carries, for its subject. */
 export interface DigestCounts {
-  /** New opportunities (relevant). */
+  /** "Relevantes para postular". */
   relevant: number
-  /** Every new tender shown (relevant + others). */
-  newCount: number
   /** "Próximos cierres": from tomorrow on. */
   closings: number
   /** "Gestiones que vencen". */
@@ -112,31 +76,39 @@ export interface DigestCounts {
   results?: number
 }
 
-/**
- * "Cribal · {companyName} — 3 oportunidades nuevas · 2 cierres próximos ·
- * 1 gestión por vencer": what the e-mail carries, only the non-empty parts.
- * Never a countdown ("Cierra en 1 día") — closings are counted, not timed.
- */
-export function buildSubject(companyName: string, counts: DigestCounts): string {
+/** "2 relevantes · 1 cierre próximo · 1 resultado": only the non-empty parts. */
+function countParts(counts: DigestCounts): string[] {
   const parts: string[] = []
-  if (counts.relevant > 0) parts.push(plural(counts.relevant, 'oportunidad nueva', 'oportunidades nuevas'))
-  else if (counts.newCount > 0) parts.push(plural(counts.newCount, 'llamado nuevo', 'llamados nuevos'))
+  if (counts.relevant > 0) parts.push(plural(counts.relevant, 'relevante', 'relevantes'))
   if (counts.closings > 0) parts.push(plural(counts.closings, 'cierre próximo', 'cierres próximos'))
   if (counts.gestiones > 0) parts.push(plural(counts.gestiones, 'gestión por vencer', 'gestiones por vencer'))
   if ((counts.results ?? 0) > 0) parts.push(plural(counts.results ?? 0, 'resultado', 'resultados'))
-  return `Cribal · ${companyName} — ${parts.join(' · ') || 'Resumen del día'}`
+  return parts
 }
 
-/** "1 llamado nuevo · 1 relevante · 1 encontrado" (the text version's header line). Pure. */
-export function digestHeadline(newToday: number, relevant: number, found: number): string {
-  return [plural(newToday, 'llamado nuevo', 'llamados nuevos'), plural(relevant, 'relevante', 'relevantes'), plural(found, 'encontrado', 'encontrados')].join(' · ')
+/**
+ * "Cribal · Malu panadería — 1 cierre próximo", "Cribal · Visuar Uruguay —
+ * 2 relevantes · 1 resultado": what the e-mail carries, only the non-empty
+ * parts. Never a countdown ("Cierra en 1 día") — closings are counted, not timed.
+ */
+export function buildSubject(companyName: string, counts: DigestCounts): string {
+  return `Cribal · ${companyName} — ${countParts(counts).join(' · ') || 'Resumen del día'}`
+}
+
+/** "2 relevantes · 1 cierre próximo · 0 resultados" (the text version's header line). Pure. */
+export function digestHeadline(relevant: number, closings: number, results: number): string {
+  return [
+    plural(relevant, 'relevante', 'relevantes'),
+    plural(closings, 'cierre próximo', 'cierres próximos'),
+    plural(results, 'resultado', 'resultados'),
+  ].join(' · ')
 }
 
 // ---------------------------------------------------------------------------
 // Stats bar (table-based — reliable across email clients)
 // ---------------------------------------------------------------------------
 
-function renderStats(totalFound: number, newToday: number, relevantCount: number): string {
+function renderStats(relevantCount: number, closings: number, results: number): string {
   const cell = (value: number, label: string, valueColor: string, borders: boolean) => `
         <td width="33.33%" align="center" style="padding:16px 8px;${
           borders ? 'border-left:1px solid #1e3a5f;border-right:1px solid #1e3a5f;' : ''
@@ -150,9 +122,9 @@ function renderStats(totalFound: number, newToday: number, relevantCount: number
     <td style="background-color:#0c1e3c;padding:0 28px 20px;">
       <table role="presentation" width="100%" cellpadding="0" cellspacing="0" border="0">
         <tr>
-          ${cell(newToday, pluralWord(newToday, 'Llamado nuevo', 'Llamados nuevos'), '#ffffff', false)}
-          ${cell(relevantCount, pluralWord(relevantCount, 'Relevante', 'Relevantes'), '#06b6d4', true)}
-          ${cell(totalFound, pluralWord(totalFound, 'Encontrado', 'Encontrados'), '#ffffff', false)}
+          ${cell(relevantCount, pluralWord(relevantCount, 'Relevante', 'Relevantes'), '#06b6d4', false)}
+          ${cell(closings, pluralWord(closings, 'Cierre próximo', 'Cierres próximos'), '#ffffff', true)}
+          ${cell(results, pluralWord(results, 'Resultado', 'Resultados'), '#ffffff', false)}
         </tr>
       </table>
     </td>
@@ -175,11 +147,6 @@ function pedidoTitle(fields: PedidoFields, itemNames: string[] | undefined): str
 /** Primary CTA present on every card: opens the ficha inside Cribal. */
 function primaryButton(href: string): string {
   return `<a href="${href}" target="_blank" style="display:inline-block;font-size:14px;font-weight:600;color:#ffffff;background:#0c1e3c;padding:9px 16px;border-radius:6px;text-decoration:none;">Ver en Cribal →</a>`
-}
-
-/** ARCE as the row's button, when there is no ficha to open in Cribal. */
-function arceButton(url: string): string {
-  return `<a href="${escapeHtml(url)}" target="_blank" style="display:inline-block;font-size:14px;font-weight:600;color:#ffffff;background:#0c1e3c;padding:9px 16px;border-radius:6px;text-decoration:none;">Ver en ARCE →</a>`
 }
 
 /** Secondary, low-emphasis link to the original ARCE listing. */
@@ -305,101 +272,6 @@ function renderRelevantSection(
       ${ordered.map((opp) => renderRelevantCard(opp, itemNames, now)).join('')}`
 }
 
-// --- "Otros llamados nuevos" -------------------------------------------------
-
-// A compact row for a new tender. When the company has an opportunity for it
-// we use its pedido, closing date, puntaje and ficha link; otherwise there is
-// nothing to open in Cribal, so the row links only to ARCE (as its button).
-interface OtherCard {
-  pedidoFields: PedidoFields
-  itemNames: string[] | undefined
-  organismo: string | null
-  closingDate: Date | null
-  score: number | null
-  /** The company's opportunity for this tender, or null (then only "Ver en ARCE"). */
-  fichaHref: string | null
-  arceUrl: string
-}
-
-function toOtherCard(
-  tender: NormalizedTender,
-  otherOpps: Map<string, Opportunity>,
-  itemNames: Map<string, string[]>
-): OtherCard {
-  const opp = otherOpps.get(tender.opportunityId)
-  if (opp) {
-    return {
-      pedidoFields: opp,
-      itemNames: itemNames.get(opp.id),
-      organismo: opp.organismo,
-      closingDate: opp.closingDate,
-      score: opp.score,
-      fichaHref: fichaHref(opp.id),
-      arceUrl: opp.url,
-    }
-  }
-  return {
-    pedidoFields: {
-      title: tender.title,
-      organismo: tender.organismo || null,
-      description: tender.description || null,
-      objectDescription: null,
-    },
-    itemNames: undefined,
-    organismo: tender.organismo || null,
-    closingDate: null,
-    score: null,
-    fichaHref: null,
-    arceUrl: tender.url,
-  }
-}
-
-function renderOtherCard(card: OtherCard, now: Date): string {
-  const organismo = card.organismo ? escapeHtml(card.organismo) : ''
-  const metaBits = [
-    card.closingDate ? escapeHtml(closingLabel(card.closingDate, now)) : '',
-    card.score !== null ? `Puntaje ${card.score}` : '',
-  ].filter(Boolean)
-  return `
-      <div style="padding:12px 0;border-top:1px solid #e0f2fe;">
-        <div style="font-size:14px;font-weight:600;color:#0c1e3c;">${pedidoTitle(
-          card.pedidoFields,
-          card.itemNames
-        )}</div>
-        ${organismo ? `<div style="font-size:12px;color:#94a3b8;margin-top:2px;">${organismo}</div>` : ''}
-        ${
-          metaBits.length > 0
-            ? `<div style="font-size:12px;color:#64748b;margin-top:2px;">${metaBits.join(' · ')}</div>`
-            : ''
-        }
-        ${
-          card.fichaHref
-            ? `<div style="margin-top:8px;">${primaryButton(card.fichaHref)}</div>
-        <div style="margin-top:6px;">${arceLink(card.arceUrl)}</div>`
-            : `<div style="margin-top:8px;">${arceButton(card.arceUrl)}</div>`
-        }
-      </div>`
-}
-
-function renderOtherSection(
-  others: NormalizedTender[],
-  otherOpps: Map<string, Opportunity>,
-  itemNames: Map<string, string[]>,
-  now: Date
-): string {
-  // No empty section.
-  if (others.length === 0) return ''
-  const heading = `<div style="font-size:18px;font-weight:700;color:#0c1e3c;margin:24px 0 8px 0;">Otros llamados nuevos (${others.length})</div>`
-  const cards = others.map((t) => toOtherCard(t, otherOpps, itemNames)).sort(byClosingThenScore)
-  const shown = cards.slice(0, MAX_OTHER_TENDERS)
-  const rest = cards.length - shown.length
-  const more =
-    rest > 0
-      ? `<div style="padding-top:12px;"><a href="${getSiteUrl()}/oportunidades" target="_blank" style="font-size:13px;font-weight:600;color:#06b6d4;text-decoration:none;">y ${plural(rest, 'llamado', 'llamados')} más — ver todos en Cribal →</a></div>`
-      : ''
-  return `${heading}${shown.map((card) => renderOtherCard(card, now)).join('')}${more}`
-}
-
 // --- "Gestiones que vencen" -------------------------------------------------
 
 function gestionLine(g: GestionItem, now: Date): string {
@@ -469,8 +341,6 @@ function renderNichesSection(niches: NicheDigestItem[]): string {
 export interface DigestRenderOptions {
   /** Item names per opportunity id, for the pedido (same grouping as the lists). */
   itemNames?: Map<string, string[]>
-  /** Saved opportunity per external opportunityId, for the "otros nuevos" rows. */
-  otherOpps?: Map<string, Opportunity>
   /** Reference instant for the closing countdown labels. */
   now?: Date
   /** One-click link to manage/stop notifications (shown in the footer). */
@@ -481,15 +351,14 @@ export interface DigestRenderOptions {
   results?: DigestResult[]
 }
 
-// Order: 1) new opportunities (relevant cards, then the other new tenders),
-// 2) "Próximos cierres", 3) "Resultados", 4) "Gestiones que vencen", then niches.
+// Order: 1) "Relevantes para postular", 2) "Próximos cierres", 3) "Resultados",
+// 4) "Gestiones que vencen", then niches. Tenders the AI scored below the
+// company's minimum are not listed (CRIBA2: they were noise).
 function renderContent(
   relevant: Opportunity[],
-  others: NormalizedTender[],
   urgent: Opportunity[],
   niches: NicheDigestItem[],
   itemNames: Map<string, string[]>,
-  otherOpps: Map<string, Opportunity>,
   now: Date,
   gestiones: readonly GestionItem[],
   results: readonly DigestResult[]
@@ -498,7 +367,6 @@ function renderContent(
   <tr>
     <td style="background:#ffffff;padding:24px 28px;">
       ${renderRelevantSection(relevant, itemNames, now)}
-      ${renderOtherSection(others, otherOpps, itemNames, now)}
       ${renderUrgentSection(urgent, itemNames, now)}
       ${renderResultsSection(results)}
       ${renderGestionesSection(gestiones, now)}
@@ -509,18 +377,13 @@ function renderContent(
 
 export function buildDigestHtml(
   savedOpportunities: Opportunity[],
-  otherTenders: NormalizedTender[],
   urgentOpportunities: Opportunity[],
   niches: NicheDigestItem[],
   company: CompanyConfig,
   dateLabel: string,
-  totalFound: number,
   options: DigestRenderOptions = {}
 ): string {
-  const relevantCount = savedOpportunities.length
-  const newToday = relevantCount + otherTenders.length
   const itemNames = options.itemNames ?? new Map<string, string[]>()
-  const otherOpps = options.otherOpps ?? new Map<string, Opportunity>()
   const now = options.now ?? new Date()
   const footerNote = options.unsubscribeUrl
     ? `<a href="${options.unsubscribeUrl}" target="_blank" style="color:#7dd3fc;text-decoration:underline;">Cambiar mis notificaciones</a>`
@@ -528,14 +391,12 @@ export function buildDigestHtml(
 
   return emailShell(`
     ${renderHeader(company.companyName, dateLabel)}
-    ${renderStats(totalFound, newToday, relevantCount)}
+    ${renderStats(savedOpportunities.length, urgentOpportunities.length, (options.results ?? []).length)}
     ${renderContent(
       savedOpportunities,
-      otherTenders,
       urgentOpportunities,
       niches,
       itemNames,
-      otherOpps,
       now,
       options.gestiones ?? [],
       options.results ?? []
@@ -576,31 +437,6 @@ function relevantTextLines(relevant: Opportunity[], itemNames: Map<string, strin
   return lines
 }
 
-function otherTextLines(
-  others: NormalizedTender[],
-  otherOpps: Map<string, Opportunity>,
-  itemNames: Map<string, string[]>,
-  now: Date
-): string[] {
-  if (others.length === 0) return []
-  const lines = [`OTROS LLAMADOS NUEVOS (${others.length})`]
-  const cards = others.map((t) => toOtherCard(t, otherOpps, itemNames)).sort(byClosingThenScore)
-  const shown = cards.slice(0, MAX_OTHER_TENDERS)
-  for (const card of shown) {
-    const bits = [
-      card.closingDate ? closingLabel(card.closingDate, now) : '',
-      card.score !== null ? `Puntaje ${card.score}` : '',
-    ].filter(Boolean)
-    lines.push(`- ${opportunityPedido(card.pedidoFields, card.itemNames).text}${bits.length ? ` — ${bits.join(' · ')}` : ''}`)
-    if (card.organismo) lines.push(`  ${card.organismo}`)
-    if (card.fichaHref) lines.push(`  Ver en Cribal: ${card.fichaHref}`)
-    lines.push(`  Ver en ARCE: ${card.arceUrl}`)
-  }
-  const rest = cards.length - shown.length
-  if (rest > 0) lines.push(`y ${plural(rest, 'llamado', 'llamados')} más: ${getSiteUrl()}/oportunidades`)
-  return lines
-}
-
 function resultsTextLines(results: readonly DigestResult[]): string[] {
   if (results.length === 0) return []
   const lines = [`RESULTADOS (${results.length})`]
@@ -636,25 +472,19 @@ function nichesTextLines(niches: NicheDigestItem[]): string[] {
 /** Plain-text version of the digest, mirroring buildDigestHtml from the same data. */
 export function buildDigestText(
   savedOpportunities: Opportunity[],
-  otherTenders: NormalizedTender[],
   urgentOpportunities: Opportunity[],
   niches: NicheDigestItem[],
   company: CompanyConfig,
   dateLabel: string,
-  totalFound: number,
   options: DigestRenderOptions = {}
 ): string {
   const itemNames = options.itemNames ?? new Map<string, string[]>()
-  const otherOpps = options.otherOpps ?? new Map<string, Opportunity>()
   const now = options.now ?? new Date()
-  const relevantCount = savedOpportunities.length
-  const newToday = relevantCount + otherTenders.length
 
   const blocks: string[][] = [
     [`Cribal — ${company.companyName}`, dateLabel],
-    [digestHeadline(newToday, relevantCount, totalFound)],
+    [digestHeadline(savedOpportunities.length, urgentOpportunities.length, (options.results ?? []).length)],
     relevantTextLines(savedOpportunities, itemNames, now),
-    otherTextLines(otherTenders, otherOpps, itemNames, now),
     urgentTextLines(urgentOpportunities, itemNames, now),
     resultsTextLines(options.results ?? []),
     gestionesTextLines(options.gestiones ?? [], now),
@@ -706,13 +536,12 @@ export interface PreparedDigest {
 
 /**
  * Build the daily digest (no sending): relevant opportunities as full cards,
- * other new tenders as a compact list, then "Próximos cierres", "Gestiones
- * que vencen" and niches. One message per recipient (each with its own
- * one-click unsubscribe token). Shared by sendDigest and `npm run mail:preview`.
+ * then "Próximos cierres", "Resultados", "Gestiones que vencen" and niches.
+ * One message per recipient (each with its own one-click unsubscribe token).
+ * Shared by sendDigest and `npm run mail:preview`.
  */
 export async function prepareDigest(
   savedOpportunities: Opportunity[],
-  allNewTenders: NormalizedTender[],
   company: CompanyConfig,
   runId: string,
   niches: NicheDigestItem[] = [],
@@ -720,56 +549,19 @@ export async function prepareDigest(
   // Build the messages even when the digest would not be sent (mail:preview --force).
   options: { force?: boolean } = {}
 ): Promise<PreparedDigest> {
-
   // Only still-open opportunities count and show as relevant: an expired (closing
   // already passed at send time) or discarded/archived tender must never appear
   // in the email nor be counted. Unknown closing date → treated as open.
   const relevant = savedOpportunities.filter((o) => isOpportunityStillOpen(o, now))
   const relevantDropped = savedOpportunities.length - relevant.length
-
-  // Section 2 ("otros nuevos") lists classified tenders not shown as relevant. A
-  // tender whose saved opportunity enrichment later hid (e.g. an awarded Compra
-  // Directa marked DESCARTADA) or that already closed must not appear here either,
-  // so look up the saved status of the candidates and drop the hidden/closed ones.
-  const savedIds = new Set(relevant.map((o) => o.opportunityId))
-  const candidateIds = allNewTenders
-    .map((t) => t.opportunityId)
-    .filter((id) => !savedIds.has(id))
-  // Full rows (not a narrow select): besides the status/closing guard, the
-  // "otros nuevos" rows reuse the saved opportunity's pedido, puntaje, closing
-  // date and ficha link when one exists.
-  const savedRows =
-    candidateIds.length > 0
-      ? await prisma.opportunity.findMany({
-          where: { companyId: company.id, opportunityId: { in: candidateIds } },
-        })
-      : []
-  const savedStatusMap = new Map<string, DigestOpportunityStatus>(
-    savedRows.map((r) => [r.opportunityId, r])
-  )
-  const otherOpps = new Map<string, Opportunity>(savedRows.map((r) => [r.opportunityId, r]))
-  const { others: otherTenders, dropped: othersDropped } = selectOtherTenders(
-    allNewTenders,
-    savedIds,
-    savedStatusMap,
-    now
-  )
-
-  const digestDropped = relevantDropped + othersDropped
-  if (digestDropped > 0) {
-    console.log(`[CRIBAL][EMAIL] descartadas_en_digest=${digestDropped} (run ${runId})`)
+  if (relevantDropped > 0) {
+    console.log(`[CRIBAL][EMAIL] descartadas_en_digest=${relevantDropped} (run ${runId})`)
   }
 
   // "Próximos cierres": open calls closing from TOMORROW through the 3rd
   // business day (today's closings go in the 09:00 "Cierran hoy" e-mail).
-  // An opportunity already shown as new (relevant card or "otros nuevos" row) is not repeated.
-  const shownIds = new Set([
-    ...relevant.map((o) => o.id),
-    ...otherTenders.flatMap((t) => {
-      const saved = otherOpps.get(t.opportunityId)
-      return saved ? [saved.id] : []
-    }),
-  ])
+  // An opportunity already shown as relevant is not repeated.
+  const shownIds = new Set(relevant.map((o) => o.id))
   const urgentOpportunities = upcomingClosings(await getUrgentOpportunities(company.id, now), shownIds, now)
   // "Gestiones que vencen" of the calls being worked on (trusted dates, not marked).
   const gestiones = dueGestiones(await loadGestionSources(company.id), 'next', now)
@@ -784,7 +576,6 @@ export async function prepareDigest(
   // With "Enviar el resumen diario aunque no haya nada urgente" on, any content sends it.
   const ruleInput: DigestRuleInput = {
     relevant: relevant.length,
-    others: otherTenders.length,
     niches: niches.length,
     gestiones: gestiones.length,
     results: results.length,
@@ -795,25 +586,18 @@ export async function prepareDigest(
   const decision = shouldSendDigest(ruleInput)
   if (!decision.send && !options.force) return { decision, ruleInput, messages: [], summary: '' }
 
-  const relevantCount = relevant.length
-  // Counts never include discarded/closed tenders: the new-llamados headline and
-  // the "Total encontrados" stat are based on what is actually shown.
-  const newCount = relevantCount + otherTenders.length
-  const subject = buildSubject(company.companyName, {
-    relevant: relevantCount,
-    newCount,
+  const counts: DigestCounts = {
+    relevant: relevant.length,
     closings: urgentOpportunities.length,
     gestiones: gestiones.length,
     results: results.length,
-  })
+  }
+  const subject = buildSubject(company.companyName, counts)
 
   // Item names for the pedido titles (same grouping as the lists), loaded once
-  // for every opportunity we render: relevant + urgent + the saved opps behind
-  // the "otros nuevos" rows. Deduped by id.
+  // for every opportunity we render: relevant + urgent. Deduped by id.
   const renderable = new Map<string, Opportunity>()
-  for (const opp of [...relevant, ...urgentOpportunities, ...otherOpps.values()]) {
-    renderable.set(opp.id, opp)
-  }
+  for (const opp of [...relevant, ...urgentOpportunities]) renderable.set(opp.id, opp)
   const itemNames = await loadPedidoItemNames([...renderable.values()])
 
   // One message per recipient so each carries a one-click unsubscribe token
@@ -821,8 +605,8 @@ export async function prepareDigest(
   // and a mailbox provider's one-click POST could then remove the wrong person.
   const messages: DigestMessage[] = company.notificationEmails.map((recipient) => {
     const unsubTarget: UnsubscribeTarget = { t: 'digest', companyId: company.id, email: recipient }
-    const renderOptions = { itemNames, otherOpps, now, unsubscribeUrl: unsubscribeUrl(unsubTarget), gestiones, results }
-    const args = [relevant, otherTenders, urgentOpportunities, niches, company, longDate(now), newCount, renderOptions] as const
+    const renderOptions = { itemNames, now, unsubscribeUrl: unsubscribeUrl(unsubTarget), gestiones, results }
+    const args = [relevant, urgentOpportunities, niches, company, longDate(now), renderOptions] as const
     return {
       recipient,
       subject,
@@ -836,8 +620,7 @@ export async function prepareDigest(
     ruleInput,
     messages,
     summary: [
-      plural(relevantCount, 'relevante', 'relevantes'),
-      plural(otherTenders.length, 'otro nuevo', 'otros nuevos'),
+      plural(relevant.length, 'relevante', 'relevantes'),
       plural(urgentOpportunities.length, 'cierre próximo', 'cierres próximos'),
       plural(gestiones.length, 'gestión', 'gestiones'),
       plural(results.length, 'resultado', 'resultados'),
@@ -848,14 +631,13 @@ export async function prepareDigest(
 /** Send the daily digest (at most once per recipient, company and day). */
 export async function sendDigest(
   savedOpportunities: Opportunity[],
-  allNewTenders: NormalizedTender[],
   company: CompanyConfig,
   runId: string,
   niches: NicheDigestItem[] = [],
   log: SendLog = dbSendLog
 ): Promise<void> {
   const now = new Date()
-  const digest = await prepareDigest(savedOpportunities, allNewTenders, company, runId, niches, now)
+  const digest = await prepareDigest(savedOpportunities, company, runId, niches, now)
   if (!digest.decision.send) {
     // Nothing actionable: no e-mail and no email_sends row.
     console.log(digestSkipLogLine(company.id, digest.ruleInput))

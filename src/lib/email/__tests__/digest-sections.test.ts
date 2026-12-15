@@ -106,14 +106,18 @@ test('short reference of a call: "CD 7044/2026 Corte Electoral"', () => {
 
 test('subject: what the e-mail carries, never a countdown', () => {
   assert.equal(
-    buildSubject('Visuar Uruguay', { relevant: 3, newCount: 10, closings: 2, gestiones: 0 }),
-    'Cribal · Visuar Uruguay — 3 oportunidades nuevas · 2 cierres próximos'
+    buildSubject('Visuar Uruguay', { relevant: 3, closings: 2, gestiones: 0 }),
+    'Cribal · Visuar Uruguay — 3 relevantes · 2 cierres próximos'
   )
   assert.equal(
-    buildSubject('Visuar Uruguay', { relevant: 0, newCount: 1, closings: 0, gestiones: 1 }),
-    'Cribal · Visuar Uruguay — 1 llamado nuevo · 1 gestión por vencer'
+    buildSubject('Visuar Uruguay', { relevant: 2, closings: 0, gestiones: 0, results: 1 }),
+    'Cribal · Visuar Uruguay — 2 relevantes · 1 resultado'
   )
-  assert.equal(buildSubject('Visuar Uruguay', { relevant: 0, newCount: 0, closings: 1, gestiones: 0 }), 'Cribal · Visuar Uruguay — 1 cierre próximo')
+  assert.equal(
+    buildSubject('Visuar Uruguay', { relevant: 0, closings: 0, gestiones: 1 }),
+    'Cribal · Visuar Uruguay — 1 gestión por vencer'
+  )
+  assert.equal(buildSubject('Malu panadería', { relevant: 0, closings: 1, gestiones: 0 }), 'Cribal · Malu panadería — 1 cierre próximo')
 })
 
 test('order: new opportunities, then próximos cierres, then gestiones (html and text)', () => {
@@ -146,8 +150,8 @@ test('order: new opportunities, then próximos cierres, then gestiones (html and
   })
   const company = { companyName: 'Visuar Uruguay' } as unknown as CompanyConfig
   const gestiones = dueGestiones([corte], 'next', now)
-  const html = buildDigestHtml([fresh], [], [closing], [], company, '9 de diciembre', 1, { now, gestiones })
-  const text = buildDigestText([fresh], [], [closing], [], company, '9 de diciembre', 1, { now, gestiones })
+  const html = buildDigestHtml([fresh], [closing], [], company, '9 de diciembre', { now, gestiones })
+  const text = buildDigestText([fresh], [closing], [], company, '9 de diciembre', { now, gestiones })
   for (const body of [html, text]) {
     const iNew = body.indexOf('Equipos de aire acondicionado')
     const iClose = body.search(/PR[ÓO]XIMOS CIERRES/)
@@ -182,8 +186,8 @@ test('no empty sections: no "(0)" heading nor "No hay …" filler (html and text
     url: 'https://www.comprasestatales.gub.uy/consultas/detalle/id/2',
   } as unknown as Opportunity
   // Only a closing: no relevant, no other new tenders, no gestiones.
-  const html = buildDigestHtml([], [], [closingSoon], [], company, '9 de diciembre', 0, { now })
-  const text = buildDigestText([], [], [closingSoon], [], company, '9 de diciembre', 0, { now })
+  const html = buildDigestHtml([], [closingSoon], [], company, '9 de diciembre', { now })
+  const text = buildDigestText([], [closingSoon], [], company, '9 de diciembre', { now })
   for (const body of [html, text]) {
     assert.ok(!/\(0\)/.test(body), 'empty section heading')
     assert.ok(!/No hay otros|Sin oportunidades relevantes/i.test(body))
@@ -192,45 +196,11 @@ test('no empty sections: no "(0)" heading nor "No hay …" filler (html and text
   }
 })
 
-test('"Otros llamados nuevos": the ficha when the company has the opportunity, else only ARCE as the button', () => {
-  const company = { companyName: 'Visuar Uruguay' } as unknown as CompanyConfig
-  const tender = (id: string, title: string) => ({
-    tenderId: id,
-    opportunityId: `arce|${id}`,
-    title,
-    description: '',
-    url: `https://www.comprasestatales.gub.uy/consultas/detalle/id/${id}`,
-    publicationDate: null,
-    organismo: 'OSE',
-    tenderType: 'Compra Directa',
-    source: 'ARCE',
-  })
-  const saved = {
-    id: 'opp-saved',
-    opportunityId: 'arce|111',
-    title: 'Heladeras',
-    objectDescription: 'Heladeras',
-    status: OpportunityStatus.NUEVA,
-    closingDate: null,
-    score: 4,
-    organismo: 'OSE',
-    url: 'https://www.comprasestatales.gub.uy/consultas/detalle/id/111',
-  } as unknown as Opportunity
-  const others = [tender('111', 'Heladeras'), tender('222', 'Cubiertas')]
-  const options = { now, otherOpps: new Map([['arce|111', saved]]) }
-  const html = buildDigestHtml([], others, [], [], company, '9 de diciembre', 2, options)
-  const text = buildDigestText([], others, [], [], company, '9 de diciembre', 2, options)
-  assert.ok(html.includes('/oportunidades/opp-saved?tab=detalle'))
-  assert.ok(/Ver en Cribal: \S+\/oportunidades\/opp-saved\?tab=detalle/.test(text))
-  // Never the generic list.
-  assert.ok(!/\/oportunidades"/.test(html))
-  assert.ok(!/Ver en Cribal: \S+\/oportunidades$/m.test(text))
-  // The tender without an opportunity: ARCE is its button, no "Ver en Cribal".
-  const cubiertas = html.slice(html.indexOf('Cubiertas'))
-  assert.ok(/Ver en ARCE →/.test(cubiertas.slice(0, 1200)))
-  const block = text.slice(text.indexOf('- Cubiertas'))
-  assert.ok(!block.split('\n').slice(0, 4).some((l) => l.includes('Ver en Cribal')))
-  assert.ok(block.includes('Ver en ARCE: https://www.comprasestatales.gub.uy/consultas/detalle/id/222'))
-  // Only one "Ver en Cribal" in the section (the saved one).
-  assert.equal((html.match(/Ver en Cribal →/g) ?? []).length, 1)
+test('CRIBA2: no "Otros llamados nuevos"; cards are Relevantes · Cierres próximos · Resultados', () => {
+  const company = { companyName: 'Malu panadería' } as unknown as CompanyConfig
+  const html = buildDigestHtml([], [], [], company, '9 de diciembre', { now })
+  const text = buildDigestText([], [], [], company, '9 de diciembre', { now })
+  for (const body of [html, text]) assert.ok(!/otros llamados nuevos|llamados? nuevos?|encontrados?/i.test(body))
+  assert.ok(html.includes('>Relevantes<') && html.includes('>Cierres próximos<') && html.includes('>Resultados<'))
+  assert.ok(text.includes('0 relevantes · 0 cierres próximos · 0 resultados'))
 })

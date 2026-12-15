@@ -437,7 +437,7 @@ export function ConfigForm({
           </Field>
           <Field
             label="Notificaciones por email"
-            helper="Con la segunda opción solo te escribimos cuando hay algo urgente: una oportunidad nueva relevante, un cierre en los próximos 2 días hábiles de un llamado que estás trabajando, o un resultado (acta de apertura o adjudicación). Con la primera también te llega si hay otros llamados nuevos, nichos o gestiones; si no hay nada en ninguna sección, ese día no recibís email."
+            helper="Con la segunda opción solo te escribimos cuando hay algo urgente: una oportunidad nueva relevante, un cierre en los próximos 2 días hábiles de un llamado que estás trabajando, o un resultado (acta de apertura o adjudicación). Con la primera también te llega si hay nichos, gestiones por vencer o cierres más adelante; si no hay nada en ninguna sección, ese día no recibís email."
           >
             <div className="space-y-2">
               <label className="flex cursor-pointer items-start gap-2 text-sm text-[#0c1e3c]">
