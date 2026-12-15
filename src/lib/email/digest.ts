@@ -177,6 +177,11 @@ function primaryButton(href: string): string {
   return `<a href="${href}" target="_blank" style="display:inline-block;font-size:14px;font-weight:600;color:#ffffff;background:#0c1e3c;padding:9px 16px;border-radius:6px;text-decoration:none;">Ver en Cribal →</a>`
 }
 
+/** ARCE as the row's button, when there is no ficha to open in Cribal. */
+function arceButton(url: string): string {
+  return `<a href="${escapeHtml(url)}" target="_blank" style="display:inline-block;font-size:14px;font-weight:600;color:#ffffff;background:#0c1e3c;padding:9px 16px;border-radius:6px;text-decoration:none;">Ver en ARCE →</a>`
+}
+
 /** Secondary, low-emphasis link to the original ARCE listing. */
 function arceLink(url: string): string {
   return `<a href="${escapeHtml(url)}" target="_blank" style="font-size:12px;color:#64748b;text-decoration:underline;">Ver en ARCE</a>`
@@ -302,17 +307,17 @@ function renderRelevantSection(
 
 // --- "Otros llamados nuevos" -------------------------------------------------
 
-// A compact row for a new tender. When a saved opportunity exists we use its
-// pedido, closing date, puntaje and ficha link; otherwise we fall back to the
-// tender text and the opportunities list, so the primary CTA always stays inside
-// Cribal.
+// A compact row for a new tender. When the company has an opportunity for it
+// we use its pedido, closing date, puntaje and ficha link; otherwise there is
+// nothing to open in Cribal, so the row links only to ARCE (as its button).
 interface OtherCard {
   pedidoFields: PedidoFields
   itemNames: string[] | undefined
   organismo: string | null
   closingDate: Date | null
   score: number | null
-  fichaHref: string
+  /** The company's opportunity for this tender, or null (then only "Ver en ARCE"). */
+  fichaHref: string | null
   arceUrl: string
 }
 
@@ -344,7 +349,7 @@ function toOtherCard(
     organismo: tender.organismo || null,
     closingDate: null,
     score: null,
-    fichaHref: `${getSiteUrl()}/oportunidades`,
+    fichaHref: null,
     arceUrl: tender.url,
   }
 }
@@ -367,8 +372,12 @@ function renderOtherCard(card: OtherCard, now: Date): string {
             ? `<div style="font-size:12px;color:#64748b;margin-top:2px;">${metaBits.join(' · ')}</div>`
             : ''
         }
-        <div style="margin-top:8px;">${primaryButton(card.fichaHref)}</div>
-        <div style="margin-top:6px;">${arceLink(card.arceUrl)}</div>
+        ${
+          card.fichaHref
+            ? `<div style="margin-top:8px;">${primaryButton(card.fichaHref)}</div>
+        <div style="margin-top:6px;">${arceLink(card.arceUrl)}</div>`
+            : `<div style="margin-top:8px;">${arceButton(card.arceUrl)}</div>`
+        }
       </div>`
 }
 
@@ -584,7 +593,7 @@ function otherTextLines(
     ].filter(Boolean)
     lines.push(`- ${opportunityPedido(card.pedidoFields, card.itemNames).text}${bits.length ? ` — ${bits.join(' · ')}` : ''}`)
     if (card.organismo) lines.push(`  ${card.organismo}`)
-    lines.push(`  Ver en Cribal: ${card.fichaHref}`)
+    if (card.fichaHref) lines.push(`  Ver en Cribal: ${card.fichaHref}`)
     lines.push(`  Ver en ARCE: ${card.arceUrl}`)
   }
   const rest = cards.length - shown.length
