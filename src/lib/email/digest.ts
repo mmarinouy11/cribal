@@ -20,6 +20,7 @@ import { plural, pluralWord } from '@/lib/text/plural'
 import { formatRelativeTime, repairCutText, SUMMARY_MAX_CHARS, truncateAtWord } from '../format'
 import { getSiteUrl } from '@/lib/site-url'
 import { lastDigestAt, loadDigestResults, type DigestResult } from '@/lib/award-followup/notices'
+import { digestSendLogLine, digestSkipLogLine, shouldSendDigest, type DigestDecision, type DigestRuleInput } from './digest-rules'
 import { getEmailFrom, getEmailReplyTo } from './sender'
 import { unsubscribeHeaders, unsubscribeUrl, type UnsubscribeTarget } from './unsubscribe'
 import {
@@ -176,6 +177,11 @@ function primaryButton(href: string): string {
   return `<a href="${href}" target="_blank" style="display:inline-block;font-size:14px;font-weight:600;color:#ffffff;background:#0c1e3c;padding:9px 16px;border-radius:6px;text-decoration:none;">Ver en Cribal →</a>`
 }
 
+/** ARCE as the row's button, when there is no ficha to open in Cribal. */
+function arceButton(url: string): string {
+  return `<a href="${escapeHtml(url)}" target="_blank" style="display:inline-block;font-size:14px;font-weight:600;color:#ffffff;background:#0c1e3c;padding:9px 16px;border-radius:6px;text-decoration:none;">Ver en ARCE →</a>`
+}
+
 /** Secondary, low-emphasis link to the original ARCE listing. */
 function arceLink(url: string): string {
   return `<a href="${escapeHtml(url)}" target="_blank" style="font-size:12px;color:#64748b;text-decoration:underline;">Ver en ARCE</a>`
@@ -301,17 +307,17 @@ function renderRelevantSection(
 
 // --- "Otros llamados nuevos" -------------------------------------------------
 
-// A compact row for a new tender. When a saved opportunity exists we use its
-// pedido, closing date, puntaje and ficha link; otherwise we fall back to the
-// tender text and the opportunities list, so the primary CTA always stays inside
-// Cribal.
+// A compact row for a new tender. When the company has an opportunity for it
+// we use its pedido, closing date, puntaje and ficha link; otherwise there is
+// nothing to open in Cribal, so the row links only to ARCE (as its button).
 interface OtherCard {
   pedidoFields: PedidoFields
   itemNames: string[] | undefined
   organismo: string | null
   closingDate: Date | null
   score: number | null
-  fichaHref: string
+  /** The company's opportunity for this tender, or null (then only "Ver en ARCE"). */
+  fichaHref: string | null
   arceUrl: string
 }
 
@@ -343,7 +349,7 @@ function toOtherCard(
     organismo: tender.organismo || null,
     closingDate: null,
     score: null,
-    fichaHref: `${getSiteUrl()}/oportunidades`,
+    fichaHref: null,
     arceUrl: tender.url,
   }
 }
@@ -366,8 +372,12 @@ function renderOtherCard(card: OtherCard, now: Date): string {
             ? `<div style="font-size:12px;color:#64748b;margin-top:2px;">${metaBits.join(' · ')}</div>`
             : ''
         }
-        <div style="margin-top:8px;">${primaryButton(card.fichaHref)}</div>
-        <div style="margin-top:6px;">${arceLink(card.arceUrl)}</div>
+        ${
+          card.fichaHref
+            ? `<div style="margin-top:8px;">${primaryButton(card.fichaHref)}</div>
+        <div style="margin-top:6px;">${arceLink(card.arceUrl)}</div>`
+            : `<div style="margin-top:8px;">${arceButton(card.arceUrl)}</div>`
+        }
       </div>`
 }
 
@@ -583,7 +593,7 @@ function otherTextLines(
     ].filter(Boolean)
     lines.push(`- ${opportunityPedido(card.pedidoFields, card.itemNames).text}${bits.length ? ` — ${bits.join(' · ')}` : ''}`)
     if (card.organismo) lines.push(`  ${card.organismo}`)
-    lines.push(`  Ver en Cribal: ${card.fichaHref}`)
+    if (card.fichaHref) lines.push(`  Ver en Cribal: ${card.fichaHref}`)
     lines.push(`  Ver en ARCE: ${card.arceUrl}`)
   }
   const rest = cards.length - shown.length
@@ -675,24 +685,6 @@ export function upcomingClosings(candidates: readonly Opportunity[], shownIds: R
   )
 }
 
-/**
- * Why the digest is not sent (null = send): nothing in any section, or the
- * "only when relevant" mode with no relevant match and nothing due. Pure.
- */
-export function digestSkipReason(c: {
-  relevant: number
-  others: number
-  closings: number
-  gestiones: number
-  results?: number
-  onlyWhenRelevant: boolean
-}): string | null {
-  const due = c.closings + c.gestiones + (c.results ?? 0) > 0
-  if (c.relevant === 0 && c.others === 0 && !due) return 'sin oportunidades nuevas, cierres, resultados ni gestiones'
-  if (c.onlyWhenRelevant && c.relevant === 0 && !due) return 'sin relevantes, cierres ni gestiones (modo solo relevantes)'
-  return null
-}
-
 /** One recipient's digest, ready to send. */
 export interface DigestMessage {
   recipient: string
@@ -702,9 +694,12 @@ export interface DigestMessage {
   headers: Record<string, string>
 }
 
-/** The digest of a company as it would go out now: its messages, or why it is not sent. */
+/** The digest of a company as it would go out now: whether it is sent (and why), and its messages. */
 export interface PreparedDigest {
-  skip: string | null
+  decision: DigestDecision
+  /** The data the decision was taken on (for the skip log). */
+  ruleInput: DigestRuleInput
+  /** Empty when not sent, unless built with `force` (mail:preview --force). */
   messages: DigestMessage[]
   summary: string
 }
@@ -721,7 +716,9 @@ export async function prepareDigest(
   company: CompanyConfig,
   runId: string,
   niches: NicheDigestItem[] = [],
-  now: Date = new Date()
+  now: Date = new Date(),
+  // Build the messages even when the digest would not be sent (mail:preview --force).
+  options: { force?: boolean } = {}
 ): Promise<PreparedDigest> {
 
   // Only still-open opportunities count and show as relevant: an expired (closing
@@ -782,15 +779,19 @@ export async function prepareDigest(
     return [] as DigestResult[]
   })
 
-  const skip = digestSkipReason({
+  // Rule B: sent only for a new relevant opportunity, a closing within 2
+  // business days or a new result; every section is still shown when it goes.
+  const ruleInput: DigestRuleInput = {
     relevant: relevant.length,
     others: otherTenders.length,
-    closings: urgentOpportunities.length,
+    niches: niches.length,
     gestiones: gestiones.length,
     results: results.length,
-    onlyWhenRelevant: company.emailOnlyWhenRelevant,
-  })
-  if (skip) return { skip, messages: [], summary: '' }
+    closings: urgentOpportunities.flatMap((o) => (o.closingDate ? [o.closingDate] : [])),
+    now,
+  }
+  const decision = shouldSendDigest(ruleInput)
+  if (!decision.send && !options.force) return { decision, ruleInput, messages: [], summary: '' }
 
   const relevantCount = relevant.length
   // Counts never include discarded/closed tenders: the new-llamados headline and
@@ -829,7 +830,8 @@ export async function prepareDigest(
     }
   })
   return {
-    skip: null,
+    decision,
+    ruleInput,
     messages,
     summary: [
       plural(relevantCount, 'relevante', 'relevantes'),
@@ -852,10 +854,12 @@ export async function sendDigest(
 ): Promise<void> {
   const now = new Date()
   const digest = await prepareDigest(savedOpportunities, allNewTenders, company, runId, niches, now)
-  if (digest.skip) {
-    console.log(`[CRIBAL][EMAIL] No se envía el resumen de ${company.companyName}: ${digest.skip} (run ${runId})`)
+  if (!digest.decision.send) {
+    // Nothing actionable: no e-mail and no email_sends row.
+    console.log(digestSkipLogLine(company.id, digest.ruleInput))
     return
   }
+  console.log(digestSendLogLine(company.id, digest.decision))
   for (const m of digest.messages) {
     // Never twice the same day to the same recipient for this company (restarts, manual runs).
     const result = await sendOnce(log, { recipient: m.recipient, kind: `DIGEST:${company.id}`, day: montevideoDay(now) }, async () => {

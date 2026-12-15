@@ -3,6 +3,7 @@ import { mkdirSync, writeFileSync } from 'node:fs'
 import { join } from 'node:path'
 import { prisma } from '../db/prisma'
 import { prepareDigest } from '../email/digest'
+import { decisionLabel, digestSkipLogLine } from '../email/digest-rules'
 import { buildMorningBatches, buildMorningHtml, buildMorningSubject, buildMorningText, morningCompanies, morningUnsubscribeTarget } from '../email/morning'
 import { unsubscribeUrl } from '../email/unsubscribe'
 
@@ -21,13 +22,18 @@ import { unsubscribeUrl } from '../email/unsubscribe'
  *
  * NOW=2026-12-10T09:00:00-03:00 previews another moment (e.g. a morning).
  *
- * Usage: npm run mail:preview -- <companyId> [digest|morning]   (default: both)
+ * The digest's first line says whether it would be sent today and why
+ * (rule B, email/digest-rules.ts); --force renders it even when it would not.
+ *
+ * Usage: npm run mail:preview -- <companyId> [digest|morning] [--force]   (default: both)
  */
 async function main(): Promise<void> {
-  const companyId = process.argv[2]?.trim()
-  const which = process.argv[3]?.trim()
+  const args = process.argv.slice(2).filter((a) => a !== '--force')
+  const force = process.argv.includes('--force')
+  const companyId = args[0]?.trim()
+  const which = args[1]?.trim()
   if (!companyId || (which && which !== 'digest' && which !== 'morning')) {
-    throw new Error('Uso: npm run mail:preview -- <companyId> [digest|morning]')
+    throw new Error('Uso: npm run mail:preview -- <companyId> [digest|morning] [--force]')
   }
   const now = process.env.NOW ? new Date(process.env.NOW) : new Date()
   if (Number.isNaN(now.getTime())) throw new Error(`NOW inválido: ${process.env.NOW}`)
@@ -50,14 +56,18 @@ async function main(): Promise<void> {
       select: { id: true, startedAt: true },
     })
     const saved = lastRun ? await prisma.opportunity.findMany({ where: { companyId, runId: lastRun.id } }) : []
-    const digest = await prepareDigest(saved, [], company, lastRun?.id ?? 'preview', [], now)
+    const digest = await prepareDigest(saved, [], company, lastRun?.id ?? 'preview', [], now, { force })
     console.log(`\n[MAIL-PREVIEW] Resumen diario (última corrida: ${lastRun ? lastRun.startedAt.toISOString() : '—'}, ${saved.length} oportunidad(es) guardada(s))`)
-    if (digest.skip) console.log(`  No se enviaría: ${digest.skip}`)
+    console.log(`  Se enviaría: ${decisionLabel(digest.decision)}`)
+    if (!digest.decision.send) {
+      console.log(`  ${digestSkipLogLine(company.id, digest.ruleInput)}`)
+      if (force) console.log('  --force: se renderiza igual')
+    }
     for (const m of digest.messages) {
       const file = save(`${safe(companyId)}-digest-${safe(m.recipient)}`, m.html, m.text)
       console.log(`  → ${m.recipient}\n    Asunto: ${m.subject}\n    ${file} (+ .txt)`)
     }
-    if (!digest.skip) console.log(`  Contenido: ${digest.summary}`)
+    if (digest.messages.length > 0) console.log(`  Contenido: ${digest.summary}`)
   }
 
   if (!which || which === 'morning') {

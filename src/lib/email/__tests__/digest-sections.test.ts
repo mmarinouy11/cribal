@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict'
 import test from 'node:test'
 import { OpportunityStatus, type CompanyConfig, type Opportunity } from '@prisma/client'
-import { buildDigestHtml, buildDigestText, buildSubject, digestSkipReason, upcomingClosings } from '../digest'
+import { buildDigestHtml, buildDigestText, buildSubject, upcomingClosings } from '../digest'
 import { dueGestiones, dueLabel, type GestionSource } from '../gestiones'
 import { opportunityShortRef } from '@/lib/opportunities/opportunity-labels'
 import type { StoredConditions } from '@/lib/tender-conditions/stored'
@@ -116,15 +116,6 @@ test('subject: what the e-mail carries, never a countdown', () => {
   assert.equal(buildSubject('Visuar Uruguay', { relevant: 0, newCount: 0, closings: 1, gestiones: 0 }), 'Cribal · Visuar Uruguay — 1 cierre próximo')
 })
 
-test('nothing in any section → no e-mail; "only relevant" mode still sends what is due', () => {
-  const none = { relevant: 0, others: 0, closings: 0, gestiones: 0, onlyWhenRelevant: false }
-  assert.ok(digestSkipReason(none))
-  assert.equal(digestSkipReason({ ...none, others: 2 }), null)
-  assert.ok(digestSkipReason({ ...none, others: 2, onlyWhenRelevant: true }))
-  assert.equal(digestSkipReason({ ...none, gestiones: 1, onlyWhenRelevant: true }), null)
-  assert.equal(digestSkipReason({ ...none, closings: 1 }), null)
-})
-
 test('order: new opportunities, then próximos cierres, then gestiones (html and text)', () => {
   const opp = (over: Partial<Opportunity>) =>
     ({
@@ -199,4 +190,47 @@ test('no empty sections: no "(0)" heading nor "No hay …" filler (html and text
     assert.ok(!/OTROS LLAMADOS NUEVOS|Otros llamados nuevos|Relevantes para postular|RELEVANTES PARA POSTULAR|Gestiones que vencen|GESTIONES QUE VENCEN/.test(body))
     assert.ok(/PR[ÓO]XIMOS CIERRES \(1\)/.test(body))
   }
+})
+
+test('"Otros llamados nuevos": the ficha when the company has the opportunity, else only ARCE as the button', () => {
+  const company = { companyName: 'Visuar Uruguay' } as unknown as CompanyConfig
+  const tender = (id: string, title: string) => ({
+    tenderId: id,
+    opportunityId: `arce|${id}`,
+    title,
+    description: '',
+    url: `https://www.comprasestatales.gub.uy/consultas/detalle/id/${id}`,
+    publicationDate: null,
+    organismo: 'OSE',
+    tenderType: 'Compra Directa',
+    source: 'ARCE',
+  })
+  const saved = {
+    id: 'opp-saved',
+    opportunityId: 'arce|111',
+    title: 'Heladeras',
+    objectDescription: 'Heladeras',
+    status: OpportunityStatus.NUEVA,
+    closingDate: null,
+    score: 4,
+    organismo: 'OSE',
+    url: 'https://www.comprasestatales.gub.uy/consultas/detalle/id/111',
+  } as unknown as Opportunity
+  const others = [tender('111', 'Heladeras'), tender('222', 'Cubiertas')]
+  const options = { now, otherOpps: new Map([['arce|111', saved]]) }
+  const html = buildDigestHtml([], others, [], [], company, '9 de diciembre', 2, options)
+  const text = buildDigestText([], others, [], [], company, '9 de diciembre', 2, options)
+  assert.ok(html.includes('/oportunidades/opp-saved?tab=detalle'))
+  assert.ok(/Ver en Cribal: \S+\/oportunidades\/opp-saved\?tab=detalle/.test(text))
+  // Never the generic list.
+  assert.ok(!/\/oportunidades"/.test(html))
+  assert.ok(!/Ver en Cribal: \S+\/oportunidades$/m.test(text))
+  // The tender without an opportunity: ARCE is its button, no "Ver en Cribal".
+  const cubiertas = html.slice(html.indexOf('Cubiertas'))
+  assert.ok(/Ver en ARCE →/.test(cubiertas.slice(0, 1200)))
+  const block = text.slice(text.indexOf('- Cubiertas'))
+  assert.ok(!block.split('\n').slice(0, 4).some((l) => l.includes('Ver en Cribal')))
+  assert.ok(block.includes('Ver en ARCE: https://www.comprasestatales.gub.uy/consultas/detalle/id/222'))
+  // Only one "Ver en Cribal" in the section (the saved one).
+  assert.equal((html.match(/Ver en Cribal →/g) ?? []).length, 1)
 })

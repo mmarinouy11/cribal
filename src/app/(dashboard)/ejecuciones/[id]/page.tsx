@@ -19,6 +19,7 @@ import { RunStatusBadge } from '@/components/ui/run-status-badge'
 import { Pagination } from '@/components/ui/pagination'
 import { cn } from '@/lib/cn'
 import { formatDateTime, formatDuration, truncateAtWord } from '@/lib/format'
+import { cleanTenderTitle } from '@/lib/text/tender-title'
 
 const RAW_PAGE_SIZE = 50
 
@@ -259,7 +260,7 @@ export default async function RunDetailPage({
                             closed ? CLOSED_TEXT : 'text-[#0c1e3c]'
                           )}
                         >
-                          {truncateAtWord(opp.title, 60)}
+                          {truncateAtWord(cleanTenderTitle(opp.title), 60)}
                         </Link>
                       </Td>
                       <Td className={closed ? CLOSED_TEXT : 'text-[#6b7280]'}>
