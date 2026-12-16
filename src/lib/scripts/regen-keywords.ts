@@ -2,13 +2,15 @@ import 'dotenv/config'
 import { prisma } from '../db/prisma'
 import { runUnscoped } from '../db/unscoped'
 import { proposeKeywords, REGEN_MODEL } from '../keywords/regen'
-import { termDiff } from '../keywords/pliego-vocabulary'
+import { applyKeywordSuggestions, suggestKeywordChanges } from '../keywords/pliego-vocabulary'
 
 /**
- * CRIBA2 Part 5: regenerate each company's keywords (and exclusions) in pliego
- * vocabulary from its description. Dry-run by default: prints current vs
- * proposed (kept / added / removed) and writes nothing. With --apply, saves
- * relevantKeywords and excludedKeywords.
+ * CRIBA2 Part 5 / CRIBA2.1 Part 3: suggest keywords (and exclusions) in pliego
+ * vocabulary from each company's description. Dry-run by default: prints the
+ * suggestions — keywords to add, current one-word ambiguous keywords to
+ * replace, exclusions to add — and writes nothing. A keyword the company has
+ * is never dropped unless it is ambiguous. With --apply, accepts every
+ * suggestion and saves relevantKeywords and excludedKeywords.
  *
  * Usage: npm run companies:regen-keywords -- [--company <id>] [--apply]
  */
@@ -40,20 +42,23 @@ async function main(): Promise<void> {
     try {
       const proposal = await proposeKeywords(company)
       totalCost += proposal.costUsd
-      const kw = termDiff(company.relevantKeywords, proposal.keywords)
-      const ex = termDiff(company.excludedKeywords, proposal.exclusions)
-      console.log(`Keywords: ${company.relevantKeywords.length} actuales → ${proposal.keywords.length} propuestas`)
-      console.log(list('se mantienen', kw.kept))
-      console.log(list('+ agregadas', kw.added))
-      console.log(list('- quitadas', kw.removed))
-      console.log(`Exclusiones: ${company.excludedKeywords.length} actuales → ${proposal.exclusions.length} propuestas`)
-      console.log(list('se mantienen', ex.kept))
-      console.log(list('+ agregadas', ex.added))
-      console.log(list('- quitadas', ex.removed))
+      const current = { keywords: company.relevantKeywords, exclusions: company.excludedKeywords }
+      const suggestions = suggestKeywordChanges(current, proposal)
+      const removeLines = suggestions.remove.map((r) => (r.replacement ? `${r.term} → ${r.replacement}` : `${r.term} (ambigua, sin reemplazo)`))
+      console.log(`Keywords: ${company.relevantKeywords.length} actuales, ${proposal.keywords.length} propuestas`)
+      console.log(list('+ sugeridas para agregar', suggestions.add))
+      console.log(list('- sugeridas para quitar (ambiguas)', removeLines))
+      console.log(`Exclusiones: ${company.excludedKeywords.length} actuales`)
+      console.log(list('+ sugeridas para agregar', suggestions.addExclusions))
       if (apply) {
+        const next = applyKeywordSuggestions(current, {
+          add: suggestions.add,
+          remove: suggestions.remove.map((r) => r.term),
+          addExclusions: suggestions.addExclusions,
+        })
         await prisma.companyConfig.update({
           where: { id: company.id },
-          data: { relevantKeywords: proposal.keywords, excludedKeywords: proposal.exclusions },
+          data: { relevantKeywords: next.keywords, excludedKeywords: next.exclusions },
         })
         console.log('  ✓ guardado')
       }
