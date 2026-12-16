@@ -10,7 +10,9 @@ import { applyKeywordSuggestions, suggestKeywordChanges } from '../keywords/plie
  * suggestions — keywords to add, current one-word ambiguous keywords to
  * replace, exclusions to add — and writes nothing. A keyword the company has
  * is never dropped unless it is ambiguous. With --apply, accepts every
- * suggestion and saves relevantKeywords and excludedKeywords.
+ * suggestion and saves relevantKeywords and excludedKeywords — ADMIN ONLY:
+ * users review and accept suggestions themselves in Mi empresa → Perfil de
+ * búsqueda ("Sugerir palabras clave", CRIBA2.1 Part 4).
  *
  * Usage: npm run companies:regen-keywords -- [--company <id>] [--apply]
  */
@@ -34,6 +36,12 @@ async function main(): Promise<void> {
   if (companies.length === 0) {
     console.log(companyId ? `No existe la empresa ${companyId}` : 'No hay empresas activas')
     return
+  }
+  if (apply) {
+    console.warn(
+      '[REGEN-KEYWORDS] ⚠ --apply es solo para admin: acepta TODAS las sugerencias sin que el usuario las revise. ' +
+        'Lo normal es que cada empresa las revise en Mi empresa → Perfil de búsqueda → «Sugerir palabras clave».'
+    )
   }
   console.log(`[REGEN-KEYWORDS] ${companies.length} empresa(s) — modelo ${REGEN_MODEL} — ${apply ? 'APLICANDO' : 'dry-run (no se guarda nada; --apply para guardar)'}`)
   let totalCost = 0
