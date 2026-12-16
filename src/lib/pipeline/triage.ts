@@ -60,7 +60,17 @@ export function triageLine(index: number, candidate: TriageCandidate): string {
   const description = stripClosingMetadata(tender.description).replace(/\s+/g, ' ').trim()
   const shortDescription =
     description.length > TRIAGE_DESCRIPTION_CHARS ? `${description.slice(0, TRIAGE_DESCRIPTION_CHARS)}…` : description
-  const items = (data?.itemNames ?? []).slice(0, TRIAGE_MAX_ITEMS)
+  // Distinct names (a call often repeats one item per lot).
+  const seen = new Set<string>()
+  const items = (data?.itemNames ?? [])
+    .map((name) => name.trim())
+    .filter((name) => {
+      const key = name.toLowerCase()
+      if (!name || seen.has(key)) return false
+      seen.add(key)
+      return true
+    })
+    .slice(0, TRIAGE_MAX_ITEMS)
   const parts = [object, shortDescription].filter(Boolean).join(' — ') || '(sin texto)'
   return `${index}. ${parts}${items.length > 0 ? ` [ítems: ${items.join(' · ')}]` : ''}`
 }

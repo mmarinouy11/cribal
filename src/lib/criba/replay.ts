@@ -141,7 +141,7 @@ export function compareFilters(
 }
 
 /** "1395077 | Sistema Integral de Beneficios (SIB) | Banco de Previsión Social | keyword "x" (ítem)". */
-export function entryLine(sign: '+' | '-', entry: ReplayEntry, why: string): string {
+export function entryLine(sign: '+' | '-' | '·', entry: ReplayEntry, why: string): string {
   return `  ${sign} ${entry.tenderId} | ${entry.object} | ${entry.organismo} | ${why}`
 }
 

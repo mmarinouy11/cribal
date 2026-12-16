@@ -5,6 +5,7 @@ import type { TenderItemsForMatch } from './keywordFilter'
 import type { UserExample } from '@/lib/register/validation'
 import { batchClassify, type IdentifiedResult } from '@/lib/ai/batch-classify'
 import { SUMMARY_MAX_CHARS, truncateAtWord } from '@/lib/format'
+import { usageCostUsd } from '@/lib/ai/pricing'
 
 export interface ClassificationResult {
   opportunityId: string
@@ -76,9 +77,12 @@ function buildItemsHint(items: TenderItemsForMatch): string {
   return text.slice(0, MAX_ITEMS_CHARS)
 }
 
+/** The company fields the classification prompt reads. */
+export type ClassifierCompany = Pick<CompanyConfig, 'companyName' | 'capabilities' | 'relevantKeywords' | 'excludedProducts'>
+
 export function buildUserMessage(
   batch: NormalizedTender[],
-  company: CompanyConfig,
+  company: ClassifierCompany,
   examples: UserExample[],
   itemsByTenderId: Map<string, TenderItemsForMatch> = new Map()
 ): string {
@@ -109,6 +113,31 @@ Excluded products: ${company.excludedProducts.join(', ')}
 ${examplesBlock}
 Tenders to evaluate:
 ${JSON.stringify(tendersForPrompt, null, 2)}`
+}
+
+// Classification tokens are not stored: estimate them from the prompt
+// (~3.5 characters per token in Spanish) and ~150 output tokens per tender.
+const CHARS_PER_TOKEN = 3.5
+const OUTPUT_TOKENS_PER_TENDER = 150
+
+/** Estimated USD of classifying these tenders (criba:replay). Pure. */
+export function estimateClassificationCostUsd(
+  tenders: NormalizedTender[],
+  company: ClassifierCompany,
+  itemsByTenderId: Map<string, TenderItemsForMatch> = new Map()
+): number {
+  let usd = 0
+  for (let start = 0; start < tenders.length; start += BATCH_SIZE) {
+    const batch = tenders.slice(start, start + BATCH_SIZE)
+    const chars = SYSTEM_PROMPT.length + buildUserMessage(batch, company, [], itemsByTenderId).length
+    usd += usageCostUsd(MODEL, {
+      inputTokens: Math.ceil(chars / CHARS_PER_TOKEN),
+      outputTokens: batch.length * OUTPUT_TOKENS_PER_TENDER,
+      cacheWriteTokens: 0,
+      cacheReadTokens: 0,
+    })
+  }
+  return usd
 }
 
 /** Extract per-tender results from the tool input, tolerating partial objects. */

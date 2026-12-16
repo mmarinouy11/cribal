@@ -61,6 +61,8 @@ test('compact line: clean object, description cut at 200, at most 5 items, no bu
   assert.ok(!line.includes('INAU') && !line.includes('Compra Directa'))
   assert.ok(line.includes('[ítems: Ñoquis · Ravioles · Tallarines · Sorrentinos · Lasaña]'))
   assert.ok(line.length < 3 + 200 + 80)
+  const repeated = triageLine(1, { tender: t, data: { itemNames: ['DESARROLLO DE SOFTWARE', 'Desarrollo de software', 'MANTENIMIENTO DE SOFTWARE'], articleCodes: [] } })
+  assert.ok(repeated.endsWith('[ítems: DESARROLLO DE SOFTWARE · MANTENIMIENTO DE SOFTWARE]'))
   const prompt = buildTriagePrompt(MALU, [line])
   assert.ok(prompt.includes('Keywords: pan, bizcochos, masas') && prompt.includes('Descripción: Panadería'))
 })
