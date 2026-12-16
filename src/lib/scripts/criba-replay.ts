@@ -2,7 +2,11 @@ import 'dotenv/config'
 import { prisma } from '../db/prisma'
 import { runUnscoped } from '../db/unscoped'
 import type { NormalizedTender } from '../pipeline/normalizer'
-import { loadGenericTenderItems, loadTenderMatchData } from '../pipeline/global-ingestion'
+import { fetchCallViewWithRetry, loadGenericTenderItems, loadTenderMatchData } from '../pipeline/global-ingestion'
+import { ENRICH_CONCURRENCY, forEachConcurrent } from '../pipeline/item-enrichment'
+import { isGenericText } from '../pipeline/generic-text'
+import type { TenderMatchData } from '../pipeline/match-text'
+import type { TenderItemsForMatch } from '../pipeline/keywordFilter'
 import { estimateTriage, runTriage, triageConfig, triageLine } from '../pipeline/triage'
 import { proposeKeywords } from '../keywords/regen'
 import { compareFilters, entryLine, watchLine, type ReplayCompany, type ReplayRow } from '../criba/replay'
@@ -18,11 +22,14 @@ import { compareFilters, entryLine, watchLine, type ReplayCompany, type ReplayRo
  *                       prints an estimated cost first, then the real one
  *   --keywords proposed new filter with the keywords Part 5 proposes (model call)
  *   --watch 1395077,…   old → new for these tender ids, per company
+ *   --fetch-missing-items  read from ARCE the items of the tenders that have none in
+ *                       global_tenders (read-only: nothing is stored), to simulate
+ *                       the full item coverage of CRIBA2.1 Part 2
  *
  * The new filter reads global_tenders as it is NOW (items may have been
  * fetched after the run). The triage is replayed without the per-run cap.
  *
- * Usage: npm run criba:replay -- [--days 7] [--company <id>] [--with-triage] [--keywords proposed] [--watch ids]
+ * Usage: npm run criba:replay -- [--days 7] [--company <id>] [--with-triage] [--keywords proposed] [--fetch-missing-items] [--watch ids]
  */
 function arg(name: string): string | null {
   const i = process.argv.indexOf(name)
@@ -46,11 +53,53 @@ function asTender(value: unknown): NormalizedTender | null {
   }
 }
 
+// Items read from ARCE by --fetch-missing-items, shared by every company (null = failed).
+const fetchedItems = new Map<string, TenderMatchData | null>()
+
+/** --fetch-missing-items: fill the tenders without items from ARCE, without writing the base. */
+async function fillMissingItems(
+  list: NormalizedTender[],
+  data: Map<string, TenderMatchData>,
+  generic: Map<string, TenderItemsForMatch>
+): Promise<{ fetched: number; failed: number }> {
+  const missing = list.filter((t) => t.tenderId && (data.get(t.tenderId)?.itemNames.length ?? 0) === 0)
+  const toFetch = missing.filter((t) => !fetchedItems.has(t.tenderId))
+  await forEachConcurrent(toFetch, ENRICH_CONCURRENCY, async (tender) => {
+    try {
+      const detail = await fetchCallViewWithRetry(tender.tenderId)
+      fetchedItems.set(tender.tenderId, {
+        itemNames: detail.tenderItems.map((item) => item.name).filter(Boolean),
+        articleCodes: detail.articleCodes,
+        objectDescription: detail.objectDescription,
+      })
+    } catch {
+      fetchedItems.set(tender.tenderId, null)
+    }
+  })
+  let fetched = 0
+  let failed = 0
+  for (const tender of missing) {
+    const found = fetchedItems.get(tender.tenderId)
+    if (!found) {
+      failed++
+      continue
+    }
+    fetched++
+    const current = data.get(tender.tenderId)
+    data.set(tender.tenderId, { ...found, objectDescription: current?.objectDescription ?? found.objectDescription })
+    if (isGenericText(tender.title, tender.description) && (found.itemNames.length > 0 || found.articleCodes.length > 0)) {
+      generic.set(tender.tenderId, { itemNames: found.itemNames, articleCodes: found.articleCodes })
+    }
+  }
+  return { fetched, failed }
+}
+
 async function main(): Promise<void> {
   const days = Number.parseInt(arg('--days') ?? '7', 10) || 7
   const companyId = arg('--company')
   const withTriage = process.argv.includes('--with-triage')
   const proposed = arg('--keywords') === 'proposed'
+  const fetchMissing = process.argv.includes('--fetch-missing-items')
   const watch = (arg('--watch') ?? '').split(',').map((s) => s.trim()).filter(Boolean)
   const watchFound = new Set<string>()
   const since = new Date(Date.now() - days * 24 * 60 * 60 * 1000)
@@ -67,7 +116,7 @@ async function main(): Promise<void> {
   })
   console.log(
     `[CRIBA-REPLAY] ${days} días desde ${since.toISOString().slice(0, 10)} — ${companies.length} empresa(s), ${runs.length} corrida(s)` +
-      `${proposed ? ' — keywords PROPUESTAS (Parte 5)' : ''}${withTriage ? ' — con triage' : ''} — no se escribe nada`
+      `${proposed ? ' — keywords PROPUESTAS (Parte 5)' : ''}${withTriage ? ' — con triage' : ''}${fetchMissing ? ' — ítems faltantes leídos de ARCE' : ''} — no se escribe nada`
   )
 
   const triage = { ...triageConfig(), enabled: true, maxPromoted: 10_000 }
@@ -90,6 +139,8 @@ async function main(): Promise<void> {
     }
     const list = [...tenders.values()]
     const [data, generic] = await Promise.all([loadTenderMatchData(list), loadGenericTenderItems(list)])
+    const withItemsBefore = list.filter((t) => (data.get(t.tenderId)?.itemNames.length ?? 0) > 0).length
+    const filled = fetchMissing ? await fillMissingItems(list, data, generic) : null
     const rows: ReplayRow[] = list.map((tender) => ({ tender, data: data.get(tender.tenderId), genericItems: generic.get(tender.tenderId) }))
     const withItems = rows.filter((r) => (r.data?.itemNames.length ?? 0) > 0).length
 
@@ -102,7 +153,10 @@ async function main(): Promise<void> {
     const result = compareFilters(company, rows, keywords)
 
     console.log(`\n=== ${company.companyName} (${company.id})`)
-    console.log(`Llamados tras fecha: ${result.total} (con ítems hoy: ${withItems})`)
+    console.log(
+      `Llamados tras fecha: ${result.total} (con ítems en la base: ${withItemsBefore}` +
+        `${filled ? `; con ítems tras leer ARCE: ${withItems}, lecturas fallidas: ${filled.failed}` : ''})`
+    )
     console.log(`Filtro viejo: ${result.oldPassed} · Filtro nuevo: ${result.newPassed} (+${result.gained.length} / -${result.lost.length})`)
     console.log(`Candidatos nuevos (${result.gained.length}):`)
     for (const e of result.gained) console.log(entryLine('+', e, e.newHit ?? ''))

@@ -10,6 +10,18 @@ import { isGenericText, parseClosingFromText } from './generic-text'
 import type { TenderItemsForMatch } from './keywordFilter'
 import type { TenderMatchData } from './match-text'
 import { extractBuyObject, parseTenderDetail, type TenderItem } from '../scraper/arce-parser'
+import {
+  ENRICH_CONCURRENCY,
+  ENRICH_MAX_CONSECUTIVE_FAILURES,
+  ENRICH_BUDGET_MS,
+  ENRICH_MAX_PER_PASS,
+  ENRICH_TIMEOUT_MS,
+  enrichLogLine,
+  forEachConcurrent,
+  selectForEnrichment,
+  withRetry,
+  type EnrichStats,
+} from './item-enrichment'
 
 // Shared, company-independent ingestion. The daily pipeline downloads each ARCE
 // feed and tender page once and reuses the result across every company, instead
@@ -259,6 +271,8 @@ export interface GlobalIngestionResult {
 /** RSS-level columns of a GlobalTender row, read from a feed item. */
 export interface GlobalTenderRssRow {
   tenderId: string
+  /** Feed the row was read from (not stored). */
+  sourceFeed?: string
   familia: string | null
   title: string
   rssContent: string
@@ -299,38 +313,24 @@ export async function completeNullTitleTenders(
 }
 
 // ---------------------------------------------------------------------------
-// Second pass: fetch items for generic-text tenders (shared across companies)
+// Item enrichment: every new tender inside a company's date window (CRIBA2.1)
 // ---------------------------------------------------------------------------
 
 const ARCE_DETAIL_BASE = 'https://www.comprasestatales.gub.uy/consultas/detalle/id'
-// Caps so the pass stays bounded inside the ingestion: at most this many detail
-// downloads per run AND at most this wall-clock budget, whichever comes first.
-export const SECOND_PASS_MAX_DETAILS = 60
-export const SECOND_PASS_BUDGET_MS = 3 * 60 * 1000 // ~3 min
-// Stop the pass after this many consecutive ARCE failures (likely an outage).
-export const SECOND_PASS_MAX_CONSECUTIVE_FAILURES = 5
 
 /** The ARCE "call view" (/mostrar-llamado/1) carries the items + article codes. */
 function callViewUrl(tenderId: string): string {
   return `${ARCE_DETAIL_BASE}/${tenderId}/mostrar-llamado/1`
 }
 
-export interface SecondPassStats {
-  candidates: number
-  skippedClosed: number
-  downloaded: number
-  failed: number
-  withoutItems: number
-}
-
 /**
- * Fetch the items of a generic tender from the ARCE call view. THROWS when ARCE
- * did not return the page, so the caller does not mark the tender processed and it
+ * Fetch the items of a tender from the ARCE call view. THROWS when ARCE did
+ * not return the page, so the caller does not mark the tender processed and it
  * is retried next run. A page that genuinely has no items returns an empty list
  * (and the caller DOES mark it processed, so it is not retried forever).
  */
-export async function fetchCallViewDetail(tenderId: string): Promise<TenderDetail> {
-  const html = await fetchArceHtml(callViewUrl(tenderId))
+export async function fetchCallViewDetail(tenderId: string, options: { timeoutMs?: number } = {}): Promise<TenderDetail> {
+  const html = await fetchArceHtml(callViewUrl(tenderId), options)
   if (html === null) throw new Error(`ARCE no devolvió el llamado ${tenderId}`)
   const items = parseTenderDetail(html).items
   const articleCodes = [
@@ -339,97 +339,75 @@ export async function fetchCallViewDetail(tenderId: string): Promise<TenderDetai
   return { objectDescription: extractBuyObject(html), tenderItems: items, articleCodes }
 }
 
+/** A tender's call view with retries/backoff and a per-request timeout (throws when every attempt failed). */
+export function fetchCallViewWithRetry(tenderId: string): Promise<TenderDetail> {
+  return withRetry(() => fetchCallViewDetail(tenderId, { timeoutMs: ENRICH_TIMEOUT_MS }))
+}
+
 /**
- * Second pass of the shared ingestion: for tenders whose RSS text is generic (per
- * isGenericText) and still open, download the detail ONCE for all companies and
- * store its items / article codes on global_tenders, so the per-company keyword
- * and AI stages can see the real object (e.g. 1787/2026). Best-effort: it is
- * sequential, rate-limited (INTER_REQUEST_DELAY_MS, concurrency 1, via arceFetch),
- * capped by count and wall-clock, and stops on a run of consecutive failures. It
- * never throws out — the caller ignores its outcome for the run status.
+ * Before the per-company cribas: download, ONCE for all companies, the items
+ * of every tender of this pass published inside the widest date window of the
+ * companies about to run, and store them on global_tenders (items, article
+ * codes, detail object). Rows enriched before are never re-downloaded. Paced:
+ * ENRICH_CONCURRENCY parallel requests, retries with backoff, a timeout per
+ * request, caps per pass (the rest goes next pass, newest first). A failed
+ * tender just keeps its RSS text — it never blocks the run. Never throws.
  */
-export async function runGenericSecondPass(
+export async function enrichNewTenders(
   tenderRows: Map<string, GlobalTenderRssRow>,
+  windowDays: number,
   now: Date = new Date()
-): Promise<SecondPassStats> {
-  const stats: SecondPassStats = {
-    candidates: 0,
-    skippedClosed: 0,
-    downloaded: 0,
-    failed: 0,
-    withoutItems: 0,
-  }
-  if (tenderRows.size === 0) return stats
-
-  // Rows whose detail was already fetched (items present or detailFetchedAt set)
-  // are never re-downloaded.
-  const existing = await prisma.globalTender.findMany({
-    where: { tenderId: { in: [...tenderRows.keys()] } },
-    select: { tenderId: true, detailFetchedAt: true, tenderItems: true },
-  })
-  const processed = new Set(
-    existing
-      .filter((r) => r.detailFetchedAt !== null || r.tenderItems !== null)
-      .map((r) => r.tenderId)
-  )
-
-  // Eligible = generic + not processed; closed ones are counted and skipped.
-  const eligible: GlobalTenderRssRow[] = []
-  for (const row of tenderRows.values()) {
-    if (processed.has(row.tenderId)) continue
-    if (!isGenericText(row.title, row.rssContent)) continue
-    const closing = parseClosingFromText(`${row.title} ${row.rssContent}`)
-    if (closing && closing.getTime() < now.getTime()) {
-      stats.skippedClosed++
-      continue
-    }
-    eligible.push(row)
-  }
-  stats.candidates = eligible.length
-
-  // Newest first, so the freshest tenders are covered before the caps bite; the
-  // rest wait for the next run.
-  eligible.sort((a, b) => (b.publicationDate?.getTime() ?? 0) - (a.publicationDate?.getTime() ?? 0))
-
+): Promise<EnrichStats> {
   const startedAt = Date.now()
-  let consecutiveFailures = 0
-  let attempts = 0
-  for (const row of eligible) {
-    if (attempts >= SECOND_PASS_MAX_DETAILS) break
-    if (Date.now() - startedAt >= SECOND_PASS_BUDGET_MS) break
-    if (consecutiveFailures >= SECOND_PASS_MAX_CONSECUTIVE_FAILURES) break
-    if (attempts > 0) await delay(INTER_REQUEST_DELAY_MS) // pace, never after the last
-    attempts++
+  const stats: EnrichStats = { candidates: 0, downloaded: 0, withItems: 0, failed: 0, skippedClosed: 0, deferred: 0, durationMs: 0 }
+  if (tenderRows.size > 0) {
+    const existing = await prisma.globalTender.findMany({
+      where: { tenderId: { in: [...tenderRows.keys()] } },
+      select: { tenderId: true, detailFetchedAt: true, tenderItems: true },
+    })
+    const enriched = new Set(existing.filter((r) => r.detailFetchedAt !== null || r.tenderItems !== null).map((r) => r.tenderId))
+    const windowStart = new Date(now.getTime() - windowDays * 24 * 60 * 60 * 1000)
+    const { selected, skippedClosed } = selectForEnrichment(tenderRows.values(), enriched, windowStart, now, parseClosingFromText)
+    stats.skippedClosed = skippedClosed
+    stats.candidates = selected.length
+    const batch = selected.slice(0, ENRICH_MAX_PER_PASS)
 
-    try {
-      const detail = await fetchCallViewDetail(row.tenderId)
-      const data: Prisma.GlobalTenderUpdateInput = {
-        tenderItems: detail.tenderItems as unknown as Prisma.InputJsonValue,
-        articleCodes: detail.articleCodes,
-        detailFetchedAt: now,
-      }
-      // Never clobber an object description already stored by enrichment.
-      if (detail.objectDescription !== null) data.objectDescription = detail.objectDescription
-      await prisma.globalTender.update({ where: { tenderId: row.tenderId }, data })
-      stats.downloaded++
-      if (detail.tenderItems.length === 0) stats.withoutItems++
-      consecutiveFailures = 0
-    } catch (error) {
-      stats.failed++
-      consecutiveFailures++
-      const message = error instanceof Error ? error.message : String(error)
-      console.warn(`[CRIBAL][INGEST] segunda_pasada: fallo ${row.tenderId}: ${message}`)
-    }
+    let consecutiveFailures = 0
+    const started = await forEachConcurrent(
+      batch,
+      ENRICH_CONCURRENCY,
+      async (row) => {
+        try {
+          const detail = await fetchCallViewWithRetry(row.tenderId)
+          const data: Prisma.GlobalTenderUpdateInput = {
+            tenderItems: detail.tenderItems as unknown as Prisma.InputJsonValue,
+            articleCodes: detail.articleCodes,
+            detailFetchedAt: now,
+          }
+          // Never clobber an object description already stored by enrichment.
+          if (detail.objectDescription !== null) data.objectDescription = detail.objectDescription
+          await prisma.globalTender.update({ where: { tenderId: row.tenderId }, data })
+          stats.downloaded++
+          if (detail.tenderItems.length > 0) stats.withItems++
+          consecutiveFailures = 0
+        } catch (error) {
+          stats.failed++
+          consecutiveFailures++
+          const message = error instanceof Error ? error.message : String(error)
+          console.warn(`[CRIBAL][ENRICH] fallo ${row.tenderId}: ${message}`)
+        }
+      },
+      () => Date.now() - startedAt >= ENRICH_BUDGET_MS || consecutiveFailures >= ENRICH_MAX_CONSECUTIVE_FAILURES
+    )
+    stats.deferred = selected.length - started
   }
-
-  console.log(
-    `[CRIBAL][INGEST] segunda_pasada candidatas=${stats.candidates} omitidas_cerradas=${stats.skippedClosed} bajadas=${stats.downloaded} fallidas=${stats.failed} sin_items=${stats.withoutItems}`
-  )
+  stats.durationMs = Date.now() - startedAt
+  console.log(enrichLogLine(stats))
   return stats
 }
 
 /**
- * Load the detail items the second pass stored on global_tenders, but ONLY for the
+ * Load the detail items the item enrichment stored on global_tenders, but ONLY for the
  * tenders whose RSS text is generic and that actually have items/codes. Keyed by
  * tenderId. Non-generic tenders are omitted so the keyword filter's behavior is
  * unchanged for them.
@@ -494,7 +472,9 @@ export async function loadTenderMatchData(
  */
 export async function runGlobalIngestion(
   feedUrls: string[],
-  now: Date = new Date()
+  now: Date = new Date(),
+  // Item enrichment (CRIBA2.1): the companies' own feeds and their widest date window.
+  options: { enrich?: { feeds: string[]; windowDays: number } } = {}
 ): Promise<GlobalIngestionResult> {
   const unique = [...new Set(feedUrls.filter(Boolean))]
 
@@ -535,6 +515,7 @@ export async function runGlobalIngestion(
         if (!tender.tenderId || tenderRows.has(tender.tenderId)) continue
         tenderRows.set(tender.tenderId, {
           tenderId: tender.tenderId,
+          sourceFeed: url,
           familia,
           title: tender.title, // cleaned (entities, trailing "Publicado: …")
           rssContent: item.content,
@@ -552,7 +533,7 @@ export async function runGlobalIngestion(
     let newTenders = 0
     if (tenderRows.size > 0) {
       const created = await prisma.globalTender.createMany({
-        data: [...tenderRows.values()],
+        data: [...tenderRows.values()].map(({ sourceFeed: _feed, ...row }) => row),
         skipDuplicates: true,
       })
       newTenders = created.count
@@ -565,14 +546,19 @@ export async function runGlobalIngestion(
     // those columns now from the feed, without touching the detail data.
     const completed = await completeNullTitleTenders(tenderRows)
 
-    // Second pass: for generic-text tenders, download the detail once (shared
-    // across companies) and store its items, so the keyword/AI stages can see the
-    // real object. Best-effort — never affects the ingestion status.
-    try {
-      await runGenericSecondPass(tenderRows, now)
-    } catch (error) {
-      const message = error instanceof Error ? error.message : String(error)
-      console.warn(`[CRIBAL][INGEST] segunda_pasada abortada: ${message}`)
+    // Items of every new tender inside the companies' date window, once for
+    // all companies, before any criba (CRIBA2.1). Best-effort — never affects
+    // the ingestion status. Only the tenders of the companies' own feeds (not
+    // the failure feeds).
+    if (options.enrich) {
+      try {
+        const feeds = new Set(options.enrich.feeds)
+        const enrichRows = new Map([...tenderRows].filter(([, row]) => row.sourceFeed !== undefined && feeds.has(row.sourceFeed)))
+        await enrichNewTenders(enrichRows, options.enrich.windowDays, now)
+      } catch (error) {
+        const message = error instanceof Error ? error.message : String(error)
+        console.warn(`[CRIBAL][ENRICH] enriquecimiento abortado: ${message}`)
+      }
     }
 
     const familyNumbers = [

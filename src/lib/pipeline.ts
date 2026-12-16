@@ -132,6 +132,21 @@ async function isFirstPipelineRun(companyId: string): Promise<boolean> {
   return completed === 0
 }
 
+/**
+ * The date window of a company's next run (step 5): 45 days on its first full
+ * run, else the gap since its last successful run (lookbackDays at least).
+ */
+async function companyWindowDays(
+  company: { id: string; lastSuccessfulRunAt: Date | null; lookbackDays: number },
+  now: Date
+): Promise<{ firstRun: boolean; windowDays: number }> {
+  const firstRun = await isFirstPipelineRun(company.id)
+  return {
+    firstRun,
+    windowDays: firstRun ? FIRST_RUN_WINDOW_DAYS : effectiveLookbackDays(company.lastSuccessfulRunAt, company.lookbackDays, now),
+  }
+}
+
 interface ClosedCandidate {
   tender: NormalizedTender
   reason: ClosedBeforeAiReason
@@ -253,7 +268,10 @@ async function runPipelineForCompany(companyId: string, options: PipelineOptions
     // same-day ingestion of the same families is reused, not re-downloaded.
     if (!options.skipGlobalIngestion) {
       try {
-        await runGlobalIngestion([...company.rssFeeds, ...FAILURE_FEED_URLS])
+        const { windowDays } = await companyWindowDays(company, new Date())
+        await runGlobalIngestion([...company.rssFeeds, ...FAILURE_FEED_URLS], new Date(), {
+          enrich: { feeds: company.rssFeeds, windowDays },
+        })
       } catch (error) {
         const message = error instanceof Error ? error.message : String(error)
         console.error(`[CRIBAL][INGEST] Ingesta por empresa falló (se continúa): ${message}`)
@@ -326,10 +344,7 @@ async function runPipelineForCompany(companyId: string, options: PipelineOptions
     // account starts with the ACTIVE relevant tenders (not just whatever was
     // published in the last 24h). Later runs widen the window to cover the gap
     // since the last successful run (capped at 30 days), not just lookbackDays.
-    const firstRun = await isFirstPipelineRun(company.id)
-    const windowDays = firstRun
-      ? FIRST_RUN_WINDOW_DAYS
-      : effectiveLookbackDays(company.lastSuccessfulRunAt, company.lookbackDays, new Date())
+    const { firstRun, windowDays } = await companyWindowDays(company, new Date())
     if (firstRun) {
       console.log(`[CRIBAL][PIPELINE] primera corrida: ventana ${FIRST_RUN_WINDOW_DAYS} días`)
     }
@@ -1125,7 +1140,11 @@ async function runAllCompanies(triggeredBy: 'cron' | 'manual'): Promise<void> {
   if (dueCompanies.length > 0) {
     const feedUrls = [...dueCompanies.flatMap((c) => c.rssFeeds), ...FAILURE_FEED_URLS]
     try {
-      const ingestion = await runGlobalIngestion(feedUrls, now)
+      // Items for every tender inside the widest date window of the due companies.
+      const windows = await Promise.all(dueCompanies.map((c) => companyWindowDays(c, now)))
+      const ingestion = await runGlobalIngestion(feedUrls, now, {
+        enrich: { feeds: dueCompanies.flatMap((c) => c.rssFeeds), windowDays: Math.max(...windows.map((w) => w.windowDays)) },
+      })
       console.log(
         `${prefix} Ingesta global: ${ingestion.status} — ${ingestion.feedsTotal} feeds, ${ingestion.feedsFromCache} sin re-descargar`
       )
