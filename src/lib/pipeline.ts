@@ -12,7 +12,7 @@ import { normalize, type NormalizedTender } from './pipeline/normalizer'
 import { filterByDate } from './pipeline/dateFilter'
 import { filterByKeywords } from './pipeline/keywordFilter'
 import { filterExclusions } from './pipeline/exclusionFilter'
-import { runTriage, triageConfig, triageLogLine, triagePromotedReason, triageRejectedReason } from './pipeline/triage'
+import { runTriage, triageConfig, triageLogLine, triagePromotedReason, triageRejectedReason, type TriageRejection } from './pipeline/triage'
 import { applyStageGate, type StageGateResult } from './pipeline/stageGate'
 import { parseClosingFromText } from './pipeline/generic-text'
 import {
@@ -404,28 +404,28 @@ async function runPipelineForCompany(companyId: string, options: PipelineOptions
       triage
     )
     const triagePromoted = triageOutcome.promoted.map((p) => p.candidate.tender)
-    for (const { candidate, reason } of triageOutcome.promoted) {
-      triageNotes.set(candidate.tender, triagePromotedReason(reason))
+    for (const verdict of triageOutcome.promoted) {
+      triageNotes.set(verdict.candidate.tender, triagePromotedReason(verdict))
     }
     const promotedIds = new Set(triagePromoted.map((t) => t.opportunityId))
-    const eligibleIds = new Set(triageEligible.map((t) => t.opportunityId))
-    const overCapIds = new Set(triageOutcome.overCap.map((p) => p.candidate.tender.opportunityId))
-    const uncheckedIds = new Set(triageOutcome.unchecked.map((c) => c.tender.opportunityId))
+    const triageRejections = new Map<string, TriageRejection>()
+    for (const v of triageOutcome.rejected) {
+      triageRejections.set(v.candidate.tender.opportunityId, { kind: 'scored', score: v.score, reason: v.reason })
+    }
+    for (const v of triageOutcome.overCap) {
+      triageRejections.set(v.candidate.tender.opportunityId, { kind: 'over_cap', score: v.score, reason: v.reason, max: triage.maxPromoted })
+    }
+    for (const c of triageOutcome.unscored) triageRejections.set(c.tender.opportunityId, { kind: 'unscored' })
+    for (const c of triageOutcome.unchecked) triageRejections.set(c.tender.opportunityId, { kind: 'failed' })
     if (triageEligible.length > 0) {
       console.log(
-        `[CRIBAL][TRIAGE] empresa=${company.companyName} modelo=${triage.model} ${triageLogLine(triageOutcome, triageEligible.length)}`
+        `[CRIBAL][TRIAGE] empresa=${company.companyName} modelo=${triage.model} min_score=${triage.minScore} ${triageLogLine(triageOutcome, triageEligible.length)}`
       )
     }
     for (const { tender, reason } of keywordResult.rejected) {
       if (promotedIds.has(tender.opportunityId)) continue
-      const id = tender.opportunityId
-      const finalReason = !eligibleIds.has(id)
-        ? reason
-        : triageRejectedReason(
-            reason,
-            overCapIds.has(id) ? 'fuera_del_tope' : uncheckedIds.has(id) ? 'sin_triage' : 'descartado',
-            triage.maxPromoted
-          )
+      const rejection = triageRejections.get(tender.opportunityId)
+      const finalReason = rejection ? triageRejectedReason(reason, rejection) : reason
       await saveRawPublication(
         run.id,
         tender,

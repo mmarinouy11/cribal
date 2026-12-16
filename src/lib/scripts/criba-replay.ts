@@ -120,10 +120,11 @@ async function main(): Promise<void> {
       const flagged = [...outcome.promoted, ...outcome.overCap]
       console.log(`Triage: costo real USD ${outcome.costUsd.toFixed(4)} (in=${outcome.usage.inputTokens} out=${outcome.usage.outputTokens}), tandas fallidas ${outcome.failedBatches}`)
       console.log(`Promovidos por triage (${flagged.length}):`)
-      for (const { candidate, reason } of flagged) {
-        triageReasons.set(candidate.tender.tenderId, reason)
+      for (const { candidate, score, reason } of flagged) {
+        const why = `score ${score} — ${reason}`
+        triageReasons.set(candidate.tender.tenderId, why)
         const entry = result.byTenderId.get(candidate.tender.tenderId)
-        console.log(entry ? entryLine('+', entry, `triage: ${reason}`) : `  + ${triageLine(0, candidate)}`)
+        console.log(entry ? entryLine('+', entry, `triage: ${why}`) : `  + ${triageLine(0, candidate)}`)
       }
       console.log(`Total con triage: ${result.newPassed + flagged.length}`)
     }
