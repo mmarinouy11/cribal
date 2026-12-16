@@ -9,6 +9,7 @@ import type { TenderMatchData } from '../pipeline/match-text'
 import type { TenderItemsForMatch } from '../pipeline/keywordFilter'
 import { estimateTriage, runTriage, triageConfig, triageLine } from '../pipeline/triage'
 import { proposeKeywords } from '../keywords/regen'
+import { applyKeywordSuggestions, suggestKeywordChanges } from '../keywords/pliego-vocabulary'
 import { compareFilters, entryLine, watchLine, type ReplayCompany, type ReplayRow } from '../criba/replay'
 
 /**
@@ -20,7 +21,8 @@ import { compareFilters, entryLine, watchLine, type ReplayCompany, type ReplayRo
  *   --company <id>      one company (default: every company with runs)
  *   --with-triage       also run the triage (Part 4) on what the new filter rejects:
  *                       prints an estimated cost first, then the real one
- *   --keywords proposed new filter with the keywords Part 5 proposes (model call)
+ *   --keywords proposed new filter with every keyword/exclusion suggestion accepted
+ *                       (CRIBA2.1 Part 3; one model call per company)
  *   --watch 1395077,…   old → new for these tender ids, per company
  *   --fetch-missing-items  read from ARCE the items of the tenders that have none in
  *                       global_tenders (read-only: nothing is stored), to simulate
@@ -112,7 +114,16 @@ async function main(): Promise<void> {
   const companies: ReplayCompany[] = await prisma.companyConfig.findMany({
     where: { id: { in: companyIds } },
     orderBy: { companyName: 'asc' },
-    select: { id: true, companyName: true, description: true, capabilities: true, relevantKeywords: true, excludedProducts: true, catalogArticleIds: true },
+    select: {
+      id: true,
+      companyName: true,
+      description: true,
+      capabilities: true,
+      relevantKeywords: true,
+      excludedKeywords: true,
+      excludedProducts: true,
+      catalogArticleIds: true,
+    },
   })
   console.log(
     `[CRIBA-REPLAY] ${days} días desde ${since.toISOString().slice(0, 10)} — ${companies.length} empresa(s), ${runs.length} corrida(s)` +
@@ -145,12 +156,22 @@ async function main(): Promise<void> {
     const withItems = rows.filter((r) => (r.data?.itemNames.length ?? 0) > 0).length
 
     let keywords = company.relevantKeywords
+    let exclusions = company.excludedKeywords
     if (proposed) {
-      const proposal = await proposeKeywords({ ...company, excludedKeywords: [] })
+      // Every suggestion accepted, as companies:regen-keywords --apply would do.
+      const proposal = await proposeKeywords(company)
       regenCost += proposal.costUsd
-      keywords = proposal.keywords
+      const current = { keywords: company.relevantKeywords, exclusions: company.excludedKeywords }
+      const suggestions = suggestKeywordChanges(current, proposal)
+      const next = applyKeywordSuggestions(current, {
+        add: suggestions.add,
+        remove: suggestions.remove.map((r) => r.term),
+        addExclusions: suggestions.addExclusions,
+      })
+      keywords = next.keywords
+      exclusions = next.exclusions
     }
-    const result = compareFilters(company, rows, keywords)
+    const result = compareFilters(company, rows, keywords, exclusions)
 
     console.log(`\n=== ${company.companyName} (${company.id})`)
     console.log(
@@ -162,6 +183,8 @@ async function main(): Promise<void> {
     for (const e of result.gained) console.log(entryLine('+', e, e.newHit ?? ''))
     console.log(`Se pierden (${result.lost.length}):`)
     for (const e of result.lost) console.log(entryLine('-', e, `antes "${e.oldKeyword}"${e.newExclusion ? `; ahora ${e.newExclusion}` : ''}`))
+    console.log(`Excluidos por las exclusiones de Configuración (${result.ownExcluded.length}):`)
+    for (const e of result.ownExcluded) console.log(entryLine('-', e, `${e.newExclusion ?? ''}${e.newHit ? ` (pasaba por ${e.newHit})` : ''}`))
 
     const triageReasons = new Map<string, string>()
     if (withTriage && result.triageCandidates.length > 0) {

@@ -26,6 +26,7 @@ const company = (name: string, keywords: string[]): ReplayCompany => ({
   description: null,
   capabilities: [],
   relevantKeywords: keywords,
+  excludedKeywords: [],
   excludedProducts: [],
   catalogArticleIds: [],
 })
@@ -74,4 +75,19 @@ test('Malu: Pando, PANEL and panceta stop passing; "pan" in the object still pas
 test('legacy matcher reproduces the old substring behavior', () => {
   assert.equal(legacyKeywordHit(tender('1', 'Centro Auxiliar de Pando'), ['pan'], undefined, []), 'pan')
   assert.equal(legacyKeywordHit(tender('2', 'Desarrollo de software'), ['desarrollo software'], undefined, []), null)
+})
+
+test("the company's own exclusions now apply, listed apart", () => {
+  const malu = { ...company('Malu panadería', ['pan', 'galletas']), excludedKeywords: ['pan rallado', 'galletas de arroz'] }
+  const rows: ReplayRow[] = [
+    { tender: tender('10', 'Compra Directa 10/2026 - INAU | Compras', 'Pan rallado') },
+    { tender: tender('11', 'Compra Directa 11/2026 - INAU | Compras', 'Pan y bizcochos') },
+    // Exclusion only in an item, keyword in the object: not excluded.
+    { tender: tender('12', 'Compra Directa 12/2026 - INAU | Compras', 'Galletas'), data: { itemNames: ['Galletas de arroz'], articleCodes: [] } },
+  ]
+  const result = compareFilters(malu, rows, malu.relevantKeywords)
+  assert.deepEqual(result.ownExcluded.map((e) => e.tenderId), ['10'])
+  assert.equal(result.byTenderId.get('10')?.newExclusion, 'Exclusión de Configuración: "pan rallado"')
+  assert.equal(result.newPassed, 2)
+  assert.equal(result.oldPassed, 3)
 })

@@ -394,7 +394,8 @@ async function runPipelineForCompany(companyId: string, options: PipelineOptions
           keywordResult.rejected.map((r) => r.tender),
           company.excludedProducts,
           company.relevantKeywords,
-          matchData
+          matchData,
+          company.excludedKeywords
         ).passed
       : []
     const knownIds = new Set(
@@ -450,12 +451,13 @@ async function runPipelineForCompany(companyId: string, options: PipelineOptions
       )
     }
 
-    // 7b. Exclusion filter.
+    // 7b. Exclusion filter (base list, the company's own exclusions, products).
     const exclusionResult = filterExclusions(
       keywordResult.passed,
       company.excludedProducts,
       company.relevantKeywords,
-      matchData
+      matchData,
+      company.excludedKeywords
     )
     // Triage-promoted tenders already passed the exclusions above.
     exclusionResult.passed.push(...triagePromoted)

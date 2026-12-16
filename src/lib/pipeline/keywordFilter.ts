@@ -44,7 +44,8 @@ export function keywordHit(
  * keywords. Cribal serves every industry, so there is no hardcoded base list:
  * when a company has no relevant keywords the filter is skipped entirely and all
  * items pass through to the AI classifier, which decides relevance from the
- * company profile.
+ * company profile. The company's exclusions (`_additionalExcluded`) are applied
+ * by filterExclusions, right after this filter (CRIBA2.1).
  */
 export function filterByKeywords(
   tenders: NormalizedTender[],
