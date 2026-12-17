@@ -1,3 +1,4 @@
+import { usageCostUsd } from './pricing'
 import Anthropic from '@anthropic-ai/sdk'
 import { AiServiceError, isFatalAiError, logAiError } from './errors'
 
@@ -44,6 +45,8 @@ export interface BatchClassifyConfig<TItem, TResult> {
 export interface BatchClassifyOutcome<TResult> {
   byId: Map<string, TResult>
   unclassifiedIds: string[]
+  /** USD of every model call of this classification (list prices, see ai/pricing). */
+  costUsd?: number
 }
 
 const DEFAULT_BATCH_SIZE = 8
@@ -89,6 +92,7 @@ export async function batchClassify<TItem, TResult>(
   if (items.length === 0) return { byId: new Map(), unclassifiedIds: [] }
 
   const client = getClient()
+  let costUsd = 0
 
   // One model call for a batch. Returns the parsed results (possibly partial)
   // and whether the output was truncated. Throws AiServiceError (fatal) or
@@ -118,6 +122,16 @@ export async function batchClassify<TItem, TResult>(
       if (isFatalAiError(classified.type)) throw new AiServiceError(classified)
       throw apiError
     }
+
+    const u = response.usage
+    const cacheWrite = u.cache_creation_input_tokens ?? 0
+    const cacheRead = u.cache_read_input_tokens ?? 0
+    costUsd += usageCostUsd(model, {
+      inputTokens: u.input_tokens + cacheWrite + cacheRead,
+      outputTokens: u.output_tokens,
+      cacheWriteTokens: cacheWrite,
+      cacheReadTokens: cacheRead,
+    })
 
     const truncated = response.stop_reason === 'max_tokens'
     const toolBlock = response.content.find(
@@ -212,7 +226,7 @@ export async function batchClassify<TItem, TResult>(
   }
 
   console.log(
-    `[CRIBAL][AI] ${context} — clasificadas=${byId.size} sin_clasificar=${unclassifiedIds.length} (lotes de ${batchSize})`
+    `[CRIBAL][AI] ${context} — clasificadas=${byId.size} sin_clasificar=${unclassifiedIds.length} (lotes de ${batchSize}) cost_usd=${costUsd.toFixed(4)}`
   )
-  return { byId, unclassifiedIds }
+  return { byId, unclassifiedIds, costUsd }
 }

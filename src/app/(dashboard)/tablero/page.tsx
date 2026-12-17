@@ -48,6 +48,7 @@ import { toDisplayCase } from '@/lib/text/display-case'
 import { loadPedidoItemNames } from '@/lib/opportunities/pedido-items'
 import { isTerminalOpportunity } from '@/lib/opportunities/opportunity-status'
 import { closingCellLabel, CLOSING_TONE_CLASS } from '@/lib/opportunities/closing-cell'
+import { MANUAL_RUN_KIND } from '@/lib/opportunities/manual-add'
 
 function MetricCard({
   icon,
@@ -158,7 +159,7 @@ export default async function DashboardPage({ searchParams = {} }: { searchParam
     // Only real pipeline runs drive "Última ejecución" — never the synthetic
     // onboarding calibration run.
     prisma.run.findFirst({
-      where: scopedWhere(scope, { kind: { not: 'onboarding' } }),
+      where: scopedWhere(scope, { kind: { notIn: ['onboarding', MANUAL_RUN_KIND] } }),
       orderBy: { startedAt: 'desc' },
     }),
     prisma.companyConfig.findUnique({

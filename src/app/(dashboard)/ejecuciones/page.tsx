@@ -7,6 +7,7 @@ import { getDashboardScope, getPageContext, tryActiveCompanyScope } from '@/lib/
 import { scopedWhere } from '@/lib/authz/guards'
 import { NoAccess } from '@/components/ui/no-access'
 import { closedBeforeAiLabel, deriveRunType, runFunnelStages, RUN_TYPE_LABEL } from '@/lib/runs/run-display'
+import { MANUAL_RUN_KIND } from '@/lib/opportunities/manual-add'
 
 const PAGE_SIZE = 20
 
@@ -26,13 +27,14 @@ export default async function RunsPage({
   // Empresa column. Otherwise always the verified active company.
   const dashboard = await getDashboardScope(ctx)
   const consolidated = dashboard?.scope.kind === 'all' ? dashboard.companies : null
-  let where: { companyId: string | { in: string[] } }
+  let where: { companyId: string | { in: string[] }; kind: { not: string } }
   if (consolidated) {
-    where = { companyId: { in: consolidated.map((c) => c.id) } }
+    where = { companyId: { in: consolidated.map((c) => c.id) }, kind: { not: MANUAL_RUN_KIND } }
   } else {
     const scope = await tryActiveCompanyScope(ctx, 'READ')
     if (!scope) return <NoAccess />
-    where = scopedWhere(scope)
+    // The synthetic run that owns manual additions is not an execution.
+    where = scopedWhere(scope, { kind: { not: MANUAL_RUN_KIND } })
   }
   const nameOf = new Map((consolidated ?? []).map((c) => [c.id, c.name]))
 

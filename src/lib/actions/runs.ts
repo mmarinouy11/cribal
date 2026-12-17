@@ -6,6 +6,7 @@ import { getActiveCompanyScope, getRequestContext } from '@/lib/authz/request-co
 import { scopedWhere } from '@/lib/authz/guards'
 import { runPipeline } from '@/lib/pipeline'
 import { runAction, type ActionResult } from '@/lib/authz/action-result'
+import { MANUAL_RUN_KIND } from '@/lib/opportunities/manual-add'
 
 export async function triggerRun(): Promise<ActionResult<{ message: string }>> {
   return runAction(async () => {
@@ -44,7 +45,7 @@ export async function getLatestRunStatus(): Promise<ActionResult<LatestRunStatus
     const scope = await getActiveCompanyScope(await getRequestContext(), 'READ')
 
     const run = await prisma.run.findFirst({
-      where: scopedWhere(scope),
+      where: scopedWhere(scope, { kind: { not: MANUAL_RUN_KIND } }),
       orderBy: { startedAt: 'desc' },
       select: { status: true, startedAt: true, finishedAt: true },
   })

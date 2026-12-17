@@ -1,5 +1,5 @@
 import { Resend } from 'resend'
-import type { Opportunity } from '@prisma/client'
+import { OpportunityStatus, type Opportunity } from '@prisma/client'
 import { prisma } from '@/lib/db/prisma'
 import { addCivilDays, isClosingInPast, montevideoToday } from '@/lib/dates'
 import { closingColor, closingLabel } from '@/lib/closing-label'
@@ -270,10 +270,16 @@ export async function morningCompanies(now: Date, onlyCompanyId?: string): Promi
       companyAccesses: company._count.accesses,
     })
     if (!reachable || getAccessLevel(company.organization?.subscription ?? null, now) === 'READ_ONLY') continue
-    const working: Opportunity[] = await prisma.opportunity.findMany({
-      where: { companyId: company.id, source: { not: 'onboarding' }, status: { in: WORKING_STATUSES } },
+    // Worked calls, plus the ones the user added by hand (OPP-MANUAL) while still NUEVA.
+    const followed: Opportunity[] = await prisma.opportunity.findMany({
+      where: {
+        companyId: company.id,
+        source: { not: 'onboarding' },
+        OR: [{ status: { in: WORKING_STATUSES } }, { source: 'manual', status: OpportunityStatus.NUEVA }],
+      },
     })
-    const todays = working.filter(
+    const working = followed.filter((o) => WORKING_STATUSES.includes(o.status))
+    const todays = followed.filter(
       (o) => o.closingDate !== null && o.closingDate >= today && o.closingDate < addCivilDays(today, 1)
     )
     const itemNames = await loadPedidoItemNames(todays)
