@@ -16,7 +16,7 @@ import { closingColor, closingLabel } from '@/lib/closing-label'
 import { isClosingToday } from '@/lib/urgency-utils'
 
 import { plural, pluralWord } from '@/lib/text/plural'
-import { formatRelativeTime, repairCutText, SUMMARY_MAX_CHARS, truncateAtWord } from '../format'
+import { formatRelativeTime, truncateAtWord, truncateSummary } from '../format'
 import { getSiteUrl } from '@/lib/site-url'
 import { lastDigestAt, loadDigestResults, type DigestResult } from '@/lib/award-followup/notices'
 import { digestSendLogLine, digestSkipLogLine, shouldSendDigest, type DigestDecision, type DigestRuleInput } from './digest-rules'
@@ -224,7 +224,7 @@ function renderRelevantCard(opp: Opportunity, itemNames: Map<string, string[]>, 
   const badge = scoreBadgeColors(opp.score)
   const categoryText = categoryLabel(opp.category)
   const category = categoryText ? escapeHtml(truncateAtWord(categoryText, CATEGORY_CHIP_MAX)) : ''
-  const summary = opp.summary ? escapeHtml(repairCutText(opp.summary, SUMMARY_MAX_CHARS)) : ''
+  const summary = opp.summary ? escapeHtml(truncateSummary(opp.summary)) : ''
   const play = opp.recommendedPlay ? escapeHtml(opp.recommendedPlay) : ''
   const organismo = opp.organismo ? escapeHtml(opp.organismo) : ''
   const countdown = opp.closingDate ? escapeHtml(closingLabel(opp.closingDate, now)) : ''
@@ -433,6 +433,7 @@ function relevantTextLines(relevant: Opportunity[], itemNames: Map<string, strin
     const countdown = opp.closingDate ? closingLabel(opp.closingDate, now) : UNKNOWN_CLOSING_LABEL
     lines.push(`- ${opportunityPedido(opp, itemNames.get(opp.id)).text} — Puntaje ${opp.score} — ${countdown}`)
     if (opp.organismo) lines.push(`  ${opp.organismo}`)
+    if (opp.summary) lines.push(`  ${truncateSummary(opp.summary)}`)
     lines.push(`  Ver en Cribal: ${fichaHref(opp.id)}`)
     lines.push(`  Ver en ARCE: ${opp.url}`)
   }

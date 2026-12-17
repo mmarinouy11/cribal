@@ -73,7 +73,7 @@ import type {
   PriceIntelligence,
 } from '@/lib/scraper/market-intelligence'
 import { AiMarkdown } from '@/components/ui/ai-markdown'
-import { repairCutText, SUMMARY_MAX_CHARS } from '@/lib/format'
+import { truncateSummary } from '@/lib/format'
 import { withFallbackBuyers } from '@/lib/opportunities/buyer'
 
 type SearchParams = { [key: string]: string | string[] | undefined }
@@ -683,7 +683,7 @@ export default async function OpportunityDetailPage({
                       <div className="text-xs font-semibold uppercase tracking-wide text-[#6b7280]">
                         Resumen IA
                       </div>
-                      <AiMarkdown className="mt-1">{repairCutText(opportunity.summary, SUMMARY_MAX_CHARS)}</AiMarkdown>
+                      <AiMarkdown className="mt-1">{truncateSummary(opportunity.summary)}</AiMarkdown>
                     </div>
                   )}
 
