@@ -303,6 +303,7 @@ function renderResultsSection(results: readonly DigestResult[]): string {
       (r) => `
         <div style="padding:8px 0;border-top:1px solid #e0f2fe;font-size:14px;color:#0c1e3c;">
           <a href="${fichaHref(r.opportunityId)}" target="_blank" style="color:#0c1e3c;text-decoration:none;">${escapeHtml(r.text)}</a>
+          ${r.organismo ? `<div style="font-size:12px;color:#64748b;margin-top:2px;">${escapeHtml(r.organismo)}</div>` : ''}
         </div>`
     )
     .join('')
@@ -445,6 +446,7 @@ function resultsTextLines(results: readonly DigestResult[]): string[] {
   const lines = [`RESULTADOS (${results.length})`]
   for (const r of results) {
     lines.push(`- ${r.text}`)
+    if (r.organismo) lines.push(`  ${r.organismo}`)
     lines.push(`  ${fichaHref(r.opportunityId)}`)
   }
   return lines

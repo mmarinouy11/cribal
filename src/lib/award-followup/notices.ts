@@ -2,11 +2,13 @@ import { OpportunityStatus, type Opportunity } from '@prisma/client'
 import { prisma } from '@/lib/db/prisma'
 import { montevideoStartOfTodayInstant } from '@/lib/dates'
 import { arceTenderId } from '@/lib/opportunities/closing-evidence'
-import { opportunityShortRef } from '@/lib/opportunities/opportunity-labels'
+import { opportunityCallName, opportunityPedido, opportunityShortRef, type PedidoFields } from '@/lib/opportunities/opportunity-labels'
 import { plural } from '@/lib/text/plural'
 import { isOfferer, normalizeRut, openingLabel } from './acta'
 import { companyBid, itemResults, type AwardLineRow } from './award'
 import { awardStatusLabel, isVoidAward, offerResultHeadline } from './view'
+import { withFallbackBuyers } from '@/lib/opportunities/buyer'
+import { loadPedidoItemNames } from '@/lib/opportunities/pedido-items'
 
 // MKT3a: the e-mail side of the follow-up — the digest's "Resultados" (opening
 // records and adjudications new since the company's last digest) and the
@@ -22,7 +24,15 @@ const ACTA_NOTICE_WINDOW_MS = 7 * DAY_MS
 /** One line of the digest's "Resultados". */
 export interface DigestResult {
   opportunityId: string
+  /** "<Tipo> <número> · <título> · <estado>". */
   text: string
+  /** Second, grey line (null when no organismo is known). */
+  organismo: string | null
+}
+
+/** MAIL1.4: "PFI - Comparación de precios 32026/2026 · <título>" — the reference a result line starts with. Pure. */
+export function resultRef(opp: PedidoFields & { tenderType: string | null }, itemNames?: string[]): string {
+  return [opportunityCallName(opp), opportunityPedido(opp, itemNames).text].filter(Boolean).join(' · ')
 }
 
 /** "CD 7044/2026 · Se presentaron 4 oferentes". */
@@ -67,8 +77,10 @@ export async function lastDigestAt(companyId: string, now: Date): Promise<Date> 
 
 /** The digest's "Resultados": opening records and adjudications found since `since`. */
 export async function loadDigestResults(companyId: string, since: Date): Promise<DigestResult[]> {
-  const opportunities: Opportunity[] = await prisma.opportunity.findMany({ where: resultsWhere(companyId) })
-  if (opportunities.length === 0) return []
+  const stored: Opportunity[] = await prisma.opportunity.findMany({ where: resultsWhere(companyId) })
+  if (stored.length === 0) return []
+  // A missing organismo is taken from global_tenders / the raw feed (display only).
+  const opportunities = await withFallbackBuyers(stored)
   const byTender = new Map(opportunities.map((o) => [arceTenderId(o), o]))
   const ids = [...byTender.keys()]
   const [profile, newOffers, awarded] = await Promise.all([
@@ -81,13 +93,15 @@ export async function loadDigestResults(companyId: string, since: Date): Promise
   ])
   const companyRut = normalizeRut(profile?.rut)
   const results: DigestResult[] = []
+  const itemNames = await loadPedidoItemNames(opportunities)
+  const refOf = (opp: Opportunity) => resultRef(opp, itemNames.get(opp.id))
 
   const actaTenders = [...new Set(newOffers.map((o) => o.globalTenderId))]
   for (const tenderId of actaTenders) {
     const opp = byTender.get(tenderId)
     if (!opp) continue
     const count = await prisma.tenderOfferer.count({ where: { globalTenderId: tenderId } })
-    results.push({ opportunityId: opp.id, text: actaResultText(opportunityShortRef(opp), count) })
+    results.push({ opportunityId: opp.id, text: actaResultText(refOf(opp), count), organismo: opp.organismo?.trim() || null })
   }
 
   for (const tender of awarded) {
@@ -111,7 +125,11 @@ export async function loadDigestResults(companyId: string, since: Date): Promise
       offerersCount: offerers.length,
       openedAt: null,
     }).text
-    results.push({ opportunityId: opp.id, text: awardResultText(opportunityShortRef(opp), tender.awardStatus, bid, headline) })
+    results.push({
+      opportunityId: opp.id,
+      text: awardResultText(refOf(opp), tender.awardStatus, bid, headline),
+      organismo: opp.organismo?.trim() || null,
+    })
   }
   return results
 }

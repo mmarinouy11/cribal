@@ -93,6 +93,22 @@ export function opportunityCallLabel(
   return [type, number].filter(Boolean).join(' ')
 }
 
+// "PFI - Comparación de precios 32026/2026 - Ministerio…": the procedure as the feed writes it, before the number.
+const TITLE_CALL_RE = /^\s*(.{3,60}?)\s+(?:n[°ºo]\.?\s*)?(\d{1,6}\/\d{4})\b/i
+
+/**
+ * MAIL1.4: the full call name, "<Tipo> <número>" — "PFI - Comparación de
+ * precios 32026/2026", "Compra Directa 7044/2026": the procedure exactly as
+ * the feed title writes it before the number, else the stored / detected
+ * type. Pure.
+ */
+export function opportunityCallName(opp: Pick<OpportunityLabelFields, 'title' | 'tenderType'>): string {
+  const title = cleanTenderTitle(opp.title)
+  const match = title.match(TITLE_CALL_RE)
+  if (match && /\p{L}/u.test(match[1])) return `${match[1].trim()} ${match[2]}`
+  return opportunityCallLabel(opp)
+}
+
 /** Initials of the usual tender types ("Compra Directa" → "CD"); others keep their first word. */
 const TYPE_INITIALS: [RegExp, string][] = [
   [/^compra directa/i, 'CD'],
