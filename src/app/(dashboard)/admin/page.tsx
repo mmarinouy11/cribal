@@ -24,7 +24,9 @@ import { daysLeftLabel, montevideoDateInput } from '@/lib/subscriptions/display'
 import { SubscriptionManager } from '@/components/admin/subscription-manager'
 import { InvoiceIssuedForm } from '@/components/admin/invoice-issued-form'
 import { isBillingEnabled } from '@/lib/billing/config'
-import { pendingInvoices } from '@/lib/billing/admin-queries'
+import { billingByOrganization, pendingInvoices, type OrgBillingSummary } from '@/lib/billing/admin-queries'
+import { BILLING_STATUS_LABELS, PAYMENT_STATUS_LABELS } from '@/lib/billing/display'
+import { formatMoney } from '@/lib/billing/catalog'
 import { missingInvoiceData } from '@/lib/billing/invoice'
 import { MANUAL_RUN_KIND } from '@/lib/opportunities/manual-add'
 
@@ -35,6 +37,42 @@ const REGISTRATION_META: Record<RegistrationStatus, { label: string; className: 
 }
 
 type SearchParams = { [key: string]: string | string[] | undefined }
+
+/** PAG1: an organization's card subscription in the plans table. */
+function MpStatusCell({ billing, activationSource }: { billing: OrgBillingSummary | null; activationSource: string | null }) {
+  const source = activationSource === 'MERCADOPAGO' ? 'Activa por tarjeta' : activationSource === 'MANUAL' ? 'Activación manual' : null
+  if (!billing) return <span>{source ?? '—'}</span>
+  return (
+    <div className="space-y-0.5">
+      <div className="font-medium text-[#0c1e3c]">
+        {BILLING_STATUS_LABELS[billing.status] ?? billing.status}
+        {billing.cancelAtPeriodEnd && billing.status !== 'pending' ? ' · termina al fin del período' : ''}
+      </div>
+      <div>
+        {billing.plan} {billing.period === 'ANNUAL' ? 'anual' : 'mensual'} · {formatMoney(billing.amount, billing.currency)}
+      </div>
+      <div>
+        Último pago:{' '}
+        {billing.lastPayment
+          ? `${PAYMENT_STATUS_LABELS[billing.lastPayment.status] ?? billing.lastPayment.status} ${formatMoney(billing.lastPayment.amount, billing.lastPayment.currency)} · ${formatDateDMY(billing.lastPayment.at)}`
+          : '—'}
+      </div>
+      <div>Próximo cobro: {billing.nextChargeAt ? formatDateDMY(billing.nextChargeAt) : '—'}</div>
+      {source && <div>{source}</div>}
+      {billing.providerSubscriptionId && (
+        <div>
+          {billing.link ? (
+            <a href={billing.link} target="_blank" rel="noopener noreferrer" className="text-[#0e7490] hover:underline">
+              Preapproval {billing.providerSubscriptionId}
+            </a>
+          ) : (
+            <span>Preapproval {billing.providerSubscriptionId}</span>
+          )}
+        </div>
+      )}
+    </div>
+  )
+}
 
 export default async function AdminPage({ searchParams }: { searchParams: SearchParams }) {
   const ctx = await getPageContext()
@@ -84,7 +122,9 @@ export default async function AdminPage({ searchParams }: { searchParams: Search
       id: true,
       name: true,
       kind: true,
-      subscription: { select: { plan: true, status: true, trialEndsAt: true, courtesy: true } },
+      subscription: {
+        select: { plan: true, status: true, trialEndsAt: true, courtesy: true, activationSource: true, currentPeriodEnd: true },
+      },
       _count: { select: { companies: true } },
     },
   })
@@ -92,6 +132,7 @@ export default async function AdminPage({ searchParams }: { searchParams: Search
   // PAG1: approved card charges whose e-factura is still to be issued.
   const billingEnabled = isBillingEnabled()
   const invoices = billingEnabled ? await pendingInvoices() : []
+  const billingByOrg = billingEnabled ? await billingByOrganization() : new Map<string, OrgBillingSummary>()
 
   const lastRunMap = new Map(
     lastRunPerCompany.map((r) => [r.companyId, r._max.startedAt])
@@ -168,6 +209,7 @@ export default async function AdminPage({ searchParams }: { searchParams: Search
                 <Th>Fin de prueba</Th>
                 <Th>Cortesía</Th>
                 <Th>Empresas</Th>
+                {billingEnabled && <Th>Mercado Pago</Th>}
                 <Th>Acciones</Th>
               </Tr>
             </THead>
@@ -189,6 +231,11 @@ export default async function AdminPage({ searchParams }: { searchParams: Search
                     </Td>
                     <Td>{sub?.courtesy ? 'Sí' : '—'}</Td>
                     <Td>{org._count.companies}</Td>
+                    {billingEnabled && (
+                      <Td className="min-w-[220px] text-xs text-[#475569]">
+                        <MpStatusCell billing={billingByOrg.get(org.id) ?? null} activationSource={sub?.activationSource ?? null} />
+                      </Td>
+                    )}
                     <Td className="whitespace-nowrap">
                       <SubscriptionManager
                         organizationId={org.id}

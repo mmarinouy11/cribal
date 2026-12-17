@@ -30,3 +30,68 @@ export async function pendingInvoices(): Promise<PendingInvoiceRow[]> {
     paidAt: r.paidAt,
   }))
 }
+
+export interface OrgBillingSummary {
+  /** The newest non-pending subscription (else the newest). */
+  status: string
+  plan: string
+  period: string
+  amount: number
+  currency: string
+  cancelAtPeriodEnd: boolean
+  nextChargeAt: Date | null
+  providerSubscriptionId: string | null
+  /** Mercado Pago's page of the preapproval (its init_point). */
+  link: string | null
+  lastPayment: { status: string; amount: number; currency: string; at: Date } | null
+}
+
+/** Per organization: its card subscription and last charge (staff only). */
+export async function billingByOrganization(): Promise<Map<string, OrgBillingSummary>> {
+  const subs = await runUnscoped('platform admin: card subscriptions of every organization', () =>
+    prisma.billingSubscription.findMany({
+      orderBy: { createdAt: 'desc' },
+      select: {
+        organizationId: true,
+        status: true,
+        plan: true,
+        period: true,
+        amount: true,
+        currency: true,
+        cancelAtPeriodEnd: true,
+        nextChargeAt: true,
+        providerSubscriptionId: true,
+        initPoint: true,
+        payments: {
+          orderBy: { createdAt: 'desc' },
+          take: 1,
+          select: { status: true, amount: true, currency: true, paidAt: true, updatedAt: true },
+        },
+      },
+    })
+  )
+  const byOrg = new Map<string, typeof subs>()
+  for (const s of subs) byOrg.set(s.organizationId, [...(byOrg.get(s.organizationId) ?? []), s])
+  const map = new Map<string, OrgBillingSummary>()
+  for (const [organizationId, list] of byOrg) {
+    // Newest first: the newest real subscription (a pending checkout only when there is nothing else).
+    const current = list.find((s) => s.status !== 'pending') ?? list[0]
+    const last = list
+      .flatMap((s) => s.payments)
+      .map((p) => ({ status: p.status, amount: Number(p.amount), currency: p.currency, at: p.paidAt ?? p.updatedAt }))
+      .sort((a, b) => b.at.getTime() - a.at.getTime())[0]
+    map.set(organizationId, {
+      status: current.status,
+      plan: current.plan,
+      period: current.period,
+      amount: Number(current.amount),
+      currency: current.currency,
+      cancelAtPeriodEnd: current.cancelAtPeriodEnd,
+      nextChargeAt: current.nextChargeAt,
+      providerSubscriptionId: current.providerSubscriptionId,
+      link: current.initPoint,
+      lastPayment: last ?? null,
+    })
+  }
+  return map
+}
