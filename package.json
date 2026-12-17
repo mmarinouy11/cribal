@@ -21,6 +21,7 @@
     "audit:orphans": "ts-node src/lib/scripts/audit-orphans.ts",
     "fix:stale-open": "ts-node src/lib/scripts/fix-stale-open.ts",
     "opportunities:backfill-buyer": "ts-node src/lib/scripts/backfill-buyer.ts",
+    "billing:mp-check": "ts-node src/lib/scripts/billing-mp-check.ts",
     "market:sample": "ts-node src/lib/scripts/market-sample.ts",
     "fix:tender-items": "ts-node src/lib/scripts/fix-tender-items.ts",
     "conditions:backfill": "ts-node src/lib/scripts/conditions-backfill.ts",
