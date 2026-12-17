@@ -2,7 +2,7 @@ import 'dotenv/config'
 import { prisma } from '../db/prisma'
 import { runUnscoped } from '../db/unscoped'
 import type { NormalizedTender } from '../pipeline/normalizer'
-import { fetchCallViewWithRetry, loadGenericTenderItems, loadTenderMatchData } from '../pipeline/global-ingestion'
+import { fetchCallViewWithRetry, loadClosingFacts, loadGenericTenderItems, loadTenderMatchData } from '../pipeline/global-ingestion'
 import { ENRICH_CONCURRENCY, forEachConcurrent } from '../pipeline/item-enrichment'
 import { isGenericText } from '../pipeline/generic-text'
 import type { TenderMatchData } from '../pipeline/match-text'
@@ -209,7 +209,9 @@ async function main(): Promise<void> {
       keywords = next.keywords
       exclusions = next.exclusions
     }
-    const result = compareFilters(company, rows, keywords, exclusions)
+    const now = new Date()
+    const facts = await loadClosingFacts(list, now)
+    const result = compareFilters(company, rows, keywords, exclusions, facts, now)
 
     console.log(`\n=== ${company.companyName} (${company.id})`)
     console.log(
@@ -221,6 +223,7 @@ async function main(): Promise<void> {
     for (const e of result.gained) console.log(entryLine('+', e, e.newHit ?? ''))
     console.log(`Se pierden (${result.lost.length}):`)
     for (const e of result.lost) console.log(entryLine('-', e, `antes "${e.oldKeyword}"${e.newExclusion ? `; ahora ${e.newExclusion}` : ''}`))
+    console.log(`Cerrados (primer paso, no llegan a keywords ni triage): ${result.closed.length} · con ficha en la base: ${facts.size}/${list.length}`)
     console.log(`Excluidos por las exclusiones de Configuración (${result.ownExcluded.length}):`)
     for (const e of result.ownExcluded) console.log(entryLine('-', e, `${e.newExclusion ?? ''}${e.newHit ? ` (pasaba por ${e.newHit})` : ''}`))
 

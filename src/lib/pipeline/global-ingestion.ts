@@ -22,6 +22,7 @@ import {
   withRetry,
   type EnrichStats,
 } from './item-enrichment'
+import { closingFacts, type ClosingFacts } from './closed-filter'
 
 // Shared, company-independent ingestion. The daily pipeline downloads each ARCE
 // feed and tender page once and reuses the result across every company, instead
@@ -359,7 +360,17 @@ export async function enrichNewTenders(
   now: Date = new Date()
 ): Promise<EnrichStats> {
   const startedAt = Date.now()
-  const stats: EnrichStats = { candidates: 0, downloaded: 0, withItems: 0, failed: 0, skippedClosed: 0, deferred: 0, durationMs: 0 }
+  const stats: EnrichStats = {
+    candidates: 0,
+    downloaded: 0,
+    withItems: 0,
+    failed: 0,
+    skippedClosed: 0,
+    deferred: 0,
+    detailPages: 0,
+    detailFailed: 0,
+    durationMs: 0,
+  }
   if (tenderRows.size > 0) {
     const existing = await prisma.globalTender.findMany({
       where: { tenderId: { in: [...tenderRows.keys()] } },
@@ -400,11 +411,73 @@ export async function enrichNewTenders(
       () => Date.now() - startedAt >= ENRICH_BUDGET_MS || consecutiveFailures >= ENRICH_MAX_CONSECUTIVE_FAILURES
     )
     stats.deferred = selected.length - started
+
+    // CRIBA2.3: the detail page of every open call in the window, fresh (24h),
+    // cached in global_tenders.detailHtml — the closed-call check right after
+    // the date filter reads the award state and closing date from it, and the
+    // pre-AI check then hits the cache. Calls already known to be awarded, or
+    // with a fresh copy, are skipped.
+    const known = await prisma.globalTender.findMany({
+      where: { tenderId: { in: [...tenderRows.keys()] } },
+      select: { tenderId: true, awardStatus: true, htmlFetchedAt: true },
+    })
+    const upToDate = new Set(
+      known.filter((r) => r.awardStatus !== null || isFresh(r.htmlFetchedAt, now, DETAIL_FRESH_TTL_MS)).map((r) => r.tenderId)
+    )
+    const pages = selectForEnrichment(tenderRows.values(), upToDate, windowStart, now, parseClosingFromText).selected.slice(
+      0,
+      ENRICH_MAX_PER_PASS
+    )
+    consecutiveFailures = 0
+    await forEachConcurrent(
+      pages,
+      ENRICH_CONCURRENCY,
+      async (row) => {
+        try {
+          await withRetry(async () => {
+            const read = await readDetailHtml(row.tenderId, `${ARCE_DETAIL_BASE}/${row.tenderId}`, now, { timeoutMs: ENRICH_TIMEOUT_MS })
+            if (read.source !== 'network' && read.source !== 'cache') throw new Error(read.error ?? 'sin respuesta')
+          })
+          stats.detailPages++
+          consecutiveFailures = 0
+        } catch (error) {
+          stats.detailFailed++
+          consecutiveFailures++
+          const message = error instanceof Error ? error.message : String(error)
+          console.warn(`[CRIBAL][ENRICH] ficha ${row.tenderId}: ${message}`)
+        }
+      },
+      () => Date.now() - startedAt >= ENRICH_BUDGET_MS || consecutiveFailures >= ENRICH_MAX_CONSECUTIVE_FAILURES
+    )
   }
   stats.durationMs = Date.now() - startedAt
   console.log(enrichLogLine(stats))
   return stats
 }
+
+/**
+ * CRIBA2.3: the closing facts of these calls from global_tenders (award
+ * status, cached detail page), for the closed-call check right after the date
+ * filter. Read in chunks and digested on the spot, so the pages are never all
+ * in memory. A call with nothing stored has no entry (it is not dropped).
+ */
+export async function loadClosingFacts(tenders: { tenderId: string }[], now: Date = new Date()): Promise<Map<string, ClosingFacts>> {
+  const result = new Map<string, ClosingFacts>()
+  const ids = [...new Set(tenders.map((t) => t.tenderId).filter(Boolean))]
+  for (let start = 0; start < ids.length; start += CLOSING_FACTS_CHUNK) {
+    const rows = await prisma.globalTender.findMany({
+      where: { tenderId: { in: ids.slice(start, start + CLOSING_FACTS_CHUNK) } },
+      select: { tenderId: true, awardStatus: true, detailHtml: true, htmlFetchedAt: true },
+    })
+    for (const row of rows) {
+      if (row.awardStatus === null && row.detailHtml === null) continue
+      result.set(row.tenderId, closingFacts(row, now))
+    }
+  }
+  return result
+}
+
+const CLOSING_FACTS_CHUNK = 50
 
 /**
  * Load the detail items the item enrichment stored on global_tenders, but ONLY for the
@@ -682,7 +755,7 @@ export async function readDetailHtml(
   tenderId: string,
   detailUrl: string,
   now: Date = new Date(),
-  options: { freshAfter?: Date | null } = {}
+  options: { freshAfter?: Date | null; timeoutMs?: number } = {}
 ): Promise<DetailRead> {
   const existing = await prisma.globalTender.findUnique({
     where: { tenderId },
@@ -695,7 +768,7 @@ export async function readDetailHtml(
     return { html: existing.detailHtml, source: 'cache', cachedAt: existing.htmlFetchedAt, error: null }
   }
 
-  const read = await fetchArceRead(detailUrl)
+  const read = await fetchArceRead(detailUrl, { timeoutMs: options.timeoutMs })
   if (read.html === null) {
     // Fall back to a stale cached copy if we have one (callers that must not
     // act on old data check `source`).

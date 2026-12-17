@@ -74,7 +74,7 @@ test('concurrency: never more than N at a time, every item once, stops when aske
 
 test('log line', () => {
   assert.equal(
-    enrichLogLine({ candidates: 83, downloaded: 82, withItems: 80, failed: 1, skippedClosed: 4, deferred: 0, durationMs: 52_400 }),
-    '[CRIBAL][ENRICH] nuevos=83 con_items=80 fallidos=1 duración=52s (bajados=82 omitidos_cerrados=4 pendientes=0)'
+    enrichLogLine({ candidates: 83, downloaded: 82, withItems: 80, failed: 1, skippedClosed: 4, deferred: 0, detailPages: 120, detailFailed: 2, durationMs: 52_400 }),
+    '[CRIBAL][ENRICH] nuevos=83 con_items=80 fallidos=1 duración=52s (bajados=82 omitidos_cerrados=4 pendientes=0 fichas=120 fichas_fallidas=2)'
   )
 })

@@ -5,13 +5,14 @@ import {
   fetchCompanyFeeds,
   loadGenericTenderItems,
   loadTenderMatchData,
+  loadClosingFacts,
   runGlobalIngestion,
 } from './pipeline/global-ingestion'
 import { FAILURE_FEED_URLS } from './pipeline/failed-tenders'
 import { normalize, type NormalizedTender } from './pipeline/normalizer'
 import { filterByDate } from './pipeline/dateFilter'
-import { filterByKeywords } from './pipeline/keywordFilter'
-import { filterExclusions } from './pipeline/exclusionFilter'
+import { screenTenders } from './pipeline/screen'
+import { pipelineFunnelLine } from './pipeline/funnel-log'
 import { runTriage, triageConfig, triageLogLine, triagePromotedReason, triageRejectedReason, type TriageRejection } from './pipeline/triage'
 import { applyStageGate, type StageGateResult } from './pipeline/stageGate'
 import { parseClosingFromText } from './pipeline/generic-text'
@@ -364,56 +365,71 @@ async function runPipelineForCompany(companyId: string, options: PipelineOptions
       dedupedInRun.push(tender)
     }
 
-    // 7a. Keyword filter (CRIBA2). Searched in the object — title without the
-    // procedure/buyer header, the detail object and the RSS description — and in
-    // the item names the shared ingestion stored on global_tenders (it runs
-    // before the per-company criba), never in the buyer or the procedure type.
-    // The generic-tender items still go to the classifier as before.
+    // 7. Screening (CRIBA2.3 order): CLOSED → exclusions → keywords → triage.
+    // Searched in the object — title without the procedure/buyer header, the
+    // detail object and the RSS description — and in the item names the shared
+    // ingestion stored on global_tenders (it runs before the per-company criba),
+    // never in the buyer or the procedure type. The closed check reads the award
+    // status and the cached detail page the ingestion left there (no network);
+    // a call without that data is not dropped here — the pre-AI check (7d-bis)
+    // looks again. The generic-tender items still go to the classifier.
+    const screenNow = new Date()
     const genericItems = await loadGenericTenderItems(dedupedInRun)
     const matchData = await loadTenderMatchData(dedupedInRun)
+    const closingFactsById = await loadClosingFacts(dedupedInRun, screenNow)
     const withItems = dedupedInRun.filter((t) => (matchData.get(t.tenderId)?.itemNames.length ?? 0) > 0).length
     console.log(
-      `[CRIBAL][KEYWORDS] empresa=${company.companyName} con_items=${withItems}/${dedupedInRun.length} (${dedupedInRun.length > 0 ? Math.round((withItems * 100) / dedupedInRun.length) : 0}%)`
+      `[CRIBAL][KEYWORDS] empresa=${company.companyName} con_items=${withItems}/${dedupedInRun.length} (${dedupedInRun.length > 0 ? Math.round((withItems * 100) / dedupedInRun.length) : 0}%) con_ficha=${closingFactsById.size}/${dedupedInRun.length}`
     )
-    const keywordResult = filterByKeywords(
-      dedupedInRun,
-      company.relevantKeywords,
-      company.excludedKeywords,
-      { itemsByTenderId: matchData, catalogArticleIds: company.catalogArticleIds }
-    )
-
-    // 7a-bis. Triage (CRIBA2): the keyword-rejected tenders that no exclusion
-    // drops go, in batches, to a cheap model with the company profile; the ones
-    // it flags (up to TRIAGE_MAX_PROMOTED) continue the normal flow — stage
-    // gate, full AI analysis, score threshold. A failure only skips the triage.
-    // Not worth a slot: tenders the company already has, or whose RSS text
-    // already shows a past closing (both are dropped later anyway).
-    const triage = triageConfig()
-    const notExcluded = triage.enabled
-      ? filterExclusions(
-          keywordResult.rejected.map((r) => r.tender),
-          company.excludedProducts,
-          company.relevantKeywords,
-          matchData,
-          company.excludedKeywords
-        ).passed
-      : []
     const knownIds = new Set(
-      notExcluded.length > 0
+      dedupedInRun.length > 0
         ? (
             await prisma.opportunity.findMany({
-              where: { companyId: company.id, opportunityId: { in: notExcluded.map((t) => t.opportunityId) } },
+              where: { companyId: company.id, opportunityId: { in: dedupedInRun.map((t) => t.opportunityId) } },
               select: { opportunityId: true },
             })
           ).map((o) => o.opportunityId)
         : []
     )
-    const triageNow = new Date()
-    const triageEligible = notExcluded.filter((t) => {
-      if (knownIds.has(t.opportunityId)) return false
-      const closing = parseClosingFromText(`${t.title} ${t.description}`)
-      return !(closing && isClosingInPast(closing, triageNow))
+    const screen = screenTenders({
+      tenders: dedupedInRun,
+      company,
+      closingFacts: closingFactsById,
+      matchData,
+      knownOpportunityIds: knownIds,
+      now: screenNow,
     })
+
+    // 7a. Closed calls: audited, never reach the exclusions, keywords or triage.
+    for (const { tender, reason } of screen.closed) {
+      await saveRawPublication(
+        run.id,
+        tender,
+        rawByOpportunityId.get(tender.opportunityId),
+        reason === 'adjudicada' ? 'adjudicada' : 'vencida',
+        CLOSED_BEFORE_AI_NOTE[reason]
+      )
+    }
+    const closedEarly = screen.closed.length
+
+    // 7b. Exclusions (base list, the company's own exclusions, products).
+    for (const { tender, reason } of screen.excluded) {
+      await saveRawPublication(
+        run.id,
+        tender,
+        rawByOpportunityId.get(tender.opportunityId),
+        'exclusion_rechazado',
+        reason
+      )
+    }
+
+    // 7b-bis. Triage (CRIBA2): the keyword-rejected calls — open, not excluded,
+    // not already known — go, in batches, to a cheap model with the company
+    // profile; the ones it scores high enough (up to TRIAGE_MAX_PROMOTED)
+    // continue the normal flow — stage gate, full AI analysis, score threshold.
+    // A failure only skips the triage.
+    const triage = triageConfig()
+    const triageEligible = triage.enabled ? screen.triageEligible : []
     const triageOutcome = await runTriage(
       company,
       triageEligible.map((tender) => ({ tender, data: matchData.get(tender.tenderId) })),
@@ -438,7 +454,7 @@ async function runPipelineForCompany(companyId: string, options: PipelineOptions
         `[CRIBAL][TRIAGE] empresa=${company.companyName} modelo=${triage.model} min_score=${triage.minScore} ${triageLogLine(triageOutcome, triageEligible.length)}`
       )
     }
-    for (const { tender, reason } of keywordResult.rejected) {
+    for (const { tender, reason } of screen.keywordRejected) {
       if (promotedIds.has(tender.opportunityId)) continue
       const rejection = triageRejections.get(tender.opportunityId)
       const finalReason = rejection ? triageRejectedReason(reason, rejection) : reason
@@ -450,31 +466,12 @@ async function runPipelineForCompany(companyId: string, options: PipelineOptions
         finalReason
       )
     }
-
-    // 7b. Exclusion filter (base list, the company's own exclusions, products).
-    const exclusionResult = filterExclusions(
-      keywordResult.passed,
-      company.excludedProducts,
-      company.relevantKeywords,
-      matchData,
-      company.excludedKeywords
-    )
-    // Triage-promoted tenders already passed the exclusions above.
-    exclusionResult.passed.push(...triagePromoted)
-    for (const { tender, reason } of exclusionResult.rejected) {
-      await saveRawPublication(
-        run.id,
-        tender,
-        rawByOpportunityId.get(tender.opportunityId),
-        'exclusion_rechazado',
-        reason
-      )
-    }
+    const screened = [...screen.keywordPassed, ...triagePromoted]
 
     // 7c. Stage gate.
     const stageByOpportunityId = new Map<string, StageGateResult>()
     const stageGatePassed: NormalizedTender[] = []
-    for (const tender of exclusionResult.passed) {
+    for (const tender of screened) {
       const stageResult = applyStageGate(tender)
       if (!stageResult.isOpenTender) {
         await saveRawPublication(
@@ -490,13 +487,14 @@ async function runPipelineForCompany(companyId: string, options: PipelineOptions
       stageGatePassed.push(tender)
     }
     console.log(
-      `[CRIBAL][STAGE-GATE] ${exclusionResult.passed.length} → ${stageGatePassed.length} llamados abiertos`
+      `[CRIBAL][STAGE-GATE] ${screened.length} → ${stageGatePassed.length} llamados abiertos`
     )
 
-    // Count of tenders dropped because their closing date is already past
-    // (RSS-detected here, plus the first-run network check below). Reported as
-    // vencidas_adjudicadas in the funnel log.
-    let itemsExpired = 0
+    // Calls dropped as already closed: right after the date filter (7a,
+    // `cerrados`) plus the second barrier before the AI (7c-bis RSS text and
+    // 7d-bis detail page, `cerrados_pre_ia`). Run.itemsExpired and the log's
+    // skipped_closed_before_ai count both.
+    let itemsExpired = closedEarly
 
     // 7c-bis. Drop tenders whose RSS closing date is already in the past. ARCE
     // re-surfaces a tender in the feed when it is modified (e.g. at close time), so
@@ -702,7 +700,7 @@ async function runPipelineForCompany(companyId: string, options: PipelineOptions
     await prisma.run.update({
       where: { id: run.id },
       data: {
-        itemsAfterKeyword: keywordResult.passed.length + triagePromoted.length,
+        itemsAfterKeyword: screened.length,
         itemsAfterStageGate: stageGatePassed.length,
         itemsSentToAi: tendersToClassify.length,
       },
@@ -847,7 +845,22 @@ async function runPipelineForCompany(companyId: string, options: PipelineOptions
     // Funnel: one line per company/run so the whole pipeline is visible at a
     // glance (raw → date → keyword/exclusion → stage gate → dedup → promote → AI).
     console.log(
-      `[CRIBAL][PIPELINE] empresa=${company.companyName} crudos=${items.length} fecha=${afterDate.length} keyword=${exclusionResult.passed.length} triage=+${triagePromoted.length} etapa=${stageGatePassed.length} ya_existentes=${duplicates.length + onboardingMatches.length} skipped_closed_before_ai=${itemsExpired} promovidas=${itemsPromoted} nuevas=${newTenders.length} a_ia=${tendersToClassify.length} guardadas=${savedOpportunities.length}`
+      pipelineFunnelLine({
+        company: company.companyName,
+        raw: items.length,
+        afterDate: afterDate.length,
+        closed: closedEarly,
+        excluded: screen.excluded.length,
+        keyword: screen.keywordPassed.length,
+        triage: triagePromoted.length,
+        stageGate: stageGatePassed.length,
+        existing: duplicates.length + onboardingMatches.length,
+        closedPreAi: itemsExpired - closedEarly,
+        promoted: itemsPromoted,
+        newTenders: newTenders.length,
+        toAi: tendersToClassify.length,
+        saved: savedOpportunities.length,
+      })
     )
 
     // 11b. Ingest failed tenders (desiertas / ofertas rechazadas) and recompute

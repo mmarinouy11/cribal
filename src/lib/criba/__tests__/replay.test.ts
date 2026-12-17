@@ -91,3 +91,14 @@ test("the company's own exclusions now apply, listed apart", () => {
   assert.equal(result.newPassed, 2)
   assert.equal(result.oldPassed, 3)
 })
+
+test('replay uses the pipeline order: an awarded call is closed first and never a triage candidate', () => {
+  const malu = company('Malu panadería', ['pan'])
+  const awarded = tender('1385873', 'Compra Directa 89817/2026 - OSE | Compras', 'Suministro de válvulas')
+  const open = tender('1399001', 'Compra Directa 1/2026 - OSE | Compras', 'Suministro de válvulas')
+  const facts = new Map([['1385873', { adjudicated: true, detailClosing: null, freshDetail: true }]])
+  const result = compareFilters(malu, [{ tender: awarded }, { tender: open }], malu.relevantKeywords, [], facts)
+  assert.deepEqual(result.closed.map((e) => e.tenderId), ['1385873'])
+  assert.deepEqual(result.triageCandidates.map((r) => r.tender.tenderId), ['1399001'])
+  assert.match(result.byTenderId.get('1385873')?.newExclusion ?? '', /^cerrado: Ya adjudicada/)
+})
