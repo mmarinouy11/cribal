@@ -27,6 +27,8 @@ interface SidebarProps {
   isAdmin: boolean
   /** The active company's organization (null without membership / admin view). */
   organization: SidebarOrganization | null
+  /** BILLING_ENABLED: show "Plan y facturación" to the organization's managers. */
+  billingEnabled?: boolean
 }
 
 function isActive(pathname: string, href: string): boolean {
@@ -49,12 +51,13 @@ export function Sidebar({
   userEmail,
   isAdmin,
   organization,
+  billingEnabled = false,
 }: SidebarProps) {
   const canManageOrg = organization?.canManage ?? false
   const orgView = sidebarOrgView(organization, adminView)
   const pathname = usePathname()
   // In the "ver como" view: exactly what the company's own user sees.
-  const mode = { isPlatformAdmin: isAdmin, canManageOrg, adminView }
+  const mode = { isPlatformAdmin: isAdmin, canManageOrg, adminView, billingEnabled }
   const navItems = sidebarNavItems(mode)
   const selector = selectorCompanies(mode, activeCompany, companies, allCompanies)
 
