@@ -1,6 +1,6 @@
 import { truncateAtWord } from '../format'
 import { cleanTenderTitle } from '../text/tender-title'
-import { isGenericText } from '../pipeline/generic-text'
+import { hasGenericTrigger, isUsefulTenderText } from '../pipeline/generic-text'
 // Sentence-case normalization for mostly-uppercase text (shared with niche titles).
 import { toDisplayCase as normalizeCase } from '../text/display-case'
 
@@ -137,7 +137,6 @@ export interface PedidoResult {
 }
 
 const PEDIDO_MAX_CHARS = 120
-const PEDIDO_MAX_ITEMS = 4
 
 // Procedure types that prefix a raw call title; stripped from the pedido.
 const PROCEDURE_TYPES = [
@@ -230,17 +229,20 @@ function stripOrganismoPrefix(text: string, organismo: string | null): string {
 
 
 
-/** Clean a raw pedido text: strip boilerplate prefixes and normalize casing. */
-function cleanPedidoText(opp: PedidoFields): { text: string; full: string } {
+/** Clean one raw text: entities, procedure / expediente / organismo prefixes, casing. */
+function cleanRawPedido(raw: string, organismo: string | null): string {
   // Old rows may still carry feed entities / a trailing "Publicado: <date>".
-  const base = cleanTenderTitle(opp.objectDescription?.trim() || opp.description?.trim() || opp.title.trim())
-  let cleaned = collapseWhitespace(base)
+  let cleaned = collapseWhitespace(cleanTenderTitle(raw))
   cleaned = stripProcedurePrefix(cleaned)
   cleaned = stripExpedientePrefix(cleaned)
-  cleaned = stripOrganismoPrefix(cleaned, opp.organismo)
-  cleaned = collapseWhitespace(cleaned)
-  cleaned = normalizeCase(cleaned)
-  const full = cleaned || cleanTenderTitle(opp.title)
+  cleaned = stripOrganismoPrefix(cleaned, organismo)
+  return normalizeCase(collapseWhitespace(cleaned))
+}
+
+/** Clean a raw pedido text: strip boilerplate prefixes and normalize casing. */
+function cleanPedidoText(opp: PedidoFields): { text: string; full: string } {
+  const base = opp.objectDescription?.trim() || opp.description?.trim() || opp.title.trim()
+  const full = cleanRawPedido(base, opp.organismo) || cleanTenderTitle(opp.title)
   return { text: truncateAtWord(full, PEDIDO_MAX_CHARS), full }
 }
 
@@ -273,35 +275,61 @@ function groupItemNames(itemNames: string[]): ItemGroup[] {
   return groups
 }
 
-/** "Equipo de aire acondicionado split ×3" (the "×N" only when more than one). */
-function formatGroup(group: ItemGroup): string {
-  return group.count > 1 ? `${group.display} ×${group.count}` : group.display
+const PEDIDO_ITEMS_SHOWN = 2
+
+/** Lower the first letter of a list item ("Pelota de goma" → "pelota de goma"), not of an acronym ("PVC"). */
+function lowerFirst(text: string): string {
+  return /^\p{Lu}\p{Ll}/u.test(text) ? `${text.charAt(0).toLocaleLowerCase('es')}${text.slice(1)}` : text
+}
+
+/** Capitalize the first letter ("pelota de goma" → "Pelota de goma"). */
+function upperFirst(text: string): string {
+  return text ? `${text.charAt(0).toLocaleUpperCase('es')}${text.slice(1)}` : text
 }
 
 /**
- * Build "Ítems: a ×3, b, c (+N más)" from the tender's item names. Identical names
- * are grouped with a count; "(+N más)" counts the remaining DISTINCT names.
+ * MAIL1.4: "Pelota de plástico, pelota de goma y 13 ítems más" — the first two
+ * DISTINCT item names (sentence case) and how many more there are.
  */
 function formatItems(itemNames: string[]): { text: string; full: string } {
   const groups = groupItemNames(itemNames)
-  const shown = groups.slice(0, PEDIDO_MAX_ITEMS)
-  const extra = groups.length - shown.length
-  const shownText = shown.map(formatGroup).join(', ')
-  const text = extra > 0 ? `Ítems: ${shownText} (+${extra} más)` : `Ítems: ${shownText}`
-  return {
-    text: truncateAtWord(text, PEDIDO_MAX_CHARS),
-    full: `Ítems: ${groups.map(formatGroup).join(', ')}`,
-  }
+  const names = groups.map((group, index) => (index === 0 ? upperFirst(group.display) : lowerFirst(group.display)))
+  const shown = names.slice(0, PEDIDO_ITEMS_SHOWN)
+  const extra = names.length - shown.length
+  const text =
+    extra > 0
+      ? `${shown.join(', ')} y ${extra === 1 ? '1 ítem más' : `${extra} ítems más`}`
+      : shown.length > 1
+        ? `${shown[0]} y ${shown[1]}`
+        : shown[0] ?? ''
+  return { text: truncateAtWord(text, PEDIDO_MAX_CHARS), full: names.join(', ') }
 }
 
 /**
- * What is being requested, for list rows. When the tender's RSS text is generic
- * (reusing the shared isGenericText detector) and item names are available, the
- * pedido lists the items; otherwise it is the cleaned object text. `full` keeps the
- * untruncated string for a tooltip.
+ * What is being requested — the title shown in the digest, the 09:00 mail and
+ * the UI (never stored). MAIL1.4, in order:
+ *  1. the call's object, cleaned, when it is not generic (no attachment /
+ *     umbrella trigger, not only instructions, more than 15 characters);
+ *  2. else the feed description when it says something (more than 15
+ *     characters, not only "ver adjunto" / "se adjunta imagen" / "cotizar
+ *     según pliego"…), cut at 120 by word;
+ *  3. else the items: "Pelota de plástico, pelota de goma y 13 ítems más";
+ *  4. else the first text there is (object, description, title).
+ * `full` keeps the untruncated string for a tooltip.
  */
 export function opportunityPedido(opp: PedidoFields, itemNames?: string[]): PedidoResult {
-  if (isGenericText(opp.title, opp.description ?? '') && itemNames && itemNames.length > 0) {
+  const object = opp.objectDescription?.trim() || opp.description?.trim() || ''
+  if (object) {
+    const cleaned = cleanRawPedido(object, opp.organismo)
+    if (cleaned && !hasGenericTrigger(cleaned) && isUsefulTenderText(cleaned)) {
+      return { text: truncateAtWord(cleaned, PEDIDO_MAX_CHARS), full: cleaned, kind: 'text' }
+    }
+  }
+  const description = opp.description?.trim() ? cleanRawPedido(opp.description, opp.organismo) : ''
+  if (description && isUsefulTenderText(description)) {
+    return { text: truncateAtWord(description, PEDIDO_MAX_CHARS), full: description, kind: 'text' }
+  }
+  if (itemNames && itemNames.some((name) => name.trim())) {
     const { text, full } = formatItems(itemNames)
     return { text, full, kind: 'items' }
   }
