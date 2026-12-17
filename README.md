@@ -259,6 +259,9 @@ en dólares (catálogo de PAG1, + IVA 22%) y se cobran en pesos:
   alerta y reintento en la corrida siguiente.
 - Scripts: `npm run fx:backfill -- --days 30` (carga histórica) y
   `npm run fx:check` (consulta el BCU y muestra la cotización vigente).
+- Restricciones de Mercado Pago al cambiar el monto: `MP_ACCESS_TOKEN=TEST-… MP_TEST_PAYER_EMAIL=… npm run billing:mp-amount-check`
+  prueba +2%, +30% y ×3 sobre un preapproval de prueba (o uno autorizado con
+  `MP_CHECK_PREAPPROVAL_ID`) e imprime cada respuesta completa.
 - Las variables `BILLING_UYU_*` de PAG1 **ya no se usan** (se ignoran si
   quedaron definidas).
 

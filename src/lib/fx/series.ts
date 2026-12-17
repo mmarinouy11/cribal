@@ -1,7 +1,8 @@
 // PAG1.2: which BCU quote a series name means. The BCU web service
 // (bcu-client.ts) quotes each currency by a numeric code (Moneda) with a buy
 // (TCC, "tipo de cambio comprador") and a sell (TCV) rate.
-//   2225 = "DLS. USA BILLETE", Emisor INTERBANCARIO: the interbank US dollar.
+//   2225 = "DLS. USA BILLETE": the interbank US dollar (one daily fixing, TCC = TCV).
+//   Others offered: 2222 DOLAR USA, 2224 DLS. USA CABLE, 2230 DLS.PROMED.FONDO.
 // BILLING_FX_SERIES picks the series (default USD_INTERBANK_BUY); a raw
 // "BCU:<code>:<TCC|TCV>" is accepted too.
 

@@ -8,9 +8,9 @@
 //     </cot:Entrada></cot:wsbcucotizaciones.Execute>
 //   → <Salida><respuestastatus><status>1</status><codigoerror>0</codigoerror><mensaje/></respuestastatus>
 //       <datoscotizaciones><datoscotizaciones.dato>
-//         <Fecha>2026-12-16</Fecha><Moneda>2225</Moneda><Nombre>DLS. USA BILLETE</Nombre>
-//         <CodigoISO>USD</CodigoISO><Emisor>INTERBANCARIO</Emisor>
-//         <TCC>43.512</TCC><TCV>43.512</TCV><ArbAct>…</ArbAct><FormaArbitrar>…</FormaArbitrar>
+//         <Fecha>2026-12-17</Fecha><Moneda>2225</Moneda><Nombre>DLS. USA BILLETE</Nombre>
+//         <CodigoISO>DLS.</CodigoISO><Emisor>ESTADOS UNIDOS</Emisor>
+//         <TCC>41.572000</TCC><TCV>41.572000</TCV><ArbAct>1.000000</ArbAct><FormaArbitrar>0</FormaArbitrar>
 //       </datoscotizaciones.dato>…</datoscotizaciones></Salida>
 //   One <dato> per business day in the range (none for weekends / holidays).
 //   status 0 + codigoerror/mensaje on error (e.g. no quotes in the range).
@@ -18,6 +18,12 @@
 //   the last business day with published quotes.
 //   POST …/awsbcumonedas  <cot:wsbcumonedas.Execute><cot:Entrada><cot:Grupo>0</cot:Grupo></cot:Entrada>…
 //   → <Salida><wsmonedasout.Linea><Codigo>2225</Codigo><Nombre>DLS. USA BILLETE</Nombre>…: the series offered.
+// Verified against the live service on 2026-12-18: SOAPAction
+// "Cotizaaction/<SERVICE>.Execute" (e.g. AWSBCUCOTIZACIONES), the response above
+// (2225 publishes TCC = TCV: a single interbank fixing), last closing 2026-12-17.
+// awsbcumonedas (Grupo 0) lists 40 codes, e.g. 2222 DOLAR USA, 2224 DLS. USA
+// CABLE, 2225 DLS. USA BILLETE, 2230 DLS.PROMED.FONDO, 1111 EURO, 1000 REAL,
+// 500 PESO ARGENTINO, 9800 UNIDAD INDEXADA, 9700 UNIDAD PREVISIONAL.
 // Parsing is namespace-agnostic and dependency-free. `fetch` is injectable (tests).
 
 import type { FxSeries } from './series'
