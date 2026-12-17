@@ -32,6 +32,9 @@ export const DIRECT_TENANT_MODELS: ReadonlySet<string> = new Set([
   // MKT3b: the SICE offers report a company uploads (private to it).
   'OfferReport',
   'OfferReportLine',
+  // PAG1: a company's Mercado Pago subscriptions and their charges.
+  'BillingSubscription',
+  'BillingPayment',
 ])
 
 /**
@@ -49,6 +52,8 @@ export const GLOBAL_MODELS: ReadonlySet<string> = new Set([
   'CatalogScrapeSpec',
   'TenderOfferer',
   'TenderAwardLine',
+  // PAG1: Mercado Pago notifications (idempotency/audit; resolved to a company only after the API is asked).
+  'BillingWebhookEvent',
 ])
 
 /** Child models scoped through their parent: the parent key or relation filter. */

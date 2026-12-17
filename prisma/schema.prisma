@@ -50,22 +50,25 @@ model CompanyConfig {
   organizationId String
   organization   Organization @relation(fields: [organizationId], references: [id], onDelete: Restrict)
 
-  runs              Run[]
-  opportunities     Opportunity[]
-  users             User[]
-  profile           CompanyProfile?
-  failedTenders     FailedTender[]
-  niches            Niche[]
-  assignedMembers   MemberCompany[]
-  accesses          CompanyAccess[]
-  marketAnalyses    MarketAnalysis[]
-  proposals         Proposal[]
-  pliegoChats       PliegoChat[]
-  proposalChats     ProposalChat[]
-  quoteLines        QuoteLine[]
-  requirementChecks RequirementCheck[]
-  offerReports      OfferReport[]
-  offerReportLines  OfferReportLine[]
+  runs                 Run[]
+  opportunities        Opportunity[]
+  users                User[]
+  profile              CompanyProfile?
+  failedTenders        FailedTender[]
+  niches               Niche[]
+  assignedMembers      MemberCompany[]
+  accesses             CompanyAccess[]
+  marketAnalyses       MarketAnalysis[]
+  proposals            Proposal[]
+  pliegoChats          PliegoChat[]
+  proposalChats        ProposalChat[]
+  quoteLines           QuoteLine[]
+  requirementChecks    RequirementCheck[]
+  offerReports         OfferReport[]
+  offerReportLines     OfferReportLine[]
+  // PAG1: Mercado Pago subscriptions and their charges.
+  billingSubscriptions BillingSubscription[]
+  billingPayments      BillingPayment[]
 
   // Target of MemberCompany's composite FK (companyId, organizationId): it lets
   // the database guarantee an assigned company belongs to the member's own
@@ -113,9 +116,10 @@ model Organization {
   createdAt DateTime @default(now())
   updatedAt DateTime @updatedAt
 
-  companies    CompanyConfig[]
-  memberships  Membership[]
-  subscription Subscription?
+  companies            CompanyConfig[]
+  memberships          Membership[]
+  subscription         Subscription?
+  billingSubscriptions BillingSubscription[]
 
   @@map("organizations")
 }
@@ -163,11 +167,108 @@ model Subscription {
   reminder1SentAt     DateTime?
   expiredNoticeSentAt DateTime?
   notes               String?
+  /// PAG1: what activated the plan — "MANUAL" (platform admin, e.g. a bank
+  /// transfer) or "MERCADOPAGO" (a card subscription). Null = before PAG1
+  /// (treated as manual: the billing job never touches it).
+  activationSource    String?
   createdAt           DateTime           @default(now())
   updatedAt           DateTime           @updatedAt
 
   @@index([status])
   @@map("subscriptions")
+}
+
+// ---------------------------------------------------------------------------
+// PAG1: card subscriptions with Mercado Pago (preapproval without a plan).
+// The organization's Subscription stays the access state; these tables hold
+// what Mercado Pago says. Company-scoped (the company that subscribed).
+// ---------------------------------------------------------------------------
+
+model BillingSubscription {
+  id             String        @id @default(uuid())
+  companyId      String
+  company        CompanyConfig @relation(fields: [companyId], references: [id], onDelete: Cascade)
+  organizationId String
+  organization   Organization  @relation(fields: [organizationId], references: [id], onDelete: Cascade)
+
+  provider               String       @default("mercadopago")
+  /// The preapproval id; null only until Mercado Pago answers the creation.
+  providerSubscriptionId String?      @unique
+  plan                   PlanCode
+  period                 BillingCycle
+  currency               String
+  /// Per charge, VAT included.
+  amount                 Decimal      @db.Decimal(12, 2)
+  /// SOCIO: client companies the amount was computed for.
+  clients                Int?
+  /// Mercado Pago status: pending | authorized | paused | cancelled.
+  status                 String       @default("pending")
+  payerEmail             String
+  /// Mercado Pago checkout link of the preapproval.
+  initPoint              String?
+  /// First charge (the trial / courtesy end when it was running).
+  startDate              DateTime?
+  nextChargeAt           DateTime?
+  currentPeriodEnd       DateTime?
+  cancelAtPeriodEnd      Boolean      @default(false)
+  canceledAt             DateTime?
+  /// When the access it paid for ended (the job applied CANCELED).
+  endedAt                DateTime?
+  /// Plan change: the subscription this one replaces at its period end.
+  replacesId             String?
+  createdAt              DateTime     @default(now())
+  updatedAt              DateTime     @updatedAt
+
+  payments BillingPayment[]
+
+  @@unique([id, companyId])
+  @@index([companyId])
+  @@index([organizationId])
+  @@index([status])
+  @@map("billing_subscriptions")
+}
+
+model BillingPayment {
+  id             String              @id @default(uuid())
+  companyId      String
+  company        CompanyConfig       @relation(fields: [companyId], references: [id], onDelete: Cascade)
+  subscriptionId String
+  // Composite FK: same company as its subscription (enforced by the database).
+  subscription   BillingSubscription @relation(fields: [subscriptionId, companyId], references: [id, companyId], onDelete: Cascade)
+
+  /// The authorized payment id (one per charge; retries keep it).
+  providerPaymentId String    @unique
+  amount            Decimal   @db.Decimal(12, 2)
+  currency          String
+  /// approved | rejected | pending | refunded
+  status            String
+  paidAt            DateTime?
+  failureReason     String?
+  /// PAG2 hook: PENDING | ISSUED | NOT_REQUIRED.
+  invoiceStatus     String    @default("PENDING")
+  invoiceRef        String?
+  invoicedAt        DateTime?
+  createdAt         DateTime  @default(now())
+  updatedAt         DateTime  @updatedAt
+
+  @@index([companyId])
+  @@index([subscriptionId])
+  @@index([invoiceStatus])
+  @@map("billing_payments")
+}
+
+/// Every Mercado Pago notification received (idempotency and audit). Global.
+model BillingWebhookEvent {
+  id              String    @id @default(uuid())
+  providerEventId String    @unique
+  type            String
+  receivedAt      DateTime  @default(now())
+  processedAt     DateTime?
+  payload         Json
+  error           String?
+
+  @@index([processedAt])
+  @@map("billing_webhook_events")
 }
 
 model Membership {
