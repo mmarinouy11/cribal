@@ -22,6 +22,8 @@ import { scopedWhere } from '@/lib/authz/guards'
 import { opportunityOwner } from '@/lib/authz/records'
 import { NoAccess } from '@/components/ui/no-access'
 import { CanManageProvider } from '@/components/company/read-only-context'
+import { ManualOriginBadge } from '@/components/opportunity/add-arce-tender'
+import { MANUAL_SOURCE } from '@/lib/opportunities/manual-add'
 import { RecordCompanyBar } from '@/components/company/record-company-bar'
 import { Card, CardBody } from '@/components/ui/card'
 import { CategoryBadge } from '@/components/ui/category-badge'
@@ -154,6 +156,8 @@ export default async function OpportunityDetailPage({
     .map((s) => ({ id: s.id, companyName: companyName.get(s.companyId) ?? '—' }))
 
   const tabParam = firstValue(searchParams.tab)
+  // OPP-MANUAL: arriving from "Agregar llamado de ARCE".
+  const justAdded = firstValue(searchParams.agregada) === '1' && opportunity.source === MANUAL_SOURCE
   const tab: DetailTab =
     tabParam === 'mercado' || tabParam === 'propuesta' || tabParam === 'chat'
       ? tabParam
@@ -426,9 +430,18 @@ export default async function OpportunityDetailPage({
                     <h1 className="text-xl font-bold text-[#0c1e3c]">
                       {opportunityObjeto(opportunity, 160)}
                     </h1>
-                    <p className="mt-1 text-sm text-[#6b7280]">
-                      {opportunitySubtitle(opportunity)}
+                    <p className="mt-1 flex flex-wrap items-center gap-x-2 gap-y-1 text-sm text-[#6b7280]">
+                      <span>{opportunitySubtitle(opportunity)}</span>
+                      {opportunity.source === MANUAL_SOURCE && <ManualOriginBadge />}
                     </p>
+                    {justAdded && (
+                      <p
+                        className="mt-2 rounded-lg border border-[#bae6fd] bg-[#f0f9ff] px-3 py-2 text-sm text-[#0c4a6e]"
+                        role="status"
+                      >
+                        Agregamos este llamado a tus oportunidades. Puntaje para tu empresa: {opportunity.score}/10.
+                      </p>
+                    )}
                     {conditionsOverview && <p className="mt-2 text-sm text-[#334155]">{conditionsOverview}</p>}
                     {!opportunity.closingDate && (
                       <p className="mt-2 text-sm font-medium text-[#b45309]">{UNKNOWN_CLOSING_LABEL}</p>

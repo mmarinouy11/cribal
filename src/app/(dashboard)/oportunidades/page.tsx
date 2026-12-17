@@ -12,6 +12,8 @@ import { Pagination } from '@/components/ui/pagination'
 import { OpportunitiesFilters } from '@/components/opportunities-filters'
 import { OpportunityTabs, type OpportunityTab } from '@/components/opportunity/opportunity-tabs'
 import { OpportunityRowActions } from '@/components/opportunity/opportunity-row-actions'
+import { AddArceTender, ManualOriginBadge } from '@/components/opportunity/add-arce-tender'
+import { MANUAL_SOURCE } from '@/lib/opportunities/manual-add'
 import {
   getDashboardScope,
   getPageContext,
@@ -220,11 +222,14 @@ export default async function OpportunitiesPage({
 
   return (
     <div className="space-y-6">
-      <header className="flex items-center gap-3">
+      <header className="flex flex-wrap items-center gap-3">
         <h1 className="text-[22px] font-semibold tracking-[-0.3px] text-[#0c1e3c]">Oportunidades</h1>
         <span className="rounded-full bg-[#e0f2fe] px-2.5 py-0.5 text-sm font-medium text-[#0e7490]">
           {total}
         </span>
+        <div className="ml-auto">
+          <AddArceTender />
+        </div>
       </header>
 
       <OpportunityTabs current={tab} counts={counts} keep={sharedParams} />
@@ -294,9 +299,10 @@ export default async function OpportunitiesPage({
                       >
                         {pedido.text}
                       </div>
-                      {call && (
-                        <div className={cn('mt-0.5 text-xs', closed ? CLOSED_TEXT : 'text-[#94a3b8]')}>
-                          {call}
+                      {(call || opp.source === MANUAL_SOURCE) && (
+                        <div className={cn('mt-0.5 flex flex-wrap items-center gap-1.5 text-xs', closed ? CLOSED_TEXT : 'text-[#94a3b8]')}>
+                          {call && <span>{call}</span>}
+                          {opp.source === MANUAL_SOURCE && <ManualOriginBadge />}
                         </div>
                       )}
                     </Td>

@@ -17,6 +17,8 @@ import { CompanyBadge, CompanyBadges } from '@/components/company/company-badge'
 import { truncateAtWord } from '@/lib/format'
 import { formatWallDate } from '@/lib/dates'
 import { opportunityPedido, opportunityCallLabel } from '@/lib/opportunities/opportunity-labels'
+import { ManualOriginBadge } from '@/components/opportunity/add-arce-tender'
+import { MANUAL_SOURCE } from '@/lib/opportunities/manual-add'
 import { loadPedidoItemNames } from '@/lib/opportunities/pedido-items'
 import { isTerminalOpportunity } from '@/lib/opportunities/opportunity-status'
 import { closingCellLabel, CLOSING_TONE_CLASS } from '@/lib/opportunities/closing-cell'
@@ -201,8 +203,11 @@ export async function ConsolidatedOpportunityList({
                       >
                         {pedido.text}
                       </div>
-                      {call && (
-                        <div className={cn('mt-0.5 text-xs', closed ? CLOSED_TEXT : 'text-[#94a3b8]')}>{call}</div>
+                      {(call || rows.some((o) => o.source === MANUAL_SOURCE)) && (
+                        <div className={cn('mt-0.5 flex flex-wrap items-center gap-1.5 text-xs', closed ? CLOSED_TEXT : 'text-[#94a3b8]')}>
+                          {call && <span>{call}</span>}
+                          {rows.some((o) => o.source === MANUAL_SOURCE) && <ManualOriginBadge />}
+                        </div>
                       )}
                     </Td>
                     <Td>
