@@ -48,6 +48,9 @@ export const BROADER_SCOPE_SIGNALS: string[] = [
   'soporte técnico',
 ]
 
+/** filterReason prefix of a call dropped by the company's own exclusions. */
+export const COMPANY_EXCLUSION_PREFIX = 'Exclusión de Configuración:'
+
 export interface ExclusionFilterResult {
   passed: NormalizedTender[]
   rejected: { tender: NormalizedTender; reason: string }[]
@@ -69,12 +72,19 @@ export interface ExclusionFilterResult {
  * CRIBA2: searched in the same text as the keywords (object + item names, never
  * the buyer). An exclusion found only in an item does not drop a call whose
  * object matches a company keyword (see applicableExclusion).
+ *
+ * CRIBA2.1: the company's own "Keywords excluidas" (Configuración →
+ * Filtros, CompanyConfig.excludedKeywords) apply too, with the same matcher
+ * and the same item rule. Unlike the base list they are not dropped when they
+ * overlap a keyword: the company wrote them on purpose ("pan rallado" for a
+ * bakery whose keyword is "pan").
  */
 export function filterExclusions(
   tenders: NormalizedTender[],
   excludedProducts: string[],
   relevantKeywords: string[] = [],
-  itemsByTenderId: Map<string, TenderMatchData> = new Map()
+  itemsByTenderId: Map<string, TenderMatchData> = new Map(),
+  companyExclusions: string[] = []
 ): ExclusionFilterResult {
   // Same token matcher as the keyword filter (CRIBA2): accent-insensitive, whole
   // words, so "construcción" never excludes "reconstrucción".
@@ -84,6 +94,7 @@ export function filterExclusions(
     // Do not exclude a term the company explicitly marked relevant.
     (exclusion) => !relevantTokens.some((keyword) => findTerm([exclusion], keyword) !== null)
   )
+  const ownExclusions = compileTerms(companyExclusions)
   const products = compileTerms(excludedProducts)
   const broaderScope = compileTerms(BROADER_SCOPE_SIGNALS)
   const licenseOnly = compileTerms(LICENSE_ONLY_SIGNALS)
@@ -102,6 +113,13 @@ export function filterExclusions(
         tender,
         reason: `Exclusión por palabra clave: "${matchedExclusion.term}"`,
       })
+      continue
+    }
+
+    // 1b. The company's own exclusions.
+    const matchedOwn = applicableExclusion(ownExclusions, keywords, text)
+    if (matchedOwn) {
+      rejected.push({ tender, reason: `${COMPANY_EXCLUSION_PREFIX} "${matchedOwn.term}"` })
       continue
     }
 

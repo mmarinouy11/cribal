@@ -8,6 +8,9 @@ import { Toast, type ToastType } from '@/components/ui/toast'
 import { useCanManage } from '@/components/company/read-only-context'
 import { cn } from '@/lib/cn'
 import { updateCompanyConfig, updateCompanyProfile } from '@/lib/actions/config'
+import { suggestCompanyKeywords, type KeywordSuggestionsResult } from '@/lib/actions/keyword-suggestions'
+import { applyKeywordSuggestions } from '@/lib/keywords/pliego-vocabulary'
+import { KeywordSuggestionsPanel, type AcceptedSuggestions } from '@/components/config/keyword-suggestions-panel'
 
 // "Mi empresa" split into two tabs, each its own form + explicit "Guardar".
 // - "Perfil de búsqueda": what feeds the screening (CompanyConfig.description,
@@ -106,8 +109,13 @@ export function CompanyForms({
   const [logoError, setLogoError] = useState<string | null>(null)
 
   const [isSaving, startSaving] = useTransition()
+  // "Sugerir palabras clave": the on-demand suggestions, and the exclusions
+  // accepted from them (saved together with the search profile).
+  const [keywordSuggestions, setKeywordSuggestions] = useState<KeywordSuggestionsResult | null>(null)
+  const [pendingExclusions, setPendingExclusions] = useState<string[] | null>(null)
+  const [isSuggesting, startSuggesting] = useTransition()
 
-  const searchDirty = JSON.stringify(search) !== JSON.stringify(searchSaved)
+  const searchDirty = JSON.stringify(search) !== JSON.stringify(searchSaved) || pendingExclusions !== null
   const proposalDirty = JSON.stringify(proposal) !== JSON.stringify(proposalSaved)
   const currentDirty = tab === 'busqueda' ? searchDirty : proposalDirty
 
@@ -122,8 +130,11 @@ export function CompanyForms({
       return
     }
     // Discard the current tab's unsaved edits.
-    if (tab === 'busqueda') setSearch(searchSaved)
-    else setProposal(proposalSaved)
+    if (tab === 'busqueda') {
+      setSearch(searchSaved)
+      setPendingExclusions(null)
+      setKeywordSuggestions(null)
+    } else setProposal(proposalSaved)
     setTab(next)
     router.replace(`/perfil?tab=${next}`, { scroll: false })
   }
@@ -136,17 +147,48 @@ export function CompanyForms({
           description: search.description,
           capabilities: search.capabilities,
           relevantKeywords: search.relevantKeywords,
+          ...(pendingExclusions !== null ? { excludedKeywords: pendingExclusions } : {}),
         })
         if (!result.ok) {
           setToast({ message: result.message, type: 'error' })
           return
         }
         setSearchSaved(search)
+        setPendingExclusions(null)
         setToast({ message: 'Perfil de búsqueda guardado', type: 'success' })
       } catch {
         setToast({ message: 'No se pudo guardar. Intentá de nuevo.', type: 'error' })
       }
     })
+  }
+
+  function suggestKeywords() {
+    startSuggesting(async () => {
+      try {
+        const result = await suggestCompanyKeywords({
+          description: search.description,
+          capabilities: search.capabilities,
+          relevantKeywords: search.relevantKeywords,
+        })
+        if (!result.ok) {
+          setToast({ message: result.message, type: 'error' })
+          return
+        }
+        setKeywordSuggestions(result.data)
+      } catch {
+        setToast({ message: 'No se pudieron generar sugerencias. Intentá de nuevo.', type: 'error' })
+      }
+    })
+  }
+
+  function applyKeywords(accepted: AcceptedSuggestions) {
+    if (!keywordSuggestions) return
+    const exclusions = pendingExclusions ?? keywordSuggestions.currentExclusions
+    const next = applyKeywordSuggestions({ keywords: search.relevantKeywords, exclusions }, accepted)
+    setSearch((p) => ({ ...p, relevantKeywords: next.keywords }))
+    if (accepted.addExclusions.length > 0) setPendingExclusions(next.exclusions)
+    setKeywordSuggestions(null)
+    setToast({ message: 'Sugerencias aplicadas. Revisalas y apretá «Guardar».', type: 'success' })
   }
 
   function saveProposal(event: React.FormEvent) {
@@ -260,6 +302,25 @@ export function CompanyForms({
                     placeholder="Agregar keyword y Enter"
                   />
                 </Field>
+                {canManage && (
+                  <div className="space-y-3">
+                    <Button type="button" variant="secondary" onClick={suggestKeywords} disabled={isSuggesting}>
+                      {isSuggesting ? 'Generando sugerencias…' : 'Sugerir palabras clave'}
+                    </Button>
+                    {pendingExclusions !== null && (
+                      <p className="text-xs text-[#b45309]">
+                        Al guardar también se agregan las exclusiones que aceptaste (las ves en Configuración → Filtros).
+                      </p>
+                    )}
+                    {keywordSuggestions && (
+                      <KeywordSuggestionsPanel
+                        suggestions={keywordSuggestions}
+                        onApply={applyKeywords}
+                        onDiscard={() => setKeywordSuggestions(null)}
+                      />
+                    )}
+                  </div>
+                )}
               </Section>
             </div>
             {canManage && <SaveBar dirty={searchDirty} isPending={isSaving} />}

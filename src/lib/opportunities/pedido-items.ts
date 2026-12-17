@@ -4,7 +4,7 @@ import { isGenericText } from '@/lib/pipeline/generic-text'
 
 // Loads the item names used by the "pedido" column. Each opportunity's own
 // tenderItems are used when present; for generic-text tenders without them, the
-// global_tenders copy (filled by the shared second pass) is the fallback — all
+// global_tenders copy (filled by the shared item enrichment) is the fallback — all
 // fallbacks for a page are fetched in ONE query (no N+1).
 
 export interface PedidoItemsRow {

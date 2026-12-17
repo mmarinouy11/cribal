@@ -1,7 +1,7 @@
 import type { NormalizedTender } from '@/lib/pipeline/normalizer'
 import type { TenderItemsForMatch } from '@/lib/pipeline/keywordFilter'
 import { keywordHit } from '@/lib/pipeline/keywordFilter'
-import { filterExclusions } from '@/lib/pipeline/exclusionFilter'
+import { COMPANY_EXCLUSION_PREFIX, filterExclusions } from '@/lib/pipeline/exclusionFilter'
 import { splitTenderTitle, type TenderMatchData } from '@/lib/pipeline/match-text'
 import { compileTerms } from '@/lib/text/keyword-match'
 import { legacyExclusion, legacyKeywordHit } from './legacy-filter'
@@ -16,6 +16,8 @@ export interface ReplayCompany {
   description: string | null
   capabilities: string[]
   relevantKeywords: string[]
+  /** "Keywords excluidas" of Configuración (applied by the new filter since CRIBA2.1). */
+  excludedKeywords: string[]
   excludedProducts: string[]
   catalogArticleIds: number[]
 }
@@ -50,6 +52,8 @@ export interface ReplayResult {
   lost: ReplayEntry[]
   /** Rejected by the new keyword filter and not excluded: what the triage would see. */
   triageCandidates: ReplayRow[]
+  /** Dropped by the company's own exclusions (Configuración → Filtros). */
+  ownExcluded: ReplayEntry[]
   byTenderId: Map<string, ReplayEntry>
 }
 
@@ -68,9 +72,15 @@ export function replayOrganismo(tender: NormalizedTender): string {
 
 /**
  * Old filter with the company's stored keywords; new filter with `newKeywords`
- * (the stored ones, or the Part 5 proposal with --keywords proposed).
+ * and `newExclusions` (the stored ones, or the suggestions applied with
+ * --keywords proposed). The old filter never applied the company's exclusions.
  */
-export function compareFilters(company: ReplayCompany, rows: ReplayRow[], newKeywords: string[]): ReplayResult {
+export function compareFilters(
+  company: ReplayCompany,
+  rows: ReplayRow[],
+  newKeywords: string[],
+  newExclusions: string[] = company.excludedKeywords
+): ReplayResult {
   const relevant = compileTerms(newKeywords)
   const catalog = new Set(company.catalogArticleIds.map(String))
   const dataMap = new Map(rows.flatMap((r) => (r.data ? [[r.tender.tenderId, r.data] as const] : [])))
@@ -79,11 +89,21 @@ export function compareFilters(company: ReplayCompany, rows: ReplayRow[], newKey
       rows.map((r) => r.tender),
       company.excludedProducts,
       newKeywords,
-      dataMap
+      dataMap,
+      newExclusions
     ).rejected.map((r) => [r.tender.opportunityId, r.reason])
   )
 
-  const result: ReplayResult = { total: rows.length, oldPassed: 0, newPassed: 0, gained: [], lost: [], triageCandidates: [], byTenderId: new Map() }
+  const result: ReplayResult = {
+    total: rows.length,
+    oldPassed: 0,
+    newPassed: 0,
+    gained: [],
+    lost: [],
+    triageCandidates: [],
+    ownExcluded: [],
+    byTenderId: new Map(),
+  }
   for (const row of rows) {
     const { tender } = row
     const oldKeyword = legacyKeywordHit(tender, company.relevantKeywords, row.genericItems, company.catalogArticleIds)
@@ -115,12 +135,13 @@ export function compareFilters(company: ReplayCompany, rows: ReplayRow[], newKey
     if (newPass && !oldPass) result.gained.push(entry)
     if (oldPass && !newPass) result.lost.push(entry)
     if (newHit === null && newExclusion === null) result.triageCandidates.push(row)
+    if (newExclusion?.startsWith(COMPANY_EXCLUSION_PREFIX)) result.ownExcluded.push(entry)
   }
   return result
 }
 
 /** "1395077 | Sistema Integral de Beneficios (SIB) | Banco de Previsión Social | keyword "x" (ítem)". */
-export function entryLine(sign: '+' | '-', entry: ReplayEntry, why: string): string {
+export function entryLine(sign: '+' | '-' | '·', entry: ReplayEntry, why: string): string {
   return `  ${sign} ${entry.tenderId} | ${entry.object} | ${entry.organismo} | ${why}`
 }
 

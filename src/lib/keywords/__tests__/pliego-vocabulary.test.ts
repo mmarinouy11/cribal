@@ -2,7 +2,8 @@
 
 import assert from 'node:assert/strict'
 import test from 'node:test'
-import { cleanProposal, PLIEGO_KEYWORD_RULES, termDiff } from '../pliego-vocabulary'
+import { applyKeywordSuggestions, cleanProposal, PLIEGO_KEYWORD_RULES, suggestKeywordChanges, termDiff } from '../pliego-vocabulary'
+import { ambiguousEntry } from '../ambiguous'
 import { parseRegenResponse, proposeKeywords, regenUserMessage, type RegenModelCall } from '../regen'
 
 const TENARAI = {
@@ -50,4 +51,40 @@ test('proposeKeywords retries once and adds up the cost', async () => {
   assert.equal(n, 2)
   assert.deepEqual(result.keywords, ['desarrollo software'])
   assert.equal(result.costUsd.toFixed(4), '0.0210') // 2 × (1000 × $3 + 500 × $15) / 1M
+})
+
+test('ambiguous one-word keywords: replaced by a phrase or dropped; phrases are fine', () => {
+  const cleaned = cleanProposal({
+    keywords: ['marcos', 'sobres', 'pasteles', 'agujas', 'lana', 'pinturas', 'blocks', 'rollers', 'pileta', 'pintura acrílica', 'bizcochos'],
+    exclusions: [],
+  })
+  assert.deepEqual(cleaned.keywords, [
+    'marcos para cuadros',
+    'sobres de papel',
+    'tortas y pasteles',
+    'agujas de tejer',
+    'lana para tejer',
+    'pintura acrílica',
+    'blocks de dibujo',
+    'bizcochos',
+  ])
+  assert.equal(ambiguousEntry('agujas de tejer'), null)
+  assert.deepEqual(ambiguousEntry('Marcos'), { word: 'marco', replacement: 'marcos para cuadros' })
+  assert.ok(PLIEGO_KEYWORD_RULES.includes('"pintura acrílica"'))
+})
+
+test('suggestions: never drop a current keyword unless ambiguous; then suggest its replacement', () => {
+  const current = { keywords: ['pan', 'marcos', 'pileta', 'servicio de catering'], exclusions: ['carne'] }
+  const suggestions = suggestKeywordChanges(current, { keywords: ['pan', 'bizcochos'], exclusions: ['carne', 'pescado'] })
+  assert.deepEqual(suggestions.add, ['bizcochos', 'marcos para cuadros'])
+  assert.deepEqual(suggestions.remove, [
+    { term: 'marcos', replacement: 'marcos para cuadros' },
+    { term: 'pileta', replacement: null },
+  ])
+  assert.deepEqual(suggestions.addExclusions, ['pescado'])
+  // "servicio de catering" was not proposed but stays: the user wrote it.
+  const next = applyKeywordSuggestions(current, { add: ['bizcochos'], remove: ['marcos'], addExclusions: ['pescado', 'pan rallado'] })
+  assert.deepEqual(next.keywords, ['pan', 'pileta', 'servicio de catering', 'bizcochos'])
+  // "pan rallado" collides with the keyword "pan".
+  assert.deepEqual(next.exclusions, ['carne', 'pescado'])
 })
