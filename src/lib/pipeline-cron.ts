@@ -1,12 +1,14 @@
 import cron from 'node-cron'
 import { runPipelineAllCompanies } from '@/lib/pipeline'
-import { ARCE_HEALTH_CRON, AWARD_FOLLOWUP_CRON, ARCE_HEALTH_RETRY_CRON, CONDITIONS_JOB_CRON, MORNING_JOB_CRON, RUN_CRON, RUN_TIME_LABEL, SUBSCRIPTION_JOB_CRON, TIME_ZONE } from '@/lib/schedule'
+import { ARCE_HEALTH_CRON, AWARD_FOLLOWUP_CRON, ARCE_HEALTH_RETRY_CRON, CONDITIONS_JOB_CRON, FX_RATE_JOB_CRON, MORNING_JOB_CRON, RUN_CRON, RUN_TIME_LABEL, SUBSCRIPTION_JOB_CRON, TIME_ZONE } from '@/lib/schedule'
 import { runMorningEmails } from '@/lib/email/morning'
 import { runAwardFollowUp } from '@/lib/award-followup/job'
 import { runArceHealthCheck } from '@/lib/arce/health-job'
 import { kickConditionsWorker, runDailyConditionsJob } from '@/lib/tender-conditions/queue'
 import { runSubscriptionLifecycle } from '@/lib/subscriptions/lifecycle-job'
 import { runDailyBilling } from '@/lib/billing/runtime'
+import { isBillingEnabled } from '@/lib/billing/config'
+import { runDailyFxRates } from '@/lib/fx/job'
 
 let cronStarted = false
 
@@ -60,6 +62,21 @@ export function startPipelineCron() {
   // Every day at 06:40 Montevideo: pliego conditions of open calls whose
   // documents changed are regenerated, and the day's token summary is logged.
   cron.schedule(CONDITIONS_JOB_CRON, () => runDailyConditionsJob(), { timezone: TIME_ZONE })
+
+  // PAG1.2 (BILLING_ENABLED): every day at 09:30 Montevideo, the BCU exchange
+  // rate of the last published business day (fx/job.ts).
+  cron.schedule(
+    FX_RATE_JOB_CRON,
+    async () => {
+      if (!isBillingEnabled()) return
+      try {
+        await runDailyFxRates()
+      } catch (err) {
+        console.error('[CRIBAL][FX] Error en el job de cotizaciones:', err)
+      }
+    },
+    { timezone: TIME_ZONE }
+  )
 
   // Every day at 09:00 Montevideo: ONE "Cierran hoy" e-mail per recipient (the
   // calls being worked that close today + gestiones due today); on weekends only

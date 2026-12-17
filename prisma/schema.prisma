@@ -216,6 +216,12 @@ model BillingSubscription {
   endedAt                DateTime?
   /// Plan change: the subscription this one replaces at its period end.
   replacesId             String?
+  /// PAG1.2: the USD price per charge, VAT included (amount = this × the FX rate, in UYU).
+  amountUsd              Decimal?     @db.Decimal(12, 2)
+  /// PAG1.2: the FX rate behind the current amount, its date and when it was last set.
+  lastFxRate             Decimal?     @db.Decimal(12, 4)
+  lastFxDate             DateTime?    @db.Date
+  lastAmountUpdateAt     DateTime?
   createdAt              DateTime     @default(now())
   updatedAt              DateTime     @updatedAt
 
@@ -248,6 +254,10 @@ model BillingPayment {
   invoiceStatus     String    @default("PENDING")
   invoiceRef        String?
   invoicedAt        DateTime?
+  /// PAG1.2: the USD price charged (VAT included) and the FX rate used for the UYU amount.
+  amountUsd         Decimal?  @db.Decimal(12, 2)
+  fxRate            Decimal?  @db.Decimal(12, 4)
+  fxDate            DateTime? @db.Date
   createdAt         DateTime  @default(now())
   updatedAt         DateTime  @updatedAt
 
@@ -269,6 +279,22 @@ model BillingWebhookEvent {
 
   @@index([processedAt])
   @@map("billing_webhook_events")
+}
+
+/// PAG1.2: exchange rates (BCU), one per day and series. Global.
+model FxRate {
+  id        String   @id @default(uuid())
+  /// The day the rate is quoted for (BCU business day).
+  date      DateTime @db.Date
+  /// e.g. USD_INTERBANK_BUY (fx/series.ts).
+  series    String
+  rate      Decimal  @db.Decimal(12, 4)
+  source    String   @default("BCU")
+  fetchedAt DateTime @default(now())
+
+  @@unique([date, series])
+  @@index([series, date])
+  @@map("fx_rates")
 }
 
 model Membership {

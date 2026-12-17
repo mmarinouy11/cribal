@@ -54,6 +54,8 @@ export const GLOBAL_MODELS: ReadonlySet<string> = new Set([
   'TenderAwardLine',
   // PAG1: Mercado Pago notifications (idempotency/audit; resolved to a company only after the API is asked).
   'BillingWebhookEvent',
+  // PAG1.2: BCU exchange rates.
+  'FxRate',
 ])
 
 /** Child models scoped through their parent: the parent key or relation filter. */
