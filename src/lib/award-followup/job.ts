@@ -16,6 +16,7 @@ import {
   awardStatusOf,
   dueFollowUps,
   FOLLOW_UP_STATUSES,
+  MANUAL_FOLLOW_UP_SOURCE,
   followUpLogLine,
   followUpUntilFor,
   latestClosing,
@@ -231,12 +232,15 @@ async function followUp(now: Date, options: FollowUpOptions): Promise<FollowUpCo
         { status: { in: FOLLOW_UP_STATUSES } },
         { quoteLines: { some: {} } },
         { requirementChecks: { some: {} } },
+        // OPP-MANUAL: a call the user added by hand is worked, even NUEVA.
+        { source: MANUAL_FOLLOW_UP_SOURCE, status: { not: 'DESESTIMADA' as const } },
       ],
     },
     select: {
       externalId: true,
       opportunityId: true,
       status: true,
+      source: true,
       closingDate: true,
       _count: { select: { quoteLines: true, requirementChecks: true } },
     },
@@ -244,6 +248,7 @@ async function followUp(now: Date, options: FollowUpOptions): Promise<FollowUpCo
   const candidates = opportunities.map((o) => ({
     tenderId: arceTenderId(o),
     status: o.status,
+    source: o.source,
     closingDate: o.closingDate,
     quoteLines: o._count.quoteLines,
     requirementChecks: o._count.requirementChecks,

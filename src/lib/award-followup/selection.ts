@@ -60,9 +60,15 @@ export function opportunityNeedsFollowUp(opp: {
   status: OpportunityStatus
   quoteLines: number
   requirementChecks: number
+  /** Opportunity.source: a call the user added by hand ("manual") counts as worked, even NUEVA. */
+  source?: string
 }): boolean {
+  if (opp.source === MANUAL_FOLLOW_UP_SOURCE && opp.status !== OpportunityStatus.DESESTIMADA) return true
   return FOLLOW_UP_STATUSES.includes(opp.status) || opp.quoteLines > 0 || opp.requirementChecks > 0
 }
+
+/** Opportunity.source of the calls a user added by hand (OPP-MANUAL): worked by definition. */
+export const MANUAL_FOLLOW_UP_SOURCE = 'manual'
 
 /** The instant the follow-up of a call closing at `closing` (wall time) ends. */
 export function followUpUntilFor(closing: Date): Date {
@@ -165,6 +171,7 @@ export interface FollowUpOpportunity {
   closingDate: Date | null
   quoteLines: number
   requirementChecks: number
+  source?: string
 }
 
 export interface FollowUpTenderState {

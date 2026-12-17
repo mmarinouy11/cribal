@@ -552,7 +552,9 @@ export async function prepareDigest(
   // Only still-open opportunities count and show as relevant: an expired (closing
   // already passed at send time) or discarded/archived tender must never appear
   // in the email nor be counted. Unknown closing date → treated as open.
-  const relevant = savedOpportunities.filter((o) => isOpportunityStillOpen(o, now))
+  // A call the user added by hand (OPP-MANUAL) is never "Relevante para postular":
+  // they already know it. It still shows in "Próximos cierres" and "Resultados".
+  const relevant = savedOpportunities.filter((o) => o.source !== 'manual' && isOpportunityStillOpen(o, now))
   const relevantDropped = savedOpportunities.length - relevant.length
   if (relevantDropped > 0) {
     console.log(`[CRIBAL][EMAIL] descartadas_en_digest=${relevantDropped} (run ${runId})`)

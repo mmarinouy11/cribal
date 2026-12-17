@@ -49,6 +49,8 @@ function resultsWhere(companyId: string) {
       { status: { in: [OpportunityStatus.PROCESANDO, OpportunityStatus.PENDIENTE_RESPUESTA, OpportunityStatus.OFERTADA, OpportunityStatus.CERRADA] } },
       { quoteLines: { some: {} } },
       { requirementChecks: { some: {} } },
+      // OPP-MANUAL: a call the user added by hand is worked, even NUEVA.
+      { source: 'manual', status: { not: OpportunityStatus.DESESTIMADA } },
     ],
   }
 }
