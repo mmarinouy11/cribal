@@ -1,5 +1,7 @@
 import { prisma } from '@/lib/db/prisma'
 import { runUnscoped } from '@/lib/db/unscoped'
+import { isBillingEnabled } from '@/lib/billing/config'
+import { hasLiveBillingSubscription } from '@/lib/billing/queries'
 import { buildTrialExpired, buildTrialReminder, sendTrialEmail } from '@/lib/email/subscription'
 import {
   dueReminder,
@@ -80,6 +82,7 @@ async function runLifecycle(now: Date): Promise<LifecycleSummary> {
     },
   })
   console.log(`${TAG} Revisando ${subscriptions.length} prueba(s)`)
+  const billingEnabled = isBillingEnabled()
 
   for (const sub of subscriptions) {
     const org = sub.organization
@@ -95,6 +98,9 @@ async function runLifecycle(now: Date): Promise<LifecycleSummary> {
         if (sent) await prisma.subscription.update({ where: { id: sub.id }, data: { expiredNoticeSentAt: now } })
         continue
       }
+      // PAG1: a trial with a card subscription that will charge at its end is
+      // neither reminded nor expired: the billing job activates it.
+      if (billingEnabled && (await hasLiveBillingSubscription(org.id))) continue
       if (isTrialDue(sub, now)) {
         // Courtesy accounts never extend: skip the opportunity check for them.
         const relevant = shouldAutoExtend(sub, false) ? await hadRelevantOpportunity(org.id, sub.createdAt) : true

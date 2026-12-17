@@ -22,6 +22,8 @@ export interface AdminPatch extends SubscriptionPatch {
   activatedAt?: Date | null
   canceledAt?: Date | null
   courtesy?: boolean
+  /** PAG1: "MANUAL" — the card billing job never touches what an admin set by hand. */
+  activationSource?: string | null
 }
 
 const MONTEVIDEO_OFFSET_MS = 3 * 60 * 60 * 1000
@@ -67,6 +69,7 @@ export function applyAdminOperation(
           billingCycle: operation.cycle,
           currentPeriodEnd: addBillingPeriod(now, operation.cycle),
           canceledAt: null,
+          activationSource: 'MANUAL',
         },
       }
     case 'extend': {
@@ -86,10 +89,10 @@ export function applyAdminOperation(
     case 'changePlan':
       return { ok: true, patch: { plan: operation.plan } }
     case 'cancel':
-      return { ok: true, patch: { status: 'CANCELED', canceledAt: now } }
+      return { ok: true, patch: { status: 'CANCELED', canceledAt: now, activationSource: 'MANUAL' } }
     case 'reactivate':
       // A paying customer goes back to ACTIVE; anyone else gets a new standard trial.
-      if (sub.activatedAt) return { ok: true, patch: { status: 'ACTIVE', canceledAt: null } }
+      if (sub.activatedAt) return { ok: true, patch: { status: 'ACTIVE', canceledAt: null, activationSource: 'MANUAL' } }
       return {
         ok: true,
         patch: { canceledAt: null, ...trialEndPatch(sub, standardTrialEnd(sub.plan, now), now), status: 'TRIALING' },

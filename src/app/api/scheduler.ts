@@ -2,6 +2,7 @@ import cron from 'node-cron'
 import { runPipelineAllCompanies } from '@/lib/pipeline'
 import { RUN_CRON, RUN_TIME_LABEL, SUBSCRIPTION_JOB_CRON, TIME_ZONE } from '@/lib/schedule'
 import { runSubscriptionLifecycle } from '@/lib/subscriptions/lifecycle-job'
+import { runDailyBilling } from '@/lib/billing/runtime'
 
 // Monday–Friday at the run hour in Montevideo time. Railway uses its own cron job
 // in production; this scheduler is for local development. Both derive the hour
@@ -18,6 +19,13 @@ cron.schedule(
 cron.schedule(
   SUBSCRIPTION_JOB_CRON,
   async () => {
+    // PAG1: card billing first (activations at the start date, grace expiry,
+    // cancellations), so the lifecycle job sees the updated state.
+    try {
+      await runDailyBilling()
+    } catch (err) {
+      console.error('[CRIBAL][BILLING] Error en el job diario de cobros:', err)
+    }
     await runSubscriptionLifecycle()
   },
   { timezone: TIME_ZONE }

@@ -6,6 +6,7 @@ import { runAwardFollowUp } from '@/lib/award-followup/job'
 import { runArceHealthCheck } from '@/lib/arce/health-job'
 import { kickConditionsWorker, runDailyConditionsJob } from '@/lib/tender-conditions/queue'
 import { runSubscriptionLifecycle } from '@/lib/subscriptions/lifecycle-job'
+import { runDailyBilling } from '@/lib/billing/runtime'
 
 let cronStarted = false
 
@@ -41,6 +42,13 @@ export function startPipelineCron() {
     SUBSCRIPTION_JOB_CRON,
     async () => {
       try {
+        // PAG1: card billing first (activations at the start date, grace expiry,
+        // cancellations), so the lifecycle job sees the updated state.
+        try {
+          await runDailyBilling()
+        } catch (err) {
+          console.error('[CRIBAL][BILLING] Error en el job diario de cobros:', err)
+        }
         await runSubscriptionLifecycle()
       } catch (err) {
         console.error('[CRIBAL][SUBS] Error en el job diario de suscripciones:', err)

@@ -37,3 +37,8 @@ export async function hasOpenBillingSubscription(organizationId: string, now: Da
   const subs = await organizationBillingSubscriptions(organizationId)
   return subs.some((s) => isLive(s) || isOpenPending(s, now))
 }
+
+/** A card subscription that charges the card (authorized, not set to end). */
+export async function hasLiveBillingSubscription(organizationId: string): Promise<boolean> {
+  return (await organizationBillingSubscriptions(organizationId)).some(isLive)
+}

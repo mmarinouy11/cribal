@@ -40,6 +40,7 @@ const ALLOW_LIST: Record<string, { kind: Kind; why: string }> = {
   'src/app/api/catalog/search/route.ts#GET': { kind: 'public', why: 'global ARCE catalog search (no tenant data); IP rate limited' },
   'src/app/api/auth/[...nextauth]/route.ts#GET': { kind: 'public', why: 'NextAuth handlers' },
   'src/app/api/auth/[...nextauth]/route.ts#POST': { kind: 'public', why: 'NextAuth handlers' },
+  'src/app/api/billing/mp/webhook/route.ts#POST': { kind: 'public', why: 'Mercado Pago webhook: HMAC-signed (MP_WEBHOOK_SECRET); re-reads every resource from the MP API' },
   // --- platform staff (must still check the DB-loaded platform role) --------
   'src/lib/actions/admin.ts#setCompanyRegistrationStatus': { kind: 'platform-admin', why: '/admin panel' },
   'src/lib/actions/admin.ts#setUserRole': { kind: 'platform-admin', why: '/admin panel' },
