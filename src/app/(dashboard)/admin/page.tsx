@@ -22,6 +22,10 @@ import { montevideoStartOfTodayInstant } from '@/lib/dates'
 import { planStatusLabel } from '@/lib/plans'
 import { daysLeftLabel, montevideoDateInput } from '@/lib/subscriptions/display'
 import { SubscriptionManager } from '@/components/admin/subscription-manager'
+import { InvoiceIssuedForm } from '@/components/admin/invoice-issued-form'
+import { isBillingEnabled } from '@/lib/billing/config'
+import { pendingInvoices } from '@/lib/billing/admin-queries'
+import { missingInvoiceData } from '@/lib/billing/invoice'
 import { MANUAL_RUN_KIND } from '@/lib/opportunities/manual-add'
 
 const REGISTRATION_META: Record<RegistrationStatus, { label: string; className: string }> = {
@@ -85,6 +89,9 @@ export default async function AdminPage({ searchParams }: { searchParams: Search
     },
   })
   const now = new Date()
+  // PAG1: approved card charges whose e-factura is still to be issued.
+  const billingEnabled = isBillingEnabled()
+  const invoices = billingEnabled ? await pendingInvoices() : []
 
   const lastRunMap = new Map(
     lastRunPerCompany.map((r) => [r.companyId, r._max.startedAt])
@@ -96,6 +103,58 @@ export default async function AdminPage({ searchParams }: { searchParams: Search
         <h1 className="text-[22px] font-semibold tracking-[-0.3px] text-[#0c1e3c]">Admin</h1>
         <p className="text-sm text-[#6b7280]">Gestión de empresas, usuarios y sistema.</p>
       </header>
+
+      {/* PAG1 — Pending e-facturas (card charges) */}
+      {billingEnabled && (
+        <section className="space-y-3">
+          <h2 className="text-lg font-semibold text-[#0c1e3c]">Facturas pendientes ({invoices.length})</h2>
+          {invoices.length === 0 ? (
+            <p className="text-sm text-[#64748b]">No hay cobros aprobados sin factura.</p>
+          ) : (
+            <Card>
+              <Table>
+                <THead>
+                  <Tr>
+                    <Th>Empresa</Th>
+                    <Th>Razón social</Th>
+                    <Th>RUT</Th>
+                    <Th>Monto</Th>
+                    <Th>Moneda</Th>
+                    <Th>Fecha</Th>
+                    <Th>Factura</Th>
+                  </Tr>
+                </THead>
+                <TBody>
+                  {invoices.map((inv) => {
+                    const missing = missingInvoiceData(inv)
+                    return (
+                      <Tr key={inv.paymentId}>
+                        <Td className="max-w-[180px] truncate font-medium" title={inv.companyName}>
+                          {inv.companyName}
+                        </Td>
+                        <Td className={cn(missing.legalName && 'font-medium text-red-600')}>
+                          {missing.legalName ? 'Falta razón social' : inv.legalName}
+                        </Td>
+                        <Td className={cn('whitespace-nowrap', missing.rut && 'font-medium text-red-600')}>
+                          {missing.rut ? 'Falta RUT' : inv.rut}
+                        </Td>
+                        <Td className="whitespace-nowrap">{inv.amount.toFixed(2)}</Td>
+                        <Td>{inv.currency}</Td>
+                        <Td className="whitespace-nowrap text-[#6b7280]">
+                          {inv.paidAt ? formatDateDMY(inv.paidAt) : '—'}
+                        </Td>
+                        <Td>
+                          <InvoiceIssuedForm paymentId={inv.paymentId} />
+                        </Td>
+                      </Tr>
+                    )
+                  })}
+                </TBody>
+              </Table>
+            </Card>
+          )}
+        </section>
+      )}
 
       {/* Section 0 — Plans and trials */}
       <section className="space-y-3">

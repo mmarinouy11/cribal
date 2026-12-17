@@ -14,3 +14,27 @@ export async function onPaymentApproved(payment: ApprovedPayment): Promise<void>
     `[CRIBAL][BILLING] factura pendiente company=${payment.companyId} payment=${payment.id} amount=${payment.currency} ${payment.amount.toFixed(2)}`
   )
 }
+
+export const INVOICE_STATUSES = ['PENDING', 'ISSUED', 'NOT_REQUIRED'] as const
+export type InvoiceStatus = (typeof INVOICE_STATUSES)[number]
+
+/** An invoice reference as typed in /admin: trimmed, 1–80 characters. */
+export function cleanInvoiceRef(value: string): string | null {
+  const ref = value.trim().replace(/\s+/g, ' ')
+  return ref.length > 0 && ref.length <= 80 ? ref : null
+}
+
+export interface PendingInvoiceRow {
+  paymentId: string
+  companyName: string
+  legalName: string | null
+  rut: string | null
+  amount: number
+  currency: string
+  paidAt: Date | null
+}
+
+/** Missing data the e-factura needs (shown in red in /admin). */
+export function missingInvoiceData(row: Pick<PendingInvoiceRow, 'legalName' | 'rut'>): { legalName: boolean; rut: boolean } {
+  return { legalName: !row.legalName?.trim(), rut: !row.rut?.trim() }
+}
