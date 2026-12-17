@@ -7,10 +7,11 @@ import { billingConfig } from '@/lib/billing/config'
 import { formatMoney, PERIOD_LABEL, PLAN_LABEL } from '@/lib/billing/catalog'
 import { billingPlanForKind, isLive, isOpenPending, subscriptionStartDate } from '@/lib/billing/start'
 import { organizationBillingPayments, organizationBillingSubscriptions } from '@/lib/billing/queries'
-import { quoteForOrganization } from '@/lib/billing/service'
+import { accessUntil, MP_SUBSCRIPTIONS_URL, quoteForOrganization } from '@/lib/billing/service'
 import {
   amountPerPeriod,
   BILLING_STATUS_LABELS,
+  changeNote,
   PAYMENT_STATUS_LABELS,
   quoteNote,
   startNote,
@@ -24,6 +25,7 @@ import { Table, THead, TBody, Tr, Th, Td } from '@/components/ui/table'
 import { SubscribeForm, type PeriodOption } from '@/components/billing/subscribe-form'
 import { PendingCheckout } from '@/components/billing/pending-checkout'
 import { ReturnPoller } from '@/components/billing/return-poller'
+import { ManageSubscription } from '@/components/billing/manage-subscription'
 
 export const dynamic = 'force-dynamic'
 
@@ -54,7 +56,10 @@ export default async function PlanPage({ searchParams }: { searchParams: { mp?: 
   ])
   const live = subs.find(isLive) ?? null
   const ending = live ? null : subs.find((s) => s.status !== 'pending' && s.cancelAtPeriodEnd && !s.endedAt) ?? null
-  const pending = subs.find((s) => isOpenPending(s, now)) ?? null
+  const openPending = subs.filter((s) => isOpenPending(s, now))
+  // A pending plan change of the live subscription, or a first checkout.
+  const change = live ? openPending.find((s) => s.replacesId === live.id) ?? null : null
+  const pending = live ? null : openPending[0] ?? null
   const billingPlan = billingPlanForKind(org.kind)
   const courtesy = Boolean(sub?.courtesy)
   const terms = trialTerms(courtesy)
@@ -63,19 +68,22 @@ export default async function PlanPage({ searchParams }: { searchParams: { mp?: 
   const startDate = subscriptionStartDate(sub, now)
   const startReason = !startDate ? null : sub?.status === 'ACTIVE' ? 'paid' : courtesy ? 'courtesy' : 'trial'
   const options: PeriodOption[] =
-    billingPlan && !live && !pending
+    billingPlan && !pending && !change
       ? await Promise.all(
           PERIODS.map(async (period) => {
             const quote = await quoteForOrganization(org.id, period, config)
+            const current = live?.plan === quote.plan && live.period === period
             return {
               period,
-              label: PERIOD_LABEL[period],
+              label: current ? `${PERIOD_LABEL[period]} (tu plan actual)` : PERIOD_LABEL[period],
               amountLabel: amountPerPeriod(quote.gross, quote.currency, period),
               note: quoteNote(quote, config.vatRate),
             }
           })
         )
       : []
+  const liveAccessUntil = live ? accessUntil(sub, live) : null
+  const changeOptions = live ? options.filter((o) => !(o.period === live.period && live.plan === billingPlan)) : []
   const nextCharge = live?.nextChargeAt ?? (live?.startDate && live.startDate > now ? live.startDate : null)
 
   return (
@@ -126,10 +134,32 @@ export default async function PlanPage({ searchParams }: { searchParams: { mp?: 
         <h2 className="text-lg font-semibold text-[#0c1e3c]">Suscripción con tarjeta</h2>
         <Card className="p-6">
           {live ? (
-            <p className="text-sm text-[#475569]">
-              Tu suscripción está {BILLING_STATUS_LABELS[live.status]?.toLowerCase() ?? live.status}. Mercado Pago cobra{' '}
-              {amountPerPeriod(Number(live.amount), live.currency, live.period)} a tu tarjeta.
-            </p>
+            <div className="space-y-4">
+              <p className="text-sm text-[#475569]">
+                Tu suscripción está {BILLING_STATUS_LABELS[live.status]?.toLowerCase() ?? live.status}. Mercado Pago cobra{' '}
+                {amountPerPeriod(Number(live.amount), live.currency, live.period)} a tu tarjeta.
+              </p>
+              {change ? (
+                <div className="space-y-3 rounded-xl border border-[#bae6fd] bg-[#f0f9ff] p-4">
+                  <p className="text-sm text-[#0c1e3c]">
+                    Cambio de plan pendiente: {PERIOD_LABEL[change.period].toLowerCase()} de{' '}
+                    {amountPerPeriod(Number(change.amount), change.currency, change.period)}
+                    {change.startDate ? `, desde el ${formatTrialDate(change.startDate)}` : ''}. Falta confirmarlo en Mercado
+                    Pago.
+                  </p>
+                  <PendingCheckout organizationId={org.id} billingSubscriptionId={change.id} checkoutUrl={change.initPoint} />
+                </div>
+              ) : (
+                <ManageSubscription
+                  organizationId={org.id}
+                  planLabel={billingPlan ? PLAN_LABEL[billingPlan] : PLAN_LABEL[live.plan as 'EMPRESA' | 'SOCIO']}
+                  options={changeOptions}
+                  changeStartNote={changeNote(liveAccessUntil)}
+                  accessUntilLabel={liveAccessUntil ? formatTrialDate(liveAccessUntil) : null}
+                  cardUpdateUrl={MP_SUBSCRIPTIONS_URL}
+                />
+              )}
+            </div>
           ) : pending ? (
             <div className="space-y-3">
               <p className="text-sm text-[#475569]">

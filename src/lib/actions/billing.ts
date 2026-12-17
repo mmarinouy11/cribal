@@ -7,7 +7,15 @@ import { getActiveCompany, getRequestContext } from '@/lib/authz/request-context
 import { ActionError, NotFoundError, runAction, type ActionResult } from '@/lib/authz/action-result'
 import { authorizeBillingManager, billingCompanyId } from '@/lib/billing/access'
 import { organizationBillingSubscriptions, organizationCompanyIds } from '@/lib/billing/queries'
-import { BILLING_DISABLED_MESSAGE, defaultBillingDeps, discardPendingSubscription, startSubscription } from '@/lib/billing/service'
+import {
+  BILLING_DISABLED_MESSAGE,
+  cancelLiveSubscription,
+  changeSubscription,
+  defaultBillingDeps,
+  discardPendingSubscription,
+  startSubscription,
+} from '@/lib/billing/service'
+import { notifyCancelled } from '@/lib/billing/notify'
 import { isBillingEnabled } from '@/lib/billing/config'
 
 // "Plan y facturación" actions (PAG1). Every one: BILLING_ENABLED, a session,
@@ -77,5 +85,36 @@ export async function billingStatus(organizationId: string): Promise<ActionResul
       organizationBillingSubscriptions(organizationId),
     ])
     return { orgStatus: org?.status ?? null, latestStatus: subs[0]?.status ?? null }
+  })
+}
+
+/** "Cancelar suscripción": no more charges; access until the period end (returned, ISO). */
+export async function cancelSubscription(organizationId: string): Promise<ActionResult<{ accessUntil: string | null }>> {
+  return runAction(async () => {
+    await authorize(organizationId)
+    const { accessUntil } = await cancelLiveSubscription(defaultBillingDeps(), organizationId, (sub) =>
+      notifyCancelled(sub.id, sub.accessUntil)
+    )
+    revalidatePath('/plan')
+    return { accessUntil: accessUntil?.toISOString() ?? null }
+  })
+}
+
+/** "Cambiar de plan": a new subscription from the end of the paid period; the client goes to Mercado Pago. */
+export async function changePlan(organizationId: string, period: string): Promise<ActionResult<{ checkoutUrl: string }>> {
+  return runAction(async () => {
+    const { userId, activeCompanyId } = await authorize(organizationId)
+    const user = await prisma.user.findUnique({ where: { id: userId }, select: { email: true } })
+    if (!user) throw new NotFoundError()
+    const companyId = billingCompanyId(activeCompanyId, await organizationCompanyIds(organizationId))
+    if (!companyId) throw new NotFoundError('Tu organización todavía no tiene empresas.')
+    const result = await changeSubscription(defaultBillingDeps(), {
+      organizationId,
+      companyId,
+      period: parsePeriod(period),
+      payerEmail: user.email,
+    })
+    revalidatePath('/plan')
+    return { checkoutUrl: result.checkoutUrl }
   })
 }

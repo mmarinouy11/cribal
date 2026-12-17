@@ -1,5 +1,6 @@
 import 'dotenv/config'
 import { prisma, type DbTransaction } from '../db/prisma'
+import { defaultBillingDeps, syncSocioAmount } from '../billing/service'
 import {
   COMPANY_DELETE_STEPS,
   orderingViolations,
@@ -101,6 +102,17 @@ async function main(): Promise<void> {
     return
   }
 
+  // PAG1: card subscriptions and their charges (invoices) hang off the company
+  // that subscribed; deleting it would erase that history.
+  const billing = await prisma.billingSubscription.count({ where: { companyId: company.id } })
+  if (billing > 0) {
+    console.error(
+      `${TAG} La empresa tiene ${billing} suscripción(es) con tarjeta (Mercado Pago). Cancelalas y resolvé su facturación antes de eliminarla.`
+    )
+    process.exitCode = 1
+    return
+  }
+
   const counts: [CompanyDeleteStep, number][] = []
   if (apply) {
     await prisma.$transaction(
@@ -112,6 +124,8 @@ async function main(): Promise<void> {
       { timeout: 60000 }
     )
     console.log(`${TAG} Empresa "${company.companyName}" (${company.id}) eliminada. Filas eliminadas:`)
+    // PAG1: one client fewer → the Socio card amount from the next charge.
+    if (company.organizationId) await syncSocioAmount(defaultBillingDeps(), company.organizationId)
   } else {
     await prisma.$transaction(async (tx) => {
       for (const step of COMPANY_DELETE_STEPS) {

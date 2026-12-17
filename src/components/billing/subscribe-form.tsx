@@ -4,7 +4,7 @@ import { useState, useTransition } from 'react'
 import { Button } from '@/components/ui/button'
 import { Toast } from '@/components/ui/toast'
 import { cn } from '@/lib/cn'
-import { subscribeToPlan } from '@/lib/actions/billing'
+import { changePlan, subscribeToPlan } from '@/lib/actions/billing'
 
 export interface PeriodOption {
   period: 'MONTHLY' | 'ANNUAL'
@@ -21,6 +21,7 @@ export function SubscribeForm({
   options,
   startNote,
   submitLabel = 'Suscribirme',
+  mode = 'subscribe',
 }: {
   organizationId: string
   planLabel: string
@@ -28,6 +29,8 @@ export function SubscribeForm({
   /** When the first charge happens. */
   startNote: string
   submitLabel?: string
+  /** "change": a plan / period change of a live subscription. */
+  mode?: 'subscribe' | 'change'
 }) {
   const [period, setPeriod] = useState<PeriodOption['period']>(options[0]?.period ?? 'MONTHLY')
   const [error, setError] = useState<string | null>(null)
@@ -36,7 +39,7 @@ export function SubscribeForm({
   function submit() {
     setError(null)
     startTransition(async () => {
-      const result = await subscribeToPlan(organizationId, period)
+      const result = await (mode === 'change' ? changePlan : subscribeToPlan)(organizationId, period)
       if (!result.ok) {
         setError(result.message)
         return

@@ -48,3 +48,9 @@ export function startNote(startDate: Date | null, reason: 'trial' | 'courtesy' |
   const what = reason === 'courtesy' ? 'tu período de cortesía' : reason === 'paid' ? 'el período que ya pagaste' : 'tu prueba'
   return `El primer cobro es el ${formatTrialDate(startDate)}, cuando termina ${what}. Hasta entonces no se te cobra nada.`
 }
+
+/** Plan / period change: when the new amount starts, and no proration. */
+export function changeNote(paidUntil: Date | null): string {
+  const from = paidUntil ? `el ${formatTrialDate(paidUntil)}, cuando termina el período que ya pagaste` : 'el próximo cobro'
+  return `El plan nuevo empieza ${from}. No hay prorrateo: hasta entonces seguís con el plan actual y no se cobra la diferencia.`
+}

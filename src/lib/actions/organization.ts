@@ -17,6 +17,7 @@ import { STUDIO_NAME_REQUIRED } from '@/lib/orgs/create-company-account'
 import { newCompanyData, type WizardCompanyInput } from '@/lib/orgs/company-input'
 import { saveOnboardingOpportunities } from '@/lib/actions/onboarding-opportunities'
 import type { ClassifiedValidationItem } from '@/lib/register/validation'
+import { defaultBillingDeps, syncSocioAmount } from '@/lib/billing/service'
 
 // "Mi organización" actions. Every one goes through getRequestContext and
 // requireOrgManager (OWNER/ADMIN of that organization, never in the admin view).
@@ -80,6 +81,8 @@ export async function createCompanyForOrganization(
     jar.delete(ADMIN_VIEW_COOKIE)
     revalidatePath('/', 'layout')
     console.log(`[CRIBAL][ORG] empresa agregada org=${organizationId} company=${company.id}`)
+    // PAG1: a Socio card subscription charges the new client count from the next charge.
+    await syncSocioAmount(defaultBillingDeps(), organizationId)
     return { companyId: company.id, companyName: company.companyName }
   })
 }

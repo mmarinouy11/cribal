@@ -186,3 +186,120 @@ export async function discardPendingSubscription(
   })
   console.log(`${BILLING_TAG} pendiente descartada org=${organizationId} sub=${sub.id}`)
 }
+
+// ---------------------------------------------------------------------------
+// Part 4: cancel, change plan / period, Socio client count, card update
+// ---------------------------------------------------------------------------
+
+/** Until when a subscription that stops charging still gives access. */
+export function accessUntil(
+  org: { status: string; currentPeriodEnd: Date | null; trialEndsAt: Date | null; activationSource: string | null } | null,
+  sub: { currentPeriodEnd: Date | null; startDate: Date | null }
+): Date | null {
+  if (org?.status === 'ACTIVE' && org.currentPeriodEnd) return org.currentPeriodEnd
+  if (org?.status === 'TRIALING') return org.trialEndsAt
+  return sub.currentPeriodEnd ?? sub.startDate
+}
+
+/**
+ * "Cancelar suscripción": Mercado Pago stops charging (PUT status cancelled);
+ * access lasts until the period (or trial) end. Returns that date.
+ */
+export async function cancelLiveSubscription(
+  deps: BillingDeps,
+  organizationId: string,
+  notify: (sub: { id: string; accessUntil: Date | null }) => Promise<void>
+): Promise<{ accessUntil: Date | null }> {
+  const subs = await organizationBillingSubscriptions(organizationId)
+  const live = subs.find((s) => s.status === 'authorized' && !s.cancelAtPeriodEnd)
+  if (!live?.providerSubscriptionId) throw new ActionError('INVALID', 'No tenés una suscripción activa para cancelar.')
+  try {
+    await deps.mp.updatePreapproval(live.providerSubscriptionId, { status: 'cancelled' })
+  } catch (error) {
+    console.error(`${BILLING_TAG} No se pudo cancelar el preapproval ${live.providerSubscriptionId}: ${errorText(error)}`)
+    throw new ActionError('FAILED', MP_UNAVAILABLE_MESSAGE)
+  }
+  await prisma.billingSubscription.update({
+    where: { id: live.id },
+    data: { status: 'cancelled', cancelAtPeriodEnd: true, canceledAt: deps.now },
+  })
+  // A pending plan change has nothing left to replace.
+  const change = subs.find((s) => s.replacesId === live.id && s.status === 'pending')
+  if (change) await discardPendingSubscription(deps, organizationId, change.id).catch(() => undefined)
+  const org = await prisma.subscription.findUnique({
+    where: { organizationId },
+    select: { status: true, currentPeriodEnd: true, trialEndsAt: true, activationSource: true },
+  })
+  const until = accessUntil(org, live)
+  console.log(`${BILLING_TAG} cancelada org=${organizationId} sub=${live.id} acceso hasta ${until?.toISOString() ?? '—'}`)
+  await notify({ id: live.id, accessUntil: until }).catch((error: unknown) => {
+    console.error(`${BILLING_TAG} No se pudo avisar la cancelación sub=${live.id}: ${errorText(error)}`)
+  })
+  return { accessUntil: until }
+}
+
+/**
+ * "Cambiar de plan": a new subscription (the organization's plan, the chosen
+ * period) that starts charging when the current one's paid period ends. The
+ * current one is cancelled once the new one is authorized (processor). No
+ * proration.
+ */
+export async function changeSubscription(
+  deps: BillingDeps,
+  input: Omit<StartSubscriptionInput, 'replacesId' | 'startDate'>
+): Promise<{ id: string; checkoutUrl: string }> {
+  const subs = await organizationBillingSubscriptions(input.organizationId)
+  const live = subs.find((s) => s.status === 'authorized' && !s.cancelAtPeriodEnd)
+  if (!live) throw new ActionError('INVALID', 'No tenés una suscripción activa para cambiar.')
+  const quote = await quoteForOrganization(input.organizationId, input.period, deps.config)
+  if (quote.plan === live.plan && input.period === live.period) {
+    throw new ActionError('INVALID', 'Ya tenés ese plan. Elegí el otro período.')
+  }
+  const org = await prisma.subscription.findUnique({
+    where: { organizationId: input.organizationId },
+    select: { status: true, currentPeriodEnd: true, trialEndsAt: true, activationSource: true },
+  })
+  const until = accessUntil(org, live)
+  const startDate = until && until.getTime() > deps.now.getTime() ? until : null
+  return startSubscription(deps, { ...input, replacesId: live.id, startDate })
+}
+
+/** The live SOCIO subscription's amount for a client count (null: no live SOCIO subscription). */
+export async function socioAmountChange(
+  organizationId: string,
+  clients: number,
+  config: BillingConfig
+): Promise<{ id: string; providerSubscriptionId: string | null; from: number; to: PriceQuote & { clients: number } } | null> {
+  const subs = await organizationBillingSubscriptions(organizationId)
+  const live = subs.find((s) => s.status === 'authorized' && !s.cancelAtPeriodEnd && s.plan === 'SOCIO')
+  if (!live) return null
+  const to = await quoteForOrganization(organizationId, live.period, config, clients)
+  return { id: live.id, providerSubscriptionId: live.providerSubscriptionId, from: Number(live.amount), to }
+}
+
+/**
+ * After a client was added or removed: recompute the SOCIO amount and update
+ * the preapproval (auto_recurring.transaction_amount), from the next charge.
+ * Best effort — a failure is logged and alerted, never undoes the company.
+ */
+export async function syncSocioAmount(deps: BillingDeps, organizationId: string): Promise<void> {
+  if (!deps.config.enabled) return
+  const clients = await prisma.companyConfig.count({ where: { organizationId } })
+  const change = await socioAmountChange(organizationId, clients, deps.config)
+  if (!change?.providerSubscriptionId || change.from === change.to.gross) return
+  try {
+    await deps.mp.updatePreapproval(change.providerSubscriptionId, {
+      auto_recurring: { transaction_amount: change.to.gross, currency_id: change.to.currency },
+    })
+    await prisma.billingSubscription.update({
+      where: { id: change.id },
+      data: { amount: change.to.gross, clients },
+    })
+    console.log(`${BILLING_TAG} monto Socio org=${organizationId} ${change.from} → ${change.to.gross} (${clients} clientes)`)
+  } catch (error) {
+    console.error(`${BILLING_TAG} No se pudo actualizar el monto Socio org=${organizationId}: ${errorText(error)}`)
+  }
+}
+
+/** Where the payer changes the card: Mercado Pago's subscriptions page. */
+export const MP_SUBSCRIPTIONS_URL = 'https://www.mercadopago.com.uy/subscriptions'

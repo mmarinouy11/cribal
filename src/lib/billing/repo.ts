@@ -25,6 +25,8 @@ export interface BillingRepo {
   findSubscription(id: string): Promise<BillingSubRecord | null>
   findSubscriptionByProviderId(providerSubscriptionId: string): Promise<BillingSubRecord | null>
   updateSubscription(id: string, patch: SubPatch): Promise<void>
+  /** The preapproval id of a subscription. */
+  providerId(id: string): Promise<string | null>
   /** A newer subscription replaces this one (plan change). */
   isReplaced(id: string): Promise<boolean>
   organizationSubscriptions(organizationId: string): Promise<BillingSubRecord[]>
@@ -130,6 +132,10 @@ export const prismaBillingRepo: BillingRepo = {
   async updateSubscription(id, patch) {
     if (Object.keys(patch).length === 0) return
     await prisma.billingSubscription.update({ where: { id }, data: patch })
+  },
+  async providerId(id) {
+    const row = await prisma.billingSubscription.findUnique({ where: { id }, select: { providerSubscriptionId: true } })
+    return row?.providerSubscriptionId ?? null
   },
   async isReplaced(id) {
     const sub = await prisma.billingSubscription.findUnique({ where: { id }, select: { companyId: true, organizationId: true } })

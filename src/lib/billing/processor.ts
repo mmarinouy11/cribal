@@ -100,8 +100,25 @@ export async function syncPreapproval(deps: ProcessorDeps, preapprovalId: string
   if (outcome.sub.status) {
     console.log(`${TAG} preapproval ${preapprovalId} ${sub.status}→${outcome.sub.status} sub=${sub.id} org=${sub.organizationId}`)
   }
+  if (outcome.sub.status === 'authorized' && sub.status !== 'authorized' && sub.replacesId) {
+    await endReplacedSubscription(deps, sub.replacesId, now)
+  }
   await dispatch(deps, outcome.notices, { ...sub, ...outcome.sub })
   return true
+}
+
+/**
+ * Plan change: the new subscription was authorized, so the one it replaces is
+ * cancelled on Mercado Pago (no further charges) and ends at its period end —
+ * the new one starts charging exactly then. No "cancelled" mail.
+ */
+async function endReplacedSubscription(deps: ProcessorDeps, replacedId: string, now: Date): Promise<void> {
+  const old = await deps.repo.findSubscription(replacedId)
+  if (!old || old.cancelAtPeriodEnd) return
+  const providerId = await deps.repo.providerId(old.id)
+  if (providerId) await deps.mp.updatePreapproval(providerId, { status: 'cancelled' })
+  await deps.repo.updateSubscription(old.id, { status: 'cancelled', cancelAtPeriodEnd: true, canceledAt: now })
+  console.log(`${TAG} cambio de plan: sub=${old.id} termina al fin de su período org=${old.organizationId}`)
 }
 
 /** A charge changed: re-read it, record it and apply. */
