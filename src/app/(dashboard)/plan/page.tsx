@@ -4,7 +4,7 @@ import type { BillingCycle } from '@prisma/client'
 import { prisma } from '@/lib/db/prisma'
 import { getActiveOrganization, getPageContext } from '@/lib/authz/request-context'
 import { billingConfig } from '@/lib/billing/config'
-import { chargeAmount, formatMoney, formatUsdPrice, PERIOD_LABEL, PLAN_LABEL, type FxUsed } from '@/lib/billing/catalog'
+import { chargeAmount, formatMoney, formatRate, formatUsdPrice, shortDay, PERIOD_LABEL, PLAN_LABEL, type FxUsed } from '@/lib/billing/catalog'
 import { billingPlanForKind, isLive, isOpenPending, subscriptionStartDate } from '@/lib/billing/start'
 import { organizationBillingPayments, organizationBillingSubscriptions } from '@/lib/billing/queries'
 import { accessUntil, MP_SUBSCRIPTIONS_URL, NO_RATE_MESSAGE, quoteForOrganization } from '@/lib/billing/service'
@@ -232,7 +232,15 @@ export default async function PlanPage({ searchParams }: { searchParams: { mp?: 
                 {payments.map((p) => (
                   <Tr key={p.id}>
                     <Td className="whitespace-nowrap">{formatTrialDate(p.paidAt ?? p.createdAt)}</Td>
-                    <Td className="whitespace-nowrap">{formatMoney(Number(p.amount), p.currency)}</Td>
+                    <Td className="whitespace-nowrap">
+                      {formatMoney(Number(p.amount), p.currency)}
+                      {p.amountUsd !== null && p.fxRate !== null && (
+                        <span className="block text-xs text-[#64748b]">
+                          {formatMoney(Number(p.amountUsd), 'USD')} × {formatRate(Number(p.fxRate))}
+                          {p.fxDate ? ` (BCU ${shortDay(p.fxDate.toISOString())})` : ''}
+                        </span>
+                      )}
+                    </Td>
                     <Td>{PAYMENT_STATUS_LABELS[p.status] ?? p.status}</Td>
                     <Td className="text-[#64748b]">
                       {p.status === 'approved'

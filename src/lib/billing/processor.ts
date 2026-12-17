@@ -130,7 +130,7 @@ export async function syncAuthorizedPayment(deps: ProcessorDeps, authorizedPayme
     return false
   }
   const now = deps.now()
-  const payment = paymentFromAuthorized(ap, { amount: sub.amount, currency: sub.currency }, now)
+  const payment = paymentFromAuthorized(ap, sub, now)
   const previous = await deps.repo.paymentStatus(payment.providerPaymentId)
   const org = await deps.repo.organization(sub.organizationId)
   const outcome = applyPayment(sub, org, previous, payment, deps.config.graceDays, now)

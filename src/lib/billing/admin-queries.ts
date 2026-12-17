@@ -15,6 +15,9 @@ export async function pendingInvoices(): Promise<PendingInvoiceRow[]> {
         amount: true,
         currency: true,
         paidAt: true,
+        amountUsd: true,
+        fxRate: true,
+        fxDate: true,
         company: { select: { companyName: true, profile: { select: { legalName: true, rut: true } } } },
       },
       take: 500,
@@ -28,6 +31,9 @@ export async function pendingInvoices(): Promise<PendingInvoiceRow[]> {
     amount: Number(r.amount),
     currency: r.currency,
     paidAt: r.paidAt,
+    amountUsd: r.amountUsd === null ? null : Number(r.amountUsd),
+    fxRate: r.fxRate === null ? null : Number(r.fxRate),
+    fxDate: r.fxDate,
   }))
 }
 

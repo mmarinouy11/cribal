@@ -44,6 +44,9 @@ export async function notifyBilling(notice: BillingNotice, sub: BillingSubRecord
           currency: notice.currency,
           paidAt: notice.paidAt,
           periodEnd: notice.periodEnd,
+          amountUsd: notice.amountUsd ?? null,
+          fxRate: notice.fxRate ?? null,
+          fxDate: notice.fxDate ?? null,
           nextChargeAt: sub.nextChargeAt,
         })
       )
