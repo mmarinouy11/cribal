@@ -117,10 +117,13 @@ export interface EnrichStats {
   skippedClosed: number
   /** Selected but not attempted (caps / budget / failures in a row): next pass. */
   deferred: number
+  /** Detail pages (award state, closing date) read for the closed-call check (CRIBA2.3). */
+  detailPages: number
+  detailFailed: number
   durationMs: number
 }
 
 /** "[CRIBAL][ENRICH] nuevos=83 con_items=80 fallidos=1 duración=52s …". Pure. */
 export function enrichLogLine(stats: EnrichStats): string {
-  return `[CRIBAL][ENRICH] nuevos=${stats.candidates} con_items=${stats.withItems} fallidos=${stats.failed} duración=${Math.round(stats.durationMs / 1000)}s (bajados=${stats.downloaded} omitidos_cerrados=${stats.skippedClosed} pendientes=${stats.deferred})`
+  return `[CRIBAL][ENRICH] nuevos=${stats.candidates} con_items=${stats.withItems} fallidos=${stats.failed} duración=${Math.round(stats.durationMs / 1000)}s (bajados=${stats.downloaded} omitidos_cerrados=${stats.skippedClosed} pendientes=${stats.deferred} fichas=${stats.detailPages} fichas_fallidas=${stats.detailFailed})`
 }

@@ -1,7 +1,10 @@
 import type { NormalizedTender } from '@/lib/pipeline/normalizer'
 import type { TenderItemsForMatch } from '@/lib/pipeline/keywordFilter'
 import { keywordHit } from '@/lib/pipeline/keywordFilter'
-import { COMPANY_EXCLUSION_PREFIX, filterExclusions } from '@/lib/pipeline/exclusionFilter'
+import { COMPANY_EXCLUSION_PREFIX } from '@/lib/pipeline/exclusionFilter'
+import { screenTenders } from '@/lib/pipeline/screen'
+import type { ClosingFacts } from '@/lib/pipeline/closed-filter'
+import { CLOSED_BEFORE_AI_NOTE } from '@/lib/opportunities/closing-evidence'
 import { splitTenderTitle, type TenderMatchData } from '@/lib/pipeline/match-text'
 import { compileTerms } from '@/lib/text/keyword-match'
 import { legacyExclusion, legacyKeywordHit } from './legacy-filter'
@@ -50,8 +53,10 @@ export interface ReplayResult {
   gained: ReplayEntry[]
   /** Passed the old filter, not the new one. */
   lost: ReplayEntry[]
-  /** Rejected by the new keyword filter and not excluded: what the triage would see. */
+  /** Open, not excluded, rejected by the new keyword filter: what the triage would see. */
   triageCandidates: ReplayRow[]
+  /** Dropped first as already closed (awarded, closing past, undated and old). */
+  closed: ReplayEntry[]
   /** Dropped by the company's own exclusions (Configuración → Filtros). */
   ownExcluded: ReplayEntry[]
   byTenderId: Map<string, ReplayEntry>
@@ -79,21 +84,24 @@ export function compareFilters(
   company: ReplayCompany,
   rows: ReplayRow[],
   newKeywords: string[],
-  newExclusions: string[] = company.excludedKeywords
+  newExclusions: string[] = company.excludedKeywords,
+  closingFacts: ReadonlyMap<string, ClosingFacts> = new Map(),
+  now: Date = new Date()
 ): ReplayResult {
   const relevant = compileTerms(newKeywords)
   const catalog = new Set(company.catalogArticleIds.map(String))
   const dataMap = new Map(rows.flatMap((r) => (r.data ? [[r.tender.tenderId, r.data] as const] : [])))
-  const excluded = new Map(
-    filterExclusions(
-      rows.map((r) => r.tender),
-      company.excludedProducts,
-      newKeywords,
-      dataMap,
-      newExclusions
-    ).rejected.map((r) => [r.tender.opportunityId, r.reason])
-  )
-
+  // Same order as the pipeline (CRIBA2.3): closed → exclusions → keywords → triage.
+  const screen = screenTenders({
+    tenders: rows.map((r) => r.tender),
+    company: { ...company, relevantKeywords: newKeywords, excludedKeywords: newExclusions },
+    closingFacts,
+    matchData: dataMap,
+    now,
+  })
+  const closedIds = new Map(screen.closed.map((c) => [c.tender.opportunityId, CLOSED_BEFORE_AI_NOTE[c.reason]]))
+  const excluded = new Map(screen.excluded.map((r) => [r.tender.opportunityId, r.reason]))
+  const triageIds = new Set(screen.triageEligible.map((t) => t.opportunityId))
   const result: ReplayResult = {
     total: rows.length,
     oldPassed: 0,
@@ -101,6 +109,7 @@ export function compareFilters(
     gained: [],
     lost: [],
     triageCandidates: [],
+    closed: [],
     ownExcluded: [],
     byTenderId: new Map(),
   }
@@ -117,7 +126,8 @@ export function compareFilters(
           : 'term' in hit
             ? `keyword "${hit.term}" (${hit.place === 'object' ? 'objeto' : 'ítem'})`
             : `catálogo ${hit.catalogCode}`
-    const newExclusion = excluded.get(tender.opportunityId) ?? null
+    const closedNote = closedIds.get(tender.opportunityId) ?? null
+    const newExclusion = closedNote ? `cerrado: ${closedNote}` : (excluded.get(tender.opportunityId) ?? null)
     const entry: ReplayEntry = {
       tenderId: tender.tenderId,
       object: replayObject(row),
@@ -134,7 +144,8 @@ export function compareFilters(
     if (newPass) result.newPassed++
     if (newPass && !oldPass) result.gained.push(entry)
     if (oldPass && !newPass) result.lost.push(entry)
-    if (newHit === null && newExclusion === null) result.triageCandidates.push(row)
+    if (triageIds.has(tender.opportunityId)) result.triageCandidates.push(row)
+    if (closedNote) result.closed.push(entry)
     if (newExclusion?.startsWith(COMPANY_EXCLUSION_PREFIX)) result.ownExcluded.push(entry)
   }
   return result
