@@ -10,7 +10,7 @@ import { applyPayment, billingJobDecision, type BillingSubRecord, type OrgSubRec
 import { parseExternalReference, externalReference, preapprovalInput, subscribeBlock, subscriptionStartDate } from '../start'
 import { authorizeBillingManager, billingCompanyId } from '../access'
 import { billingConfig } from '../config'
-import { quotePrice } from '../catalog'
+import { chargeAmount, quotePrice } from '../catalog'
 import { checkTenantQuery } from '../../db/tenant-guard'
 import { startSubscription } from '../service'
 import { ActionError } from '../../authz/action-result'
@@ -263,14 +263,15 @@ test('start_date: the trial or courtesy end while it runs, the paid period end, 
   assert.equal(subscriptionStartDate({ status: 'EXPIRED', trialEndsAt: trialEnd, currentPeriodEnd: null }, before), null)
 
   const quote = quotePrice('EMPRESA', 'MONTHLY', config)
-  const body = preapprovalInput({ quote, payerEmail: 'a@b.uy', reference: externalReference(COMPANY, SUB), startDate: trialEnd, backUrl: 'https://cribal.uy/plan?mp=return' })
+  const body = preapprovalInput({ quote, charge: chargeAmount(quote.gross, 'UYU', { rate: 43.512, date: '2026-12-16' }), payerEmail: 'a@b.uy', reference: externalReference(COMPANY, SUB), startDate: trialEnd, backUrl: 'https://cribal.uy/plan?mp=return' })
   assert.equal(body.auto_recurring.start_date, trialEnd.toISOString())
-  assert.equal(body.auto_recurring.transaction_amount, 35.38)
-  assert.equal(body.auto_recurring.currency_id, 'USD')
+  // PAG1.2: charged in UYU, USD 35.38 × 43.512.
+  assert.equal(body.auto_recurring.transaction_amount, 1539.45)
+  assert.equal(body.auto_recurring.currency_id, 'UYU')
   assert.equal(body.auto_recurring.frequency, 1)
   assert.equal(body.status, 'pending')
   assert.equal(body.external_reference, `${COMPANY}:${SUB}`)
-  assert.equal(preapprovalInput({ quote: quotePrice('SOCIO', 'ANNUAL', config), payerEmail: 'a@b.uy', reference: 'x', startDate: null, backUrl: 'u' }).auto_recurring.frequency, 12)
+  assert.equal(preapprovalInput({ quote: quotePrice('SOCIO', 'ANNUAL', config), charge: chargeAmount(1207.8, 'USD', null), payerEmail: 'a@b.uy', reference: 'x', startDate: null, backUrl: 'u' }).auto_recurring.frequency, 12)
   assert.deepEqual(parseExternalReference(`${COMPANY}:${SUB}`), { companyId: COMPANY, billingSubscriptionId: SUB })
   assert.equal(parseExternalReference('nope'), null)
 })
@@ -323,7 +324,7 @@ test('BILLING_ENABLED=false: no subscription can be created (before any database
   const mp = fakeMp()
   const disabled = { ...config, enabled: false }
   await assert.rejects(
-    startSubscription({ mp: mp.client, config: disabled, now: NOW, siteUrl: 'https://cribal.uy' }, {
+    startSubscription({ mp: mp.client, config: disabled, now: NOW, siteUrl: 'https://cribal.uy', currentRate: async () => ({ ok: false, reason: 'none', last: null }) }, {
       organizationId: ORG,
       companyId: COMPANY,
       period: 'MONTHLY',

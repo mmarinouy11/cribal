@@ -4,17 +4,19 @@ import type { BillingCycle } from '@prisma/client'
 import { prisma } from '@/lib/db/prisma'
 import { getActiveOrganization, getPageContext } from '@/lib/authz/request-context'
 import { billingConfig } from '@/lib/billing/config'
-import { formatMoney, PERIOD_LABEL, PLAN_LABEL } from '@/lib/billing/catalog'
+import { chargeAmount, formatMoney, formatUsdPrice, PERIOD_LABEL, PLAN_LABEL, type FxUsed } from '@/lib/billing/catalog'
 import { billingPlanForKind, isLive, isOpenPending, subscriptionStartDate } from '@/lib/billing/start'
 import { organizationBillingPayments, organizationBillingSubscriptions } from '@/lib/billing/queries'
-import { accessUntil, MP_SUBSCRIPTIONS_URL, quoteForOrganization } from '@/lib/billing/service'
+import { accessUntil, MP_SUBSCRIPTIONS_URL, NO_RATE_MESSAGE, quoteForOrganization } from '@/lib/billing/service'
+import { getCurrentRate } from '@/lib/fx/rates'
 import {
-  amountPerPeriod,
   BILLING_STATUS_LABELS,
   changeNote,
+  confirmChargeNote,
   PAYMENT_STATUS_LABELS,
   quoteNote,
   startNote,
+  storedChargeLabel,
 } from '@/lib/billing/display'
 import { PLAN_LABELS, planStatusLabel, trialTerms } from '@/lib/plans'
 import { formatTrialDate } from '@/lib/subscriptions/display'
@@ -67,6 +69,13 @@ export default async function PlanPage({ searchParams }: { searchParams: { mp?: 
 
   const startDate = subscriptionStartDate(sub, now)
   const startReason = !startDate ? null : sub?.status === 'ACTIVE' ? 'paid' : courtesy ? 'courtesy' : 'trial'
+  // PAG1.2: prices in USD, charged in pesos at the current BCU rate.
+  let fx: FxUsed | null = null
+  if (config.currency !== 'USD' && billingPlan && !pending && !change) {
+    const current = await getCurrentRate({ context: `página Plan org=${org.id}` })
+    if (current.ok) fx = { rate: current.rate.rate, date: current.rate.date }
+  }
+  const chargesToday = !startDate
   const options: PeriodOption[] =
     billingPlan && !pending && !change
       ? await Promise.all(
@@ -76,8 +85,14 @@ export default async function PlanPage({ searchParams }: { searchParams: { mp?: 
             return {
               period,
               label: current ? `${PERIOD_LABEL[period]} (tu plan actual)` : PERIOD_LABEL[period],
-              amountLabel: amountPerPeriod(quote.gross, quote.currency, period),
+              amountLabel: `${formatUsdPrice(quote.gross)} ${period === 'MONTHLY' ? 'por mes' : 'por año'} IVA incl.`,
               note: quoteNote(quote, config.vatRate),
+              chargeNote:
+                config.currency === 'USD'
+                  ? null
+                  : fx
+                    ? confirmChargeNote(chargeAmount(quote.gross, config.currency, fx), quote.gross, chargesToday)
+                    : NO_RATE_MESSAGE,
             }
           })
         )
@@ -91,7 +106,9 @@ export default async function PlanPage({ searchParams }: { searchParams: { mp?: 
       <header className="space-y-2">
         <h1 className="text-[22px] font-semibold tracking-[-0.3px] text-[#0c1e3c]">Plan y facturación</h1>
         <p className="text-sm text-[#475569]">
-          Precios en {config.currency === 'USD' ? 'dólares' : 'pesos uruguayos'}, IVA incluido en el cobro.{' '}
+          {config.currency === 'USD'
+            ? 'Precios en dólares, más IVA.'
+            : 'Precios en dólares, más IVA. Cobramos en pesos uruguayos con la cotización del BCU vigente antes de cada cobro.'}{' '}
           <Link href="/precios" className="font-medium text-[#0e7490] hover:underline">
             Ver planes
           </Link>
@@ -119,7 +136,7 @@ export default async function PlanPage({ searchParams }: { searchParams: { mp?: 
             <>
               <Row label="Suscripción">
                 {PLAN_LABEL[live.plan as 'EMPRESA' | 'SOCIO'] ?? live.plan} · {PERIOD_LABEL[live.period]} ·{' '}
-                {amountPerPeriod(Number(live.amount), live.currency, live.period)}
+                {storedChargeLabel(live)}
               </Row>
               <Row label="Próximo cobro">{nextCharge ? formatTrialDate(nextCharge) : 'Lo confirma Mercado Pago'}</Row>
             </>
@@ -137,13 +154,14 @@ export default async function PlanPage({ searchParams }: { searchParams: { mp?: 
             <div className="space-y-4">
               <p className="text-sm text-[#475569]">
                 Tu suscripción está {BILLING_STATUS_LABELS[live.status]?.toLowerCase() ?? live.status}. Mercado Pago cobra{' '}
-                {amountPerPeriod(Number(live.amount), live.currency, live.period)} a tu tarjeta.
+                {storedChargeLabel(live)} a tu tarjeta.
+                {live.currency !== 'USD' && ' Antes de cada cobro recalculamos el monto en pesos con la cotización vigente.'}
               </p>
               {change ? (
                 <div className="space-y-3 rounded-xl border border-[#bae6fd] bg-[#f0f9ff] p-4">
                   <p className="text-sm text-[#0c1e3c]">
                     Cambio de plan pendiente: {PERIOD_LABEL[change.period].toLowerCase()} de{' '}
-                    {amountPerPeriod(Number(change.amount), change.currency, change.period)}
+                    {storedChargeLabel(change)}
                     {change.startDate ? `, desde el ${formatTrialDate(change.startDate)}` : ''}. Falta confirmarlo en Mercado
                     Pago.
                   </p>
@@ -164,7 +182,7 @@ export default async function PlanPage({ searchParams }: { searchParams: { mp?: 
             <div className="space-y-3">
               <p className="text-sm text-[#475569]">
                 Empezaste una suscripción {PERIOD_LABEL[pending.period].toLowerCase()} de{' '}
-                {amountPerPeriod(Number(pending.amount), pending.currency, pending.period)} y Mercado Pago todavía no la
+                {storedChargeLabel(pending)} y Mercado Pago todavía no la
                 confirmó.
               </p>
               <PendingCheckout organizationId={org.id} billingSubscriptionId={pending.id} checkoutUrl={pending.initPoint} />

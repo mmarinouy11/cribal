@@ -2,7 +2,7 @@
 
 import assert from 'node:assert/strict'
 import test from 'node:test'
-import { formatMoney, PriceUnavailableError, quotePrice, uyuNetPrices, withVat } from '../catalog'
+import { chargeAmount, formatMoney, quotePrice, withVat } from '../catalog'
 import { billingConfig } from '../config'
 
 const usd = { currency: 'USD' as const, vatRate: 0.22, launchPrice: false }
@@ -38,19 +38,17 @@ test('VAT rate is configurable', () => {
   assert.equal(billingConfig({}).vatRate, 0.22)
 })
 
-test('UYU: prices from BILLING_UYU_*; missing → PriceUnavailableError (no exchange-rate conversion)', () => {
-  const uyu = { ...usd, currency: 'UYU' as const }
-  assert.throws(() => quotePrice('EMPRESA', 'MONTHLY', uyu, { env: {} }), PriceUnavailableError)
-  const env = {
-    BILLING_UYU_EMPRESA_MONTHLY: '1200',
-    BILLING_UYU_EMPRESA_ANNUAL: '12000',
-    BILLING_UYU_SOCIO_MONTHLY: '4000',
-    BILLING_UYU_SOCIO_ANNUAL: '40000',
-    BILLING_UYU_SOCIO_EXTRA: '600',
-  }
-  assert.equal(uyuNetPrices(env)?.EMPRESA_ANNUAL_LAUNCH, 12000)
-  const q = quotePrice('EMPRESA', 'MONTHLY', uyu, { env })
-  assert.deepEqual([q.currency, q.gross], ['UYU', 1464])
+test('PAG1.2: prices stay in USD whatever the billing currency; charging in UYU converts USD with VAT × rate', () => {
+  assert.equal(quotePrice('EMPRESA', 'MONTHLY', usd).currency, 'USD')
+  assert.equal(billingConfig({}).currency, 'UYU')
+  assert.equal(billingConfig({ BILLING_CURRENCY: 'USD' }).currency, 'USD')
+  assert.deepEqual(chargeAmount(35.38, 'UYU', { rate: 43.512, date: '2026-12-16' }), {
+    currency: 'UYU',
+    amount: 1539.45,
+    fx: { rate: 43.512, date: '2026-12-16' },
+  })
+  assert.deepEqual(chargeAmount(35.38, 'USD', null), { currency: 'USD', amount: 35.38, fx: null })
+  assert.throws(() => chargeAmount(35.38, 'UYU', null))
 })
 
 test('formatMoney', () => {

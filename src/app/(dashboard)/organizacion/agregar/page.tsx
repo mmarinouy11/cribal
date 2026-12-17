@@ -3,9 +3,9 @@ import { prisma } from '@/lib/db/prisma'
 import { getActiveOrganization, getPageContext } from '@/lib/authz/request-context'
 import { addCompanyDecision, planStateFor, upgradeOfferText } from '@/lib/plans'
 import { billingConfig } from '@/lib/billing/config'
-import { socioAmountChange } from '@/lib/billing/service'
-import { formatMoney } from '@/lib/billing/catalog'
-import { amountPerPeriod } from '@/lib/billing/display'
+import { defaultBillingDeps, socioAmountChange } from '@/lib/billing/service'
+import { formatMoney, formatUsdPrice } from '@/lib/billing/catalog'
+import { perPeriod } from '@/lib/billing/display'
 import { NoAccess } from '@/components/ui/no-access'
 import { CompanyWizard } from '@/components/register/company-wizard'
 import { AddCompanyButton } from '@/components/organization/add-company-button'
@@ -20,11 +20,11 @@ export default async function AddCompanyPage() {
   const decision = addCompanyDecision(planStateFor(org.subscription, org.kind), count, new Date())
   // PAG1: with a Socio card subscription, the new amount before confirming.
   const config = billingConfig()
-  const amountChange = config.enabled && decision.allowed ? await socioAmountChange(org.id, count + 1, config) : null
-  const amountNotice =
-    amountChange && amountChange.to.gross !== amountChange.from
-      ? `Con este cliente tu suscripción pasa de ${formatMoney(amountChange.from, amountChange.to.currency)} a ${amountPerPeriod(amountChange.to.gross, amountChange.to.currency, amountChange.to.period)} (IVA incluido), desde el próximo cobro.`
+  const amountChange =
+    config.enabled && decision.allowed
+      ? await socioAmountChange({ config, currentRate: defaultBillingDeps().currentRate }, org.id, count + 1)
       : null
+  const amountNotice = amountChange ? socioNotice(amountChange.to.gross, amountChange.to.period, amountChange.from, amountChange.charge) : null
   if (!decision.allowed && decision.reason === 'UPGRADE') {
     // EMPRESA with its company already: confirm the move to Socio first.
     return (
@@ -68,4 +68,16 @@ export default async function AddCompanyPage() {
     />
     </div>
   )
+}
+
+/** PAG1.2: the new Socio price in USD and, with today's rate, in pesos. */
+function socioNotice(
+  grossUsd: number,
+  period: Parameters<typeof perPeriod>[0],
+  from: number,
+  charge: { amount: number; currency: string } | null
+): string | null {
+  if (charge && charge.amount === from) return null
+  const pesos = charge && charge.currency !== 'USD' ? ` (hoy ${formatMoney(charge.amount, charge.currency)} con la cotización BCU; se recalcula antes de cada cobro)` : ''
+  return `Con este cliente tu suscripción pasa a ${formatUsdPrice(grossUsd)} ${perPeriod(period)} IVA incluido${pesos}, desde el próximo cobro.`
 }
