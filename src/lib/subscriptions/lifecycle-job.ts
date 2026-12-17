@@ -1,6 +1,7 @@
 import { prisma } from '@/lib/db/prisma'
 import { runUnscoped } from '@/lib/db/unscoped'
 import { isBillingEnabled } from '@/lib/billing/config'
+import { getSiteUrl } from '@/lib/site-url'
 import { hasLiveBillingSubscription } from '@/lib/billing/queries'
 import { buildTrialExpired, buildTrialReminder, sendTrialEmail } from '@/lib/email/subscription'
 import {
@@ -83,6 +84,8 @@ async function runLifecycle(now: Date): Promise<LifecycleSummary> {
   })
   console.log(`${TAG} Revisando ${subscriptions.length} prueba(s)`)
   const billingEnabled = isBillingEnabled()
+  // PAG1: with card billing on, the trial e-mails' button is "Suscribirme".
+  const subscribeUrl = billingEnabled ? `${getSiteUrl()}/plan` : null
 
   for (const sub of subscriptions) {
     const org = sub.organization
@@ -91,7 +94,7 @@ async function runLifecycle(now: Date): Promise<LifecycleSummary> {
       if (sub.status === 'EXPIRED') {
         const sent = await trySend(
           owners,
-          () => sendTrialEmail(owners, buildTrialExpired({ organizationName: org.name, courtesy: sub.courtesy })),
+          () => sendTrialEmail(owners, buildTrialExpired({ organizationName: org.name, courtesy: sub.courtesy, subscribeUrl })),
           'aviso de prueba terminada (reintento)',
           org.id
         )
@@ -110,7 +113,7 @@ async function runLifecycle(now: Date): Promise<LifecycleSummary> {
             !sub.expiredNoticeSentAt &&
             (await trySend(
               owners,
-              () => sendTrialEmail(owners, buildTrialExpired({ organizationName: org.name, courtesy: sub.courtesy })),
+              () => sendTrialEmail(owners, buildTrialExpired({ organizationName: org.name, courtesy: sub.courtesy, subscribeUrl })),
               'aviso de prueba terminada',
               org.id
             ))
@@ -134,7 +137,7 @@ async function runLifecycle(now: Date): Promise<LifecycleSummary> {
           () =>
             sendTrialEmail(
               owners,
-              buildTrialReminder({ organizationName: org.name, trialEndsAt, daysLeft, courtesy: sub.courtesy })
+              buildTrialReminder({ organizationName: org.name, trialEndsAt, daysLeft, courtesy: sub.courtesy, subscribeUrl })
             ),
           `recordatorio ${reminder}d`,
           org.id

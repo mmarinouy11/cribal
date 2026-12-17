@@ -6,6 +6,7 @@ import type { BillingCycle } from '@prisma/client'
 import { prisma } from '@/lib/db/prisma'
 import { ActionError, NotFoundError } from '@/lib/authz/action-result'
 import { getSiteUrl } from '@/lib/site-url'
+import { MP_CARD_URL } from '@/lib/email/billing'
 import { billingConfig, type BillingConfig } from './config'
 import { PriceUnavailableError, quotePrice, type PriceQuote } from './catalog'
 import { checkoutUrl, mpClient, MpApiError, type MpClient } from './mp-client'
@@ -302,4 +303,4 @@ export async function syncSocioAmount(deps: BillingDeps, organizationId: string)
 }
 
 /** Where the payer changes the card: Mercado Pago's subscriptions page. */
-export const MP_SUBSCRIPTIONS_URL = 'https://www.mercadopago.com.uy/subscriptions'
+export const MP_SUBSCRIPTIONS_URL = MP_CARD_URL

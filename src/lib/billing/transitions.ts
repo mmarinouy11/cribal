@@ -61,7 +61,7 @@ export type OrgPatch = Partial<
 
 /** What the mails (and logs) are told about. */
 export type BillingNotice =
-  | { kind: 'approved'; subscriptionId: string; paymentProviderId: string; amount: number; currency: string; periodEnd: Date }
+  | { kind: 'approved'; subscriptionId: string; paymentProviderId: string; amount: number; currency: string; paidAt: Date; periodEnd: Date }
   | { kind: 'rejected'; subscriptionId: string; paymentProviderId: string; amount: number; currency: string; reason: string; accessUntil: Date | null }
   | { kind: 'cancelled'; subscriptionId: string; accessUntil: Date | null }
 
@@ -203,6 +203,7 @@ export function applyPayment(
           paymentProviderId: payment.providerPaymentId,
           amount: payment.amount,
           currency: payment.currency,
+          paidAt,
           periodEnd: end,
         },
       ],
