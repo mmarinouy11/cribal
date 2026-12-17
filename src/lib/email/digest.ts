@@ -10,6 +10,7 @@ import { categoryLabel } from '../categories'
 import { isClosingInPast, formatClosingDateTime } from '../dates'
 import { isOpportunityActive } from '../opportunities/active'
 import { opportunityPedido, type PedidoFields } from '../opportunities/opportunity-labels'
+import { withFallbackBuyers } from '../opportunities/buyer'
 import { loadPedidoItemNames } from '../opportunities/pedido-items'
 import { closingColor, closingLabel } from '@/lib/closing-label'
 import { isClosingToday } from '@/lib/urgency-utils'
@@ -177,7 +178,8 @@ function byClosingThenScore(
 
 function renderUrgentItem(opp: Opportunity, itemNames: Map<string, string[]>, now: Date): string {
   const closing = opp.closingDate ? escapeHtml(formatClosingDateTime(opp.closingDate)) : ''
-  const organismo = opp.organismo ? escapeHtml(opp.organismo) : '—'
+  // No organismo (none stored and no fallback): the segment is left out, never "— ·".
+  const organismo = opp.organismo?.trim() ? escapeHtml(opp.organismo.trim()) : ''
   const countdown = opp.closingDate ? escapeHtml(closingLabel(opp.closingDate, now)) : ''
   const meta = [organismo, closing, `Puntaje ${opp.score}`].filter(Boolean).join(' · ')
   return `
@@ -415,7 +417,7 @@ function urgentTextLines(urgent: Opportunity[], itemNames: Map<string, string[]>
   for (const opp of [...urgent].sort(byClosingThenScore)) {
     const closing = opp.closingDate ? formatClosingDateTime(opp.closingDate) : ''
     const countdown = opp.closingDate ? closingLabel(opp.closingDate, now) : ''
-    const meta = [opp.organismo ?? '—', closing, `Puntaje ${opp.score}`].filter(Boolean).join(' · ')
+    const meta = [opp.organismo?.trim() ?? '', closing, `Puntaje ${opp.score}`].filter(Boolean).join(' · ')
     lines.push(`- ${opportunityPedido(opp, itemNames.get(opp.id)).text}${countdown ? ` — ${countdown}` : ''}`)
     lines.push(`  ${meta}`)
     lines.push(`  Ver en Cribal: ${fichaHref(opp.id)}`)
@@ -554,7 +556,10 @@ export async function prepareDigest(
   // in the email nor be counted. Unknown closing date → treated as open.
   // A call the user added by hand (OPP-MANUAL) is never "Relevante para postular":
   // they already know it. It still shows in "Próximos cierres" and "Resultados".
-  const relevant = savedOpportunities.filter((o) => o.source !== 'manual' && isOpportunityStillOpen(o, now))
+  // A missing organismo is taken from global_tenders / the raw feed (display only).
+  const relevant = await withFallbackBuyers(
+    savedOpportunities.filter((o) => o.source !== 'manual' && isOpportunityStillOpen(o, now))
+  )
   const relevantDropped = savedOpportunities.length - relevant.length
   if (relevantDropped > 0) {
     console.log(`[CRIBAL][EMAIL] descartadas_en_digest=${relevantDropped} (run ${runId})`)
@@ -564,7 +569,9 @@ export async function prepareDigest(
   // business day (today's closings go in the 09:00 "Cierran hoy" e-mail).
   // An opportunity already shown as relevant is not repeated.
   const shownIds = new Set(relevant.map((o) => o.id))
-  const urgentOpportunities = upcomingClosings(await getUrgentOpportunities(company.id, now), shownIds, now)
+  const urgentOpportunities = await withFallbackBuyers(
+    upcomingClosings(await getUrgentOpportunities(company.id, now), shownIds, now)
+  )
   // "Gestiones que vencen" of the calls being worked on (trusted dates, not marked).
   const gestiones = dueGestiones(await loadGestionSources(company.id), 'next', now)
   // "Resultados": opening records and adjudications found since the company's last digest.

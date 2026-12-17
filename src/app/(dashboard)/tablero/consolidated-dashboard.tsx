@@ -158,7 +158,7 @@ export async function ConsolidatedDashboard({
         ...row,
         closingDate: row.closingDate as Date,
         // The company badge, as text in the dot's detail line.
-        organismo: `${row.organismo ?? '—'} · ${names.join(', ')}`,
+        organismo: [row.organismo?.trim(), names.join(', ')].filter(Boolean).join(' · '),
       }
     }),
     pedidoItems,
@@ -268,7 +268,7 @@ export async function ConsolidatedDashboard({
                         {opp.closingDate ? closingLabel(opp.closingDate, now) : ''}
                       </p>
                       <p className="mt-0.5 text-xs text-[#94a3b8]">
-                        {opp.organismo ?? '—'} · {formatClosingDateTime(opp.closingDate)}
+                        {[opp.organismo?.trim(), formatClosingDateTime(opp.closingDate)].filter(Boolean).join(' · ')}
                       </p>
                       <CompanyBadges className="mt-2" names={g.rows.map((r) => nameOf.get(r.companyId) ?? '')} />
                     </div>

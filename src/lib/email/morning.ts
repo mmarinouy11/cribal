@@ -18,6 +18,7 @@ import { dueGestiones, dueLabel, type GestionItem } from './gestiones'
 import { loadGestionSources, WORKING_STATUSES } from './gestiones-load'
 import { dbSendLog, montevideoDay, sendOnce, type SendKey, type SendLog } from './send-log'
 import { actaNoticeKey, loadActaNotices, type ActaNotice } from '@/lib/award-followup/notices'
+import { withFallbackBuyers } from '@/lib/opportunities/buyer'
 
 // The 09:00 "Cierran hoy" e-mail (replaces the loose per-call alerts): ONE
 // e-mail per recipient with every call of the companies they receive that is
@@ -279,8 +280,9 @@ export async function morningCompanies(now: Date, onlyCompanyId?: string): Promi
       },
     })
     const working = followed.filter((o) => WORKING_STATUSES.includes(o.status))
-    const todays = followed.filter(
-      (o) => o.closingDate !== null && o.closingDate >= today && o.closingDate < addCivilDays(today, 1)
+    // A missing organismo is taken from global_tenders / the raw feed (display only).
+    const todays = await withFallbackBuyers(
+      followed.filter((o) => o.closingDate !== null && o.closingDate >= today && o.closingDate < addCivilDays(today, 1))
     )
     const itemNames = await loadPedidoItemNames(todays)
     out.push({
