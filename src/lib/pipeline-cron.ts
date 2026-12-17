@@ -1,6 +1,6 @@
 import cron from 'node-cron'
 import { runPipelineAllCompanies } from '@/lib/pipeline'
-import { ARCE_HEALTH_CRON, AWARD_FOLLOWUP_CRON, ARCE_HEALTH_RETRY_CRON, CONDITIONS_JOB_CRON, FX_RATE_JOB_CRON, MORNING_JOB_CRON, RUN_CRON, RUN_TIME_LABEL, SUBSCRIPTION_JOB_CRON, TIME_ZONE } from '@/lib/schedule'
+import { ARCE_HEALTH_CRON, AWARD_FOLLOWUP_CRON, ARCE_HEALTH_RETRY_CRON, CONDITIONS_JOB_CRON, FX_AMOUNT_JOB_CRON, FX_RATE_JOB_CRON, MORNING_JOB_CRON, RUN_CRON, RUN_TIME_LABEL, SUBSCRIPTION_JOB_CRON, TIME_ZONE } from '@/lib/schedule'
 import { runMorningEmails } from '@/lib/email/morning'
 import { runAwardFollowUp } from '@/lib/award-followup/job'
 import { runArceHealthCheck } from '@/lib/arce/health-job'
@@ -9,6 +9,7 @@ import { runSubscriptionLifecycle } from '@/lib/subscriptions/lifecycle-job'
 import { runDailyBilling } from '@/lib/billing/runtime'
 import { isBillingEnabled } from '@/lib/billing/config'
 import { runDailyFxRates } from '@/lib/fx/job'
+import { runDailyFxAmountUpdate } from '@/lib/billing/fx-update'
 
 let cronStarted = false
 
@@ -73,6 +74,22 @@ export function startPipelineCron() {
         await runDailyFxRates()
       } catch (err) {
         console.error('[CRIBAL][FX] Error en el job de cotizaciones:', err)
+      }
+    },
+    { timezone: TIME_ZONE }
+  )
+
+  // PAG1.2 — every day at 06:00 Montevideo: before each charge, the peso
+  // amount of subscriptions charged within the window is recalculated with
+  // the current BCU rate (billing/fx-update.ts).
+  cron.schedule(
+    FX_AMOUNT_JOB_CRON,
+    async () => {
+      if (!isBillingEnabled()) return
+      try {
+        await runDailyFxAmountUpdate()
+      } catch (err) {
+        console.error('[CRIBAL][BILLING][FX] Error en la actualización de montos:', err)
       }
     },
     { timezone: TIME_ZONE }
