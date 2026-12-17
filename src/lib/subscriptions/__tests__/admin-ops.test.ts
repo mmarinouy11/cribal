@@ -64,7 +64,7 @@ test('"Prueba estándar desde hoy": 14 days EMPRESA, 30 days SOCIO / SOCIO_RED',
 test('courtesy, plan, cancel and reactivate', () => {
   assert.deepEqual(patch(sub(), { op: 'setCourtesy', courtesy: false }), { courtesy: false })
   assert.deepEqual(patch(sub(), { op: 'changePlan', plan: 'SOCIO' }), { plan: 'SOCIO' })
-  assert.deepEqual(patch(sub(), { op: 'cancel' }), { status: 'CANCELED', canceledAt: NOW })
+  assert.deepEqual(patch(sub(), { op: 'cancel' }), { status: 'CANCELED', canceledAt: NOW, activationSource: 'MANUAL' })
   const back = patch(sub({ status: 'CANCELED', activatedAt: null }), { op: 'reactivate' })
   assert.equal(back.status, 'TRIALING')
   assert.equal(back.trialEndsAt?.getTime(), NOW.getTime() + 14 * DAY)
@@ -72,6 +72,7 @@ test('courtesy, plan, cancel and reactivate', () => {
   assert.deepEqual(patch(sub({ status: 'CANCELED', activatedAt: NOW }), { op: 'reactivate' }), {
     status: 'ACTIVE',
     canceledAt: null,
+    activationSource: 'MANUAL',
   })
 })
 

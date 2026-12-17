@@ -58,35 +58,49 @@ test('truncates to ~120 chars with an ellipsis, keeping full intact', () => {
   assert.equal(p.full.length > p.text.length, true)
 })
 
-test('generic text + items → lists the items', () => {
+// MAIL1.4: the title rule — object, else a useful description, else the items.
+const TOYS = [
+  'PELOTA DE PLASTICO', 'Pelota de goma', 'HERRAMIENTAS DE JUGUETE', 'Juguete antiestres', 'Peluche', 'Muñeca',
+  'Auto a fricción', 'Bloques', 'Rompecabezas', 'Yo-yo', 'Trompo', 'Burbujero', 'Masa para modelar', 'Crayolas', 'Pizarra',
+]
+
+test('title rule 1: the clean object when it is not generic', () => {
   const p = opportunityPedido(
-    fields({
-      title: 'ADQUISICIÓN ARTÍCULOS DE ALMACENES - PAPELERIA',
-      description: 'Según detalle',
-    }),
-    ['ETIQUETA AUTOADHESIVA', 'MARCADOR', 'RESMA A4', 'CINTA', 'TÓNER']
+    fields({ objectDescription: 'Adquisición de juguetes didácticos para CAIF', description: 'Ver adjunto' }),
+    TOYS
   )
-  assert.equal(p.kind, 'items')
-  assert.ok(p.text.startsWith('Ítems: '))
-  assert.ok(p.text.includes('(+1 más)')) // 5 distinct names, 4 shown
+  assert.equal(p.kind, 'text')
+  assert.equal(p.text, 'Adquisición de juguetes didácticos para CAIF')
 })
 
-test('identical item names are grouped with a ×count (case/accent-insensitive)', () => {
-  const p = opportunityPedido(
-    fields({ title: 'ADQUISICIÓN ARTÍCULOS - VARIOS', description: 'Según detalle' }),
-    ['Equipo de aire acondicionado split', 'EQUIPO DE AIRE ACONDICIONADO SPLIT', 'equipo de aire  acondicionado split']
-  )
-  assert.equal(p.kind, 'items')
-  assert.equal(p.text, 'Ítems: Equipo de aire acondicionado split ×3')
+test('title rule 2: generic object, useful feed description → the description, cut at 120 by word', () => {
+  const description =
+    'Juguetes para los centros de primera infancia del departamento: pelotas, juegos de encastre, muñecos de tela y materiales de motricidad fina'
+  const p = opportunityPedido(fields({ objectDescription: 'Según pliego', description }), TOYS)
+  assert.equal(p.kind, 'text')
+  assert.ok(p.text.startsWith('Juguetes para los centros de primera infancia'))
+  assert.ok(p.text.length <= 121 && p.text.endsWith('…'))
+  assert.ok(description.startsWith(p.text.slice(0, -1)))
 })
 
-test('"(+N más)" counts remaining DISTINCT names, not raw rows', () => {
+test('title rule 3: generic object and instruction-only description → two items + "y N ítems más"', () => {
   const p = opportunityPedido(
-    fields({ title: 'ADQUISICIÓN ARTÍCULOS - VARIOS', description: 'Según detalle' }),
-    ['A', 'A', 'B', 'C', 'D', 'E'] // 5 distinct, 4 shown → +1 distinct
+    fields({ objectDescription: 'SE ADJUNTA IMAGEN DE REFERNCIA MEDIDAS 30CM X 40 CM ADJUNTAR', description: 'Ver adjunto' }),
+    TOYS
   )
-  assert.ok(p.text.includes('A ×2'))
-  assert.ok(p.text.includes('(+1 más)'))
+  assert.equal(p.kind, 'items')
+  assert.equal(p.text, 'Pelota de plastico, pelota de goma y 13 ítems más')
+})
+
+test('title rule 3: identical item names count once; one or two names read naturally', () => {
+  const generic = fields({ title: 'ADQUISICIÓN ARTÍCULOS - VARIOS', description: 'Según detalle' })
+  assert.equal(
+    opportunityPedido(generic, ['Equipo de aire acondicionado split', 'EQUIPO DE AIRE ACONDICIONADO SPLIT']).text,
+    'Equipo de aire acondicionado split'
+  )
+  assert.equal(opportunityPedido(generic, ['Resma A4', 'Marcador']).text, 'Resma A4 y marcador')
+  assert.equal(opportunityPedido(generic, ['Resma A4', 'Marcador', 'Cinta']).text, 'Resma A4, marcador y 1 ítem más')
+  assert.equal(opportunityPedido(generic, ['PVC tubo', 'IPS caño']).text, 'PVC tubo y IPS caño')
 })
 
 test('strips a leading expediente code when enough text remains', () => {

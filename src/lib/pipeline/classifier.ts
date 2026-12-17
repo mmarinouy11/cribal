@@ -4,7 +4,7 @@ import type { NormalizedTender } from './normalizer'
 import type { TenderItemsForMatch } from './keywordFilter'
 import type { UserExample } from '@/lib/register/validation'
 import { batchClassify, type IdentifiedResult } from '@/lib/ai/batch-classify'
-import { SUMMARY_MAX_CHARS, truncateAtWord } from '@/lib/format'
+import { SUMMARY_MAX_CHARS, truncateSummary } from '@/lib/format'
 import { usageCostUsd } from '@/lib/ai/pricing'
 
 export interface ClassificationResult {
@@ -154,7 +154,8 @@ function extractClassifications(input: unknown): IdentifiedResult<Classification
     const o = entry as Record<string, unknown>
     const opportunityId = typeof o.opportunityId === 'string' ? o.opportunityId : ''
     if (!opportunityId) continue
-    const summary = typeof o.summary === 'string' ? truncateAtWord(o.summary, MAX_SUMMARY_CHARS) : ''
+    // MAIL1.4: stored whole up to 300 chars (cut at a sentence end / word, never mid-word).
+    const summary = typeof o.summary === 'string' ? truncateSummary(o.summary) : ''
     out.push({
       id: opportunityId,
       result: {

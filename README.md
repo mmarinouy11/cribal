@@ -90,6 +90,7 @@ Este repositorio contiene:
 | `npm run seed:user` | Crea el usuario inicial (requiere `npm run seed` antes)       |
 | `npm run pipeline`  | Ejecuta el pipeline para todas las empresas activas           |
 | `npm run scheduler` | Scheduler local (L-V 20:00 Montevideo) para desarrollo        |
+| `npm run billing:mp-check` | Prueba la cuenta de Mercado Pago (preapproval sin plan, sandbox); no escribe en la base |
 
 ## Pipeline
 
@@ -213,3 +214,41 @@ NEXT_PUBLIC_SITE_URL=https://cribal.uy  # origen público (canonical, sitemap, r
 > El cliente de Prisma se genera automáticamente en `postinstall`. Recordá correr
 > `npx prisma migrate deploy` contra la base de producción para aplicar las
 > migraciones.
+
+## Cobro con Mercado Pago (PAG1)
+
+Suscripciones con tarjeta vía Mercado Pago (preapproval **sin plan**: Cribal
+nunca ve datos de tarjeta). Todo lo nuevo está detrás de `BILLING_ENABLED`
+(default `false`): sin la variable no aparece la página **Plan y facturación**
+(`/plan`) ni se puede crear una suscripción; el webhook igual responde 200.
+La activación manual desde `/admin` sigue funcionando igual (queda marcada
+`activationSource = MANUAL` y el job de cobros nunca la toca).
+
+- **Webhook** (configurarlo en la aplicación de Mercado Pago, eventos
+  *Suscripciones* — `subscription_preapproval` y
+  `subscription_authorized_payment`): `https://cribal.uy/api/billing/mp/webhook`.
+  Firma HMAC-SHA256 con `MP_WEBHOOK_SECRET` (inválida → 401). Cada recurso se
+  vuelve a leer de la API de Mercado Pago; el cuerpo nunca se usa como fuente.
+- **Job diario** (09:00 Montevideo, antes del de pruebas): reintenta
+  notificaciones sin procesar, activa las pruebas/cortesías cuya suscripción
+  arrancó, vence (`EXPIRED`) lo impago pasado `BILLING_GRACE_DAYS` y cancela
+  (`CANCELED`) lo cancelado al terminar el período pagado.
+- **Chequeo de la cuenta**: `MP_ACCESS_TOKEN=TEST-… MP_TEST_PAYER_EMAIL=… npm run billing:mp-check`
+  crea dos preapprovals de prueba (mensual y anual, USD 35,38) e imprime id,
+  estado e `init_point`, o el error completo (`BILLING_CHECK_CURRENCY=UYU` para
+  probar en pesos). No escribe en la base.
+
+```
+BILLING_ENABLED=false            # true = página /plan, alta de suscripciones y job de cobros
+BILLING_CURRENCY=USD             # USD | UYU (en UYU los precios salen de BILLING_UYU_*; sin conversión)
+BILLING_VAT_RATE=0.22            # IVA (0.22 = 22%)
+BILLING_LAUNCH_PRICE=false       # true = Empresa anual a precio de lanzamiento (USD 249 en vez de 290)
+BILLING_GRACE_DAYS=5             # días de acceso después de un cobro rechazado
+MP_ACCESS_TOKEN=APP_USR-...      # access token de Mercado Pago (TEST-... en sandbox)
+MP_WEBHOOK_SECRET=...            # clave secreta de las notificaciones (panel de Mercado Pago)
+MP_ENV=sandbox                   # sandbox | production
+MP_TEST_PAYER_EMAIL=...          # solo para npm run billing:mp-check (usuario de prueba comprador)
+# Solo con BILLING_CURRENCY=UYU — precios netos (sin IVA) en pesos:
+BILLING_UYU_EMPRESA_MONTHLY=     BILLING_UYU_EMPRESA_ANNUAL=     BILLING_UYU_EMPRESA_ANNUAL_LAUNCH=
+BILLING_UYU_SOCIO_MONTHLY=       BILLING_UYU_SOCIO_ANNUAL=       BILLING_UYU_SOCIO_EXTRA=
+```

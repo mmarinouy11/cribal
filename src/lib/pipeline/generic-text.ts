@@ -67,6 +67,40 @@ export function isGenericText(title: string, description: string): boolean {
   return desc.length < SHORT_DESC_MIN_CHARS || words.length < SHORT_DESC_MIN_WORDS
 }
 
+/** Whether a text names one of the generic triggers (attachments, broad umbrellas). */
+export function hasGenericTrigger(text: string): boolean {
+  const normalized = normalizeText(text)
+  return GENERIC_TRIGGER_PATTERNS.some((pattern) => pattern.test(normalized))
+}
+
+// MAIL1.4: texts that only tell the bidder what to do ("SE ADJUNTA IMAGEN DE
+// REFERENCIA…", "Ver adjunto", "Cotizar según pliego") instead of naming the
+// object. Matched on the normalized text (lowercase, no accents).
+const INSTRUCTION_START =
+  /^(?:se\s+adjunta(?:n)?|adjunt(?:o|a|os|as|ar)|ver\s+(?:el\s+|la\s+|los\s+)?(?:adjunto|adjuntos|archivo|archivos|pliego|anexo|anexos|detalle|imagen|imagenes|especificaciones|documento|documentos)|segun\s+(?:pliego|anexo|detalle|adjunto|especificaciones)|cotizar|favor\s+de\s+cotizar|se\s+solicita\s+cotizar|imagen(?:es)?\s+de\s+refer\w*|consultar\s+(?:el\s+)?pliego|las\s+especificaciones|especificaciones\s+en)\b/
+const INSTRUCTION_PHRASES =
+  /\b(?:se\s+adjunta(?:n)?|adjunt(?:o|a|os|as|ar)|ver|segun|cotizar|pliego|anexo(?:s)?|imagen(?:es)?|de|referencia|refer\w*|detalle|archivo(?:s)?|especificaciones|tecnicas|medidas|el|la|los|las|y|en|con|\d+\s*(?:cm|mm|m|mts|x)?|x)\b/g
+/** Below this many letters (after dropping instruction words) a text says nothing about the object. */
+const USEFUL_MIN_CHARS = 15
+
+/**
+ * Whether a text is only instructions ("ver adjunto", "se adjunta imagen",
+ * "cotizar según pliego", measures…) with no object in it: it starts with an
+ * instruction, or little is left once instruction words are dropped. Pure.
+ */
+export function isInstructionOnly(text: string): boolean {
+  const normalized = normalizeText(text)
+  if (INSTRUCTION_START.test(normalized)) return true
+  const rest = normalized.replace(INSTRUCTION_PHRASES, ' ').replace(/[^a-z]+/g, '')
+  return rest.length < USEFUL_MIN_CHARS / 2
+}
+
+/** Whether a text can name a call: more than 15 characters and not only instructions. Pure. */
+export function isUsefulTenderText(text: string): boolean {
+  const normalized = normalizeText(text)
+  return normalized.length > USEFUL_MIN_CHARS && !isInstructionOnly(text)
+}
+
 /**
  * Best-effort closing date read from a tender's RSS text, no network. ARCE feeds
  * sometimes carry "Recepción de ofertas hasta DD/MM/YYYY[ HH:MM]". Returns null

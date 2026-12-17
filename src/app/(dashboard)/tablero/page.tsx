@@ -49,6 +49,7 @@ import { loadPedidoItemNames } from '@/lib/opportunities/pedido-items'
 import { isTerminalOpportunity } from '@/lib/opportunities/opportunity-status'
 import { closingCellLabel, CLOSING_TONE_CLASS } from '@/lib/opportunities/closing-cell'
 import { MANUAL_RUN_KIND } from '@/lib/opportunities/manual-add'
+import { withFallbackBuyers } from '@/lib/opportunities/buyer'
 
 function MetricCard({
   icon,
@@ -243,7 +244,7 @@ export default async function DashboardPage({ searchParams = {} }: { searchParam
   // worked opportunity whose closing already passed must not resurface here even
   // though it stays active elsewhere. ("Cierran esta semana" is counted above with
   // the shared closingThisWeekWhere so it matches its list.)
-  const urgentOpportunities = urgentAll.filter(
+  const urgentOpportunities = (await withFallbackBuyers(urgentAll)).filter(
     (o) =>
       o.closingDate !== null &&
       !isClosingInPast(o.closingDate, now) &&
@@ -453,8 +454,9 @@ export default async function DashboardPage({ searchParams = {} }: { searchParam
                         {countdown}
                       </p>
                       <p className="mt-0.5 text-xs text-[#94a3b8]">
-                        {opp.organismo ?? '—'} · {formatClosingDateTime(opp.closingDate)} · Puntaje{' '}
-                        {opp.score}
+                        {[opp.organismo?.trim(), formatClosingDateTime(opp.closingDate), `Puntaje ${opp.score}`]
+                          .filter(Boolean)
+                          .join(' · ')}
                       </p>
                     </div>
                     <Link

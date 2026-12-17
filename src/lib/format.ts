@@ -85,8 +85,30 @@ export function truncateAtWord(str: string, max: number): string {
   return `${head.replace(/[\s,;:.\-–—/(\[{«"'“‘¿¡]+$/u, '')}…`
 }
 
-/** Length of the classifier's one-sentence summary (the prompt asks for it; the code cuts at a word). */
+/** Length the classifier's prompt asks for (one short sentence). */
 export const SUMMARY_MAX_CHARS = 120
+
+/** MAIL1.4: the summary is stored and shown whole up to this length. */
+export const SUMMARY_DISPLAY_MAX_CHARS = 300
+
+/**
+ * The summary as shown: whole up to `max` characters; longer, cut at the last
+ * sentence end before the limit (else at the last space) with "…" — never in
+ * the middle of a word. Pure.
+ */
+export function truncateSummary(text: string, max: number = SUMMARY_DISPLAY_MAX_CHARS): string {
+  const t = text.replace(/\s+/g, ' ').trim()
+  if (t.length <= max) return t
+  const head = t.slice(0, max)
+  // A sentence end: . ! ? followed by a space (inside the window) — not a decimal point.
+  let sentenceEnd = -1
+  for (const match of head.matchAll(/[.!?](?=\s)/g)) sentenceEnd = match.index ?? sentenceEnd
+  if (sentenceEnd > 0) return `${head.slice(0, sentenceEnd + 1)} …`
+  // The character right after the window decides whether the window ends on a whole word.
+  const window = t[max] === ' ' ? head : head.slice(0, Math.max(head.lastIndexOf(' '), 0))
+  const cut = window.replace(/[\s,;:\-–—/(\[{«"'“‘¿¡]+$/u, '')
+  return `${cut || head}…`
+}
 
 /**
  * A text the classifier stored cut at `max` characters mid-word (before the

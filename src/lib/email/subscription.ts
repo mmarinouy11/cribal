@@ -32,6 +32,8 @@ interface ReminderInput {
   trialEndsAt: Date
   daysLeft: number
   courtesy: boolean
+  /** PAG1 (BILLING_ENABLED): "Suscribirme" with the card instead of "Ver planes". */
+  subscribeUrl?: string | null
 }
 
 function daysPhrase(days: number): string {
@@ -46,14 +48,14 @@ function ctaButton(href: string, label: string): string {
   return `<a href="${href}" target="_blank" style="display:inline-block;font-size:14px;font-weight:600;color:#ffffff;background:#0c1e3c;padding:10px 18px;border-radius:6px;text-decoration:none;">${label}</a>`
 }
 
-function body(title: string, paragraphs: string[], footnote: string): string {
-  const pricing = `${getSiteUrl()}/precios`
+function body(title: string, paragraphs: string[], footnote: string, subscribeUrl: string | null = null): string {
+  const cta = subscribeUrl ? ctaButton(subscribeUrl, 'Suscribirme') : ctaButton(`${getSiteUrl()}/precios`, 'Ver planes')
   return emailShell(`
     ${renderHeader(title)}
     <tr>
       <td style="background:#ffffff;padding:24px 28px;">
         ${paragraphs.map(paragraph).join('\n')}
-        ${ctaButton(pricing, 'Ver planes')}
+        ${cta}
         <p style="margin:18px 0 0 0;font-size:13px;color:#64748b;">${footnote}</p>
       </td>
     </tr>
@@ -75,9 +77,12 @@ export function buildTrialReminder(input: ReminderInput): TrialEmail {
       ? 'Cribal · Te queda 1 día de prueba'
       : `Cribal · Te quedan ${left} de prueba`
 
+  const subscribe = input.subscribeUrl ?? null
   const lines = [
     `${terms.Period} de Cribal para ${org} termina el ${date} (en ${left}).`,
-    'Para seguir recibiendo oportunidades sin cortes, activá tu plan: respondé este email o escribinos y lo activamos con vos.',
+    subscribe
+      ? `Para seguir recibiendo oportunidades sin cortes, suscribite con tu tarjeta en Mercado Pago: el primer cobro es el ${date}, cuando termina ${period}.`
+      : 'Para seguir recibiendo oportunidades sin cortes, activá tu plan: respondé este email o escribinos y lo activamos con vos.',
     `Si no lo activás, al terminar ${period} tu cuenta queda en solo lectura: vas a poder ver lo que ya tenés, pero Cribal deja de revisar ARCE y de enviarte alertas.`,
   ]
   const footnote = `¿Dudas? Escribinos a ${support}.`
@@ -87,17 +92,18 @@ export function buildTrialReminder(input: ReminderInput): TrialEmail {
       input.courtesy ? `${terms.Period} termina en ${left}` : `Te quedan ${left} de prueba`,
       [
         `${terms.Period} de Cribal para <strong>${escapeHtml(org)}</strong> termina el <strong>${escapeHtml(date)}</strong> (en ${left}).`,
-        lines[1],
+        escapeHtml(lines[1]),
         lines[2],
       ],
-      escapeHtml(footnote)
+      escapeHtml(footnote),
+      subscribe
     ),
-    text: [...lines, '', `Ver planes: ${getSiteUrl()}/precios`, footnote].join('\n'),
+    text: [...lines, '', subscribe ? `Suscribirme: ${subscribe}` : `Ver planes: ${getSiteUrl()}/precios`, footnote].join('\n'),
   }
 }
 
 /** "Tu prueba terminó": the account is now read-only. */
-export function buildTrialExpired(input: { organizationName: string; courtesy: boolean }): TrialEmail {
+export function buildTrialExpired(input: { organizationName: string; courtesy: boolean; subscribeUrl?: string | null }): TrialEmail {
   const org = input.organizationName
   const support = supportEmail()
   const terms = trialTerms(input.courtesy)
@@ -106,7 +112,9 @@ export function buildTrialExpired(input: { organizationName: string; courtesy: b
   const lines = [
     `${ended} de Cribal para ${org}.`,
     'Tu cuenta quedó en solo lectura: podés ver tus oportunidades y nichos, pero dejamos de revisar ARCE y de enviarte alertas.',
-    `Para seguir, activá tu plan: respondé este email o escribinos a ${support} y lo activamos con vos.`,
+    input.subscribeUrl
+      ? 'Para seguir, suscribite con tu tarjeta en Mercado Pago: el acceso vuelve apenas se aprueba el pago.'
+      : `Para seguir, activá tu plan: respondé este email o escribinos a ${support} y lo activamos con vos.`,
   ]
   return {
     subject: `Cribal · ${title}`,
@@ -117,9 +125,15 @@ export function buildTrialExpired(input: { organizationName: string; courtesy: b
         lines[1],
         escapeHtml(lines[2]),
       ],
-      'Mientras tanto, tus datos quedan guardados.'
+      'Mientras tanto, tus datos quedan guardados.',
+      input.subscribeUrl ?? null
     ),
-    text: [...lines, '', `Ver planes: ${getSiteUrl()}/precios`, 'Mientras tanto, tus datos quedan guardados.'].join('\n'),
+    text: [
+      ...lines,
+      '',
+      input.subscribeUrl ? `Suscribirme: ${input.subscribeUrl}` : `Ver planes: ${getSiteUrl()}/precios`,
+      'Mientras tanto, tus datos quedan guardados.',
+    ].join('\n'),
   }
 }
 

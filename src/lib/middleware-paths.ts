@@ -41,7 +41,9 @@ export function isPublicPath(pathname: string): boolean {
     pathname.startsWith('/baja') ||
     pathname.startsWith('/api/auth') ||
     // Public catalog search: used during registration, before a session exists.
-    pathname.startsWith('/api/catalog')
+    pathname.startsWith('/api/catalog') ||
+    // PAG1: Mercado Pago notifications (authorized by their HMAC signature).
+    pathname === '/api/billing/mp/webhook'
   )
 }
 

@@ -32,6 +32,7 @@ import {
 } from '@/lib/opportunities/consolidated'
 import { closedRowStyle, CLOSED_TEXT } from '@/lib/opportunities/row-style'
 import { cn } from '@/lib/cn'
+import { withFallbackBuyers } from '@/lib/opportunities/buyer'
 
 // /oportunidades under "Todas mis empresas" (M6). The same tabs, filters and
 // order as the single-company list, one row per TENDER (ARCE id) with a badge
@@ -122,7 +123,8 @@ export async function ConsolidatedOpportunityList({
   const full = pageIds.length
     ? await prisma.opportunity.findMany({ where: { id: { in: pageIds }, companyId: { in: companyIds } } })
     : []
-  const byId = new Map(full.map((o) => [o.id, o]))
+  // A missing organismo is taken from global_tenders / the raw feed (display only).
+  const byId = new Map((await withFallbackBuyers(full)).map((o) => [o.id, o]))
   const pedidoItems = await loadPedidoItemNames(full)
   const totalPages = Math.max(1, Math.ceil(total / params.pageSize))
 

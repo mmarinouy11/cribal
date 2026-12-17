@@ -38,6 +38,7 @@ import {
 } from '@/lib/opportunities/active'
 import { closedRowStyle, CLOSED_TEXT } from '@/lib/opportunities/row-style'
 import { cn } from '@/lib/cn'
+import { withFallbackBuyers } from '@/lib/opportunities/buyer'
 
 const PAGE_SIZE = 20
 
@@ -195,7 +196,7 @@ export default async function OpportunitiesPage({
       ? [{ closingDate: { sort: 'asc', nulls: 'last' } }, { createdAt: 'desc' }]
       : [{ createdAt: 'desc' }]
 
-  const [total, opportunities, countActivas, countCerradas, countDesestimadas, countTodas] =
+  const [total, storedOpportunities, countActivas, countCerradas, countDesestimadas, countTodas] =
     await Promise.all([
       prisma.opportunity.count({ where }),
       prisma.opportunity.findMany({
@@ -210,6 +211,8 @@ export default async function OpportunitiesPage({
       prisma.opportunity.count({ where: base }),
     ])
 
+  // A missing organismo is taken from global_tenders / the raw feed (display only).
+  const opportunities = await withFallbackBuyers(storedOpportunities)
   const pedidoItems = await loadPedidoItemNames(opportunities)
   const totalPages = Math.max(1, Math.ceil(total / PAGE_SIZE))
 

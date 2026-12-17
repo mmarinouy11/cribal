@@ -18,6 +18,8 @@ import type { CompanyChoice } from '@/components/company/company-switcher'
 import { ALL_COMPANIES_ID, ALL_COMPANIES_LABEL } from '@/lib/company/all-companies'
 import { cn } from '@/lib/cn'
 import { subscriptionBanner } from '@/lib/subscriptions/display'
+import { isBillingEnabled } from '@/lib/billing/config'
+import { hasOpenBillingSubscription } from '@/lib/billing/queries'
 import { SubscriptionBanner } from '@/components/subscription/subscription-banner'
 
 /** Every company, for the platform-admin "ver como" list (names only). */
@@ -50,6 +52,11 @@ export default async function DashboardLayout({
   const adminView = active?.mode === 'ADMIN_VIEW'
   // Trial / plan banner for members of the active company's organization.
   const banner = organization ? subscriptionBanner(organization.subscription, new Date()) : null
+  // PAG1: with card billing on, managers subscribe from /plan; an organization
+  // that already subscribed (or is checking out) is not nagged about its trial.
+  const billing = isBillingEnabled() && organization?.canManage && banner ? await hasOpenBillingSubscription(organization.id) : null
+  const showBanner = banner && !(billing && banner.kind === 'ending')
+  const subscribeHref = billing === false ? '/plan' : null
 
   return (
     <div className="min-h-screen bg-[#f0f9ff]">
@@ -72,12 +79,13 @@ export default async function DashboardLayout({
             ? { name: organization.name, kind: organization.kind, canManage: organization.canManage }
             : null
         }
+        billingEnabled={isBillingEnabled()}
       />
       {active && adminView && <AdminViewBanner companyName={active.companyName} />}
       <main className={cn('ml-60 min-h-screen p-8', adminView && 'pt-[72px]')}>
         <CanManageProvider value={canManageActive(active)}>
           <PageContainer>
-            {banner && <SubscriptionBanner banner={banner} />}
+            {banner && showBanner && <SubscriptionBanner banner={banner} subscribeHref={subscribeHref} />}
             {children}
           </PageContainer>
         </CanManageProvider>

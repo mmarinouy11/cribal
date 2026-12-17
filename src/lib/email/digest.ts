@@ -10,12 +10,13 @@ import { categoryLabel } from '../categories'
 import { isClosingInPast, formatClosingDateTime } from '../dates'
 import { isOpportunityActive } from '../opportunities/active'
 import { opportunityPedido, type PedidoFields } from '../opportunities/opportunity-labels'
+import { withFallbackBuyers } from '../opportunities/buyer'
 import { loadPedidoItemNames } from '../opportunities/pedido-items'
 import { closingColor, closingLabel } from '@/lib/closing-label'
 import { isClosingToday } from '@/lib/urgency-utils'
 
 import { plural, pluralWord } from '@/lib/text/plural'
-import { formatRelativeTime, repairCutText, SUMMARY_MAX_CHARS, truncateAtWord } from '../format'
+import { formatRelativeTime, truncateAtWord, truncateSummary } from '../format'
 import { getSiteUrl } from '@/lib/site-url'
 import { lastDigestAt, loadDigestResults, type DigestResult } from '@/lib/award-followup/notices'
 import { digestSendLogLine, digestSkipLogLine, shouldSendDigest, type DigestDecision, type DigestRuleInput } from './digest-rules'
@@ -177,7 +178,8 @@ function byClosingThenScore(
 
 function renderUrgentItem(opp: Opportunity, itemNames: Map<string, string[]>, now: Date): string {
   const closing = opp.closingDate ? escapeHtml(formatClosingDateTime(opp.closingDate)) : ''
-  const organismo = opp.organismo ? escapeHtml(opp.organismo) : '—'
+  // No organismo (none stored and no fallback): the segment is left out, never "— ·".
+  const organismo = opp.organismo?.trim() ? escapeHtml(opp.organismo.trim()) : ''
   const countdown = opp.closingDate ? escapeHtml(closingLabel(opp.closingDate, now)) : ''
   const meta = [organismo, closing, `Puntaje ${opp.score}`].filter(Boolean).join(' · ')
   return `
@@ -222,7 +224,7 @@ function renderRelevantCard(opp: Opportunity, itemNames: Map<string, string[]>, 
   const badge = scoreBadgeColors(opp.score)
   const categoryText = categoryLabel(opp.category)
   const category = categoryText ? escapeHtml(truncateAtWord(categoryText, CATEGORY_CHIP_MAX)) : ''
-  const summary = opp.summary ? escapeHtml(repairCutText(opp.summary, SUMMARY_MAX_CHARS)) : ''
+  const summary = opp.summary ? escapeHtml(truncateSummary(opp.summary)) : ''
   const play = opp.recommendedPlay ? escapeHtml(opp.recommendedPlay) : ''
   const organismo = opp.organismo ? escapeHtml(opp.organismo) : ''
   const countdown = opp.closingDate ? escapeHtml(closingLabel(opp.closingDate, now)) : ''
@@ -301,6 +303,7 @@ function renderResultsSection(results: readonly DigestResult[]): string {
       (r) => `
         <div style="padding:8px 0;border-top:1px solid #e0f2fe;font-size:14px;color:#0c1e3c;">
           <a href="${fichaHref(r.opportunityId)}" target="_blank" style="color:#0c1e3c;text-decoration:none;">${escapeHtml(r.text)}</a>
+          ${r.organismo ? `<div style="font-size:12px;color:#64748b;margin-top:2px;">${escapeHtml(r.organismo)}</div>` : ''}
         </div>`
     )
     .join('')
@@ -415,7 +418,7 @@ function urgentTextLines(urgent: Opportunity[], itemNames: Map<string, string[]>
   for (const opp of [...urgent].sort(byClosingThenScore)) {
     const closing = opp.closingDate ? formatClosingDateTime(opp.closingDate) : ''
     const countdown = opp.closingDate ? closingLabel(opp.closingDate, now) : ''
-    const meta = [opp.organismo ?? '—', closing, `Puntaje ${opp.score}`].filter(Boolean).join(' · ')
+    const meta = [opp.organismo?.trim() ?? '', closing, `Puntaje ${opp.score}`].filter(Boolean).join(' · ')
     lines.push(`- ${opportunityPedido(opp, itemNames.get(opp.id)).text}${countdown ? ` — ${countdown}` : ''}`)
     lines.push(`  ${meta}`)
     lines.push(`  Ver en Cribal: ${fichaHref(opp.id)}`)
@@ -431,6 +434,7 @@ function relevantTextLines(relevant: Opportunity[], itemNames: Map<string, strin
     const countdown = opp.closingDate ? closingLabel(opp.closingDate, now) : UNKNOWN_CLOSING_LABEL
     lines.push(`- ${opportunityPedido(opp, itemNames.get(opp.id)).text} — Puntaje ${opp.score} — ${countdown}`)
     if (opp.organismo) lines.push(`  ${opp.organismo}`)
+    if (opp.summary) lines.push(`  ${truncateSummary(opp.summary)}`)
     lines.push(`  Ver en Cribal: ${fichaHref(opp.id)}`)
     lines.push(`  Ver en ARCE: ${opp.url}`)
   }
@@ -442,6 +446,7 @@ function resultsTextLines(results: readonly DigestResult[]): string[] {
   const lines = [`RESULTADOS (${results.length})`]
   for (const r of results) {
     lines.push(`- ${r.text}`)
+    if (r.organismo) lines.push(`  ${r.organismo}`)
     lines.push(`  ${fichaHref(r.opportunityId)}`)
   }
   return lines
@@ -554,7 +559,10 @@ export async function prepareDigest(
   // in the email nor be counted. Unknown closing date → treated as open.
   // A call the user added by hand (OPP-MANUAL) is never "Relevante para postular":
   // they already know it. It still shows in "Próximos cierres" and "Resultados".
-  const relevant = savedOpportunities.filter((o) => o.source !== 'manual' && isOpportunityStillOpen(o, now))
+  // A missing organismo is taken from global_tenders / the raw feed (display only).
+  const relevant = await withFallbackBuyers(
+    savedOpportunities.filter((o) => o.source !== 'manual' && isOpportunityStillOpen(o, now))
+  )
   const relevantDropped = savedOpportunities.length - relevant.length
   if (relevantDropped > 0) {
     console.log(`[CRIBAL][EMAIL] descartadas_en_digest=${relevantDropped} (run ${runId})`)
@@ -564,7 +572,9 @@ export async function prepareDigest(
   // business day (today's closings go in the 09:00 "Cierran hoy" e-mail).
   // An opportunity already shown as relevant is not repeated.
   const shownIds = new Set(relevant.map((o) => o.id))
-  const urgentOpportunities = upcomingClosings(await getUrgentOpportunities(company.id, now), shownIds, now)
+  const urgentOpportunities = await withFallbackBuyers(
+    upcomingClosings(await getUrgentOpportunities(company.id, now), shownIds, now)
+  )
   // "Gestiones que vencen" of the calls being worked on (trusted dates, not marked).
   const gestiones = dueGestiones(await loadGestionSources(company.id), 'next', now)
   // "Resultados": opening records and adjudications found since the company's last digest.

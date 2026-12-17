@@ -174,8 +174,9 @@ export function scanFunctions(src: string): ScannedFunction[] {
 }
 
 export const CONTEXT_CALL = /\b(getRequestContext|getPageContext)\s*\(/
+// PAG1: authorizeBillingManager = requireOrgRole OWNER/ADMIN outside the admin view (billing/access.ts).
 export const GUARD_CALL =
-  /\b(requireCompanyAccess|tryCompanyAccess|getActiveCompanyScope|tryActiveCompanyScope|opportunityScope|nicheScope|requireOrgRole|requireOrgManager|listAccessibleCompanies)\s*\(/
+  /\b(requireCompanyAccess|tryCompanyAccess|getActiveCompanyScope|tryActiveCompanyScope|opportunityScope|nicheScope|requireOrgRole|requireOrgManager|authorizeBillingManager|listAccessibleCompanies)\s*\(/
 export const PLATFORM_CALL = /\b(requirePlatformAdmin|isPlatformAdmin)\s*\(/
 
 export interface EntryVerdict {

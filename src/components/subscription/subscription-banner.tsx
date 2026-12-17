@@ -3,7 +3,14 @@ import type { SubscriptionBanner as BannerState } from '@/lib/subscriptions/disp
 import { cn } from '@/lib/cn'
 
 /** Trial ending / plan read-only banner at the top of the dashboard. */
-export function SubscriptionBanner({ banner }: { banner: BannerState }) {
+export function SubscriptionBanner({
+  banner,
+  subscribeHref = null,
+}: {
+  banner: BannerState
+  /** PAG1: with card billing on, the organization's managers get "Suscribirme". */
+  subscribeHref?: string | null
+}) {
   const expired = banner.kind === 'expired'
   return (
     <div
@@ -16,6 +23,11 @@ export function SubscriptionBanner({ banner }: { banner: BannerState }) {
       <i className={cn('ti text-base', expired ? 'ti-lock' : 'ti-clock')} aria-hidden />
       <span className="font-medium">{banner.message}</span>
       <span className="flex gap-3">
+        {subscribeHref && (
+          <Link href={subscribeHref} className="font-semibold text-[#0e7490] hover:underline">
+            Suscribirme
+          </Link>
+        )}
         <Link href="/precios" className="font-semibold text-[#0e7490] hover:underline">
           Ver planes
         </Link>

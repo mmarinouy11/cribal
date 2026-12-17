@@ -2,6 +2,7 @@ import { truncateAtWord } from '@/lib/format'
 import type { FailedTender, NicheCategory, Prisma, SignalStrength } from '@prisma/client'
 import { prisma } from '../db/prisma'
 import type { TenderItem } from '../scraper/arce-parser'
+import { opportunityPedido } from '../opportunities/opportunity-labels'
 
 /** A niche key groups failures by organismo + article code (or title fallback). */
 interface NicheGroup {
@@ -17,12 +18,6 @@ function tenderItemsFromJson(value: Prisma.JsonValue | null): TenderItem[] {
   ) as unknown as TenderItem[]
 }
 
-/** First tender item name for a failure, or null when there are no items. */
-function itemName(failure: FailedTender): string | null {
-  const items = tenderItemsFromJson(failure.tenderItems)
-  return items.find((i) => i.name)?.name ?? null
-}
-
 /** Collapse an organismo that repeats itself ("X · X" → "X"). */
 function cleanOrganismo(organismo: string): string {
   const parts = organismo
@@ -34,18 +29,29 @@ function cleanOrganismo(organismo: string): string {
 }
 
 
+const NICHE_TITLE_MAX_CHARS = 80
+
+type LabelFailure = Pick<FailedTender, 'title' | 'description' | 'objectDescription' | 'tenderItems'>
+
 /**
- * Build a readable niche label: "{object description} · {organismo}", falling
- * back to the item name, and only then to the raw feed title. The feed title
- * already contains the organismo, so it is used as-is without appending it again.
+ * Build a readable niche label: "{title} · {organismo}". The title follows the
+ * same rule as the opportunity titles (opportunityPedido, MAIL1.4): the object
+ * when it is not generic, else a useful description (not only "se adjunta
+ * imagen…"), else the items ("A, b y N ítems más"). Pure.
  */
-function buildLabel(topFailure: FailedTender, organismo: string): string {
+export function buildLabel(topFailure: LabelFailure, organismo: string): string {
   const org = cleanOrganismo(organismo)
-  const description = topFailure.objectDescription?.trim()
-  if (description) return `${truncateAtWord(description, 60)} · ${org}`
-  const item = itemName(topFailure)
-  if (item) return `${item} · ${org}`
-  return topFailure.title
+  const itemNames = tenderItemsFromJson(topFailure.tenderItems)
+    .map((item) => item.name)
+    .filter((name): name is string => Boolean(name))
+  const pedido = opportunityPedido(
+    { title: topFailure.title, organismo: org, description: topFailure.description, objectDescription: topFailure.objectDescription },
+    itemNames
+  )
+  // Items already read "A, b y N ítems más"; a text is re-cut shorter for the niche card.
+  const title = pedido.kind === 'items' ? pedido.text : truncateAtWord(pedido.full, NICHE_TITLE_MAX_CHARS)
+  if (!org || org === 'Sin organismo' || title.toLowerCase().includes(org.toLowerCase())) return title
+  return `${title} · ${org}`
 }
 
 /** NUCLEO is more favorable than ADYACENTE (FUERA never reaches a niche). */

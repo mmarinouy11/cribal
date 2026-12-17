@@ -2,6 +2,7 @@
 
 import { randomBytes } from 'crypto'
 import { revalidatePath } from 'next/cache'
+import { cleanInvoiceRef } from '@/lib/billing/invoice'
 import bcrypt from 'bcryptjs'
 import { RegistrationStatus, UserRole } from '@prisma/client'
 import { getRequestContext } from '@/lib/authz/request-context'
@@ -155,6 +156,32 @@ export async function manageSubscription(
       }
     })
     console.log(`[CRIBAL][SUBS] admin=${adminId} org=${org.id} ${operationLabel(operation)}`)
+    revalidatePath('/admin')
+  })
+}
+
+
+/**
+ * PAG1: "Marcar como emitida" — the e-factura of an approved card charge was
+ * issued by hand (until PAG2 issues them). Platform ADMIN only.
+ */
+export async function markInvoiceIssued(paymentId: string, reference: string): Promise<ActionResult> {
+  return runAction(async () => {
+    const adminId = await requireAdmin()
+    const ref = cleanInvoiceRef(reference)
+    if (!ref) throw new ActionError('INVALID', 'Escribí la referencia de la factura (hasta 80 caracteres).')
+    const payment = await prisma.billingPayment.findUnique({
+      where: { id: paymentId },
+      select: { id: true, status: true, invoiceStatus: true },
+    })
+    if (!payment) throw new NotFoundError('No encontramos ese pago.')
+    if (payment.status !== 'approved') throw new ActionError('INVALID', 'Ese pago no está aprobado.')
+    if (payment.invoiceStatus !== 'PENDING') throw new ActionError('INVALID', 'Esa factura ya estaba marcada.')
+    await prisma.billingPayment.update({
+      where: { id: payment.id },
+      data: { invoiceStatus: 'ISSUED', invoiceRef: ref, invoicedAt: new Date() },
+    })
+    console.log(`[CRIBAL][BILLING] factura emitida payment=${payment.id} ref=${ref} admin=${adminId}`)
     revalidatePath('/admin')
   })
 }

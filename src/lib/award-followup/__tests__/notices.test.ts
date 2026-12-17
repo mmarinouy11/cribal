@@ -14,7 +14,7 @@ import {
   type MorningCompany,
 } from '@/lib/email/morning'
 import { memorySendLog } from '@/lib/email/send-log'
-import { actaMissingText, actaNoticeKey, actaResultText, awardResultText } from '../notices'
+import { actaMissingText, actaNoticeKey, actaResultText, awardResultText, resultRef } from '../notices'
 
 const now = new Date('2026-12-10T12:00:00Z') // Thursday 10/12/2026 09:00 Montevideo
 
@@ -47,8 +47,8 @@ const closingSoon = {
   url: 'https://www.comprasestatales.gub.uy/consultas/detalle/id/2',
 } as unknown as Opportunity
 const results = [
-  { opportunityId: 'opp-7044', text: 'CD 7044/2026 · Se presentaron 4 oferentes' },
-  { opportunityId: 'opp-128', text: 'CD 128/2026 · Adjudicada: ganaste 1 de 3 ítems' },
+  { opportunityId: 'opp-7044', text: 'CD 7044/2026 · Se presentaron 4 oferentes', organismo: 'Corte Electoral' },
+  { opportunityId: 'opp-128', text: 'CD 128/2026 · Adjudicada: ganaste 1 de 3 ítems', organismo: null },
 ]
 
 test('digest "Resultados": after Próximos cierres, html and text; no section when empty', () => {
@@ -117,4 +117,26 @@ test('morning: the notice goes once per recipient and opportunity', async () => 
   for (const k of first.claimed) await log.release(k)
   assert.ok((await claimActaNotices(batch, log, now)).batch)
   assert.deepEqual(actaNoticeKey('compras@visuar.uy', 'x'), { recipient: 'compras@visuar.uy', kind: 'ACTA_MISSING:x', day: 'ONCE' })
+})
+
+test('MAIL1.4 results: "<Tipo> <número> · <título> · <estado>", the organismo on its own grey line', () => {
+  const opp = {
+    title: 'PFI - Comparación de precios 32026/2026 - Ministerio de Ganadería, Agricultura y Pesca | Dirección General de Secretaría',
+    tenderType: 'Otro',
+    organismo: 'Dirección General de Secretaría',
+    description: 'Ver adjunto',
+    objectDescription: 'Adquisición de semillas forrajeras',
+  }
+  assert.equal(
+    awardResultText(resultRef(opp), 'SIN_EFECTO', false, null),
+    'PFI - Comparación de precios 32026/2026 · Adquisición de semillas forrajeras · Sin efecto'
+  )
+  assert.equal(
+    resultRef({ ...opp, title: 'Compra Directa 7044/2026 - Corte Electoral | Corte Electoral', tenderType: 'Compra Directa' }),
+    'Compra Directa 7044/2026 · Adquisición de semillas forrajeras'
+  )
+  const html = buildDigestHtml([], [], [], company, '10 de diciembre', { now, results })
+  assert.ok(html.includes('color:#64748b;margin-top:2px;">Corte Electoral</div>'))
+  const text = buildDigestText([], [], [], company, '10 de diciembre', { now, results })
+  assert.ok(text.includes('- CD 7044/2026 · Se presentaron 4 oferentes\n  Corte Electoral\n'))
 })
