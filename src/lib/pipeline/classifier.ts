@@ -22,6 +22,8 @@ export interface ClassificationOutcome {
   // Opportunity ids that could not be classified (truncated / unparseable), so
   // the caller can mark the run PARTIAL and retry them next time.
   unclassifiedIds: string[]
+  /** USD of the model calls (logged by batchClassify). */
+  costUsd: number
 }
 
 const MODEL = 'claude-sonnet-4-6'
@@ -178,11 +180,11 @@ export async function classifyTenders(
   examples: UserExample[] = [],
   itemsByTenderId: Map<string, TenderItemsForMatch> = new Map()
 ): Promise<ClassificationOutcome> {
-  if (tenders.length === 0) return { results: [], unclassifiedIds: [] }
+  if (tenders.length === 0) return { results: [], unclassifiedIds: [], costUsd: 0 }
 
   const system = company.customAiPrompt ? `${SYSTEM_PROMPT}\n\n${company.customAiPrompt}` : SYSTEM_PROMPT
 
-  const { byId, unclassifiedIds } = await batchClassify<NormalizedTender, ClassificationResult>({
+  const { byId, unclassifiedIds, costUsd } = await batchClassify<NormalizedTender, ClassificationResult>({
     context: 'clasificación del pipeline',
     model: MODEL,
     system,
@@ -199,5 +201,5 @@ export async function classifyTenders(
     maxParallel: MAX_PARALLEL,
   })
 
-  return { results: [...byId.values()], unclassifiedIds }
+  return { results: [...byId.values()], unclassifiedIds, costUsd: costUsd ?? 0 }
 }

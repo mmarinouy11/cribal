@@ -22,6 +22,7 @@ import { montevideoStartOfTodayInstant } from '@/lib/dates'
 import { planStatusLabel } from '@/lib/plans'
 import { daysLeftLabel, montevideoDateInput } from '@/lib/subscriptions/display'
 import { SubscriptionManager } from '@/components/admin/subscription-manager'
+import { MANUAL_RUN_KIND } from '@/lib/opportunities/manual-add'
 
 const REGISTRATION_META: Record<RegistrationStatus, { label: string; className: string }> = {
   PENDING: { label: 'Pendiente', className: 'bg-amber-100 text-amber-700' },
@@ -67,9 +68,9 @@ export default async function AdminPage({ searchParams }: { searchParams: Search
         orderBy: { createdAt: 'desc' },
         include: { company: { select: { companyName: true } } },
       }),
-      prisma.run.findFirst({ orderBy: { startedAt: 'desc' } }),
+      prisma.run.findFirst({ where: { kind: { not: MANUAL_RUN_KIND } }, orderBy: { startedAt: 'desc' } }),
       prisma.opportunity.count(),
-      prisma.run.count({ where: { startedAt: { gte: startOfTodayInstant } } }),
+      prisma.run.count({ where: { kind: { not: MANUAL_RUN_KIND }, startedAt: { gte: startOfTodayInstant } } }),
     ]))
 
   // Organizations with their subscription (plans and trials).

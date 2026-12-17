@@ -7,6 +7,7 @@ import type { RequestContext } from '@/lib/authz/context-core'
 import { ForbiddenError, NO_ACCESS_MESSAGE, UnauthorizedError } from '@/lib/authz/errors'
 import { runPipeline, runPipelineAllCompanies } from '@/lib/pipeline'
 import { isMontevideoWeekday } from '@/lib/schedule'
+import { MANUAL_RUN_KIND } from '@/lib/opportunities/manual-add'
 
 // The pipeline calls external services (RSS, Claude, Resend), so keep this on
 // the Node.js runtime rather than the Edge runtime.
@@ -78,7 +79,8 @@ export async function GET(request: Request): Promise<NextResponse> {
 
   try {
     const scope = await getActiveCompanyScope(ctx, 'READ')
-    const where: Prisma.RunWhereInput = scopedWhere(scope)
+    // The synthetic run that owns manual additions is not an execution.
+    const where: Prisma.RunWhereInput = scopedWhere(scope, { kind: { not: MANUAL_RUN_KIND } })
     const runs = await prisma.run.findMany({ where, ...query })
     return NextResponse.json({ runs })
   } catch (error) {
