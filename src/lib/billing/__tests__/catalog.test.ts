@@ -55,3 +55,16 @@ test('formatMoney', () => {
   assert.equal(formatMoney(35.38, 'USD'), 'USD 35,38')
   assert.equal(formatMoney(1464, 'UYU'), '$ 1.464,00')
 })
+
+test('PAG1.3: the peso note follows the selected period, with that period\'s total', async () => {
+  const { confirmChargeNote } = await import('../display')
+  const fx = { rate: 41.572, date: '2026-12-17' }
+  const monthly = chargeAmount(35.38, 'UYU', fx)
+  const annual = chargeAmount(withVat(290, 0.22), 'UYU', fx)
+  assert.equal(
+    confirmChargeNote(monthly, 35.38, false, 'MONTHLY'),
+    'Con la cotización de hoy serían $ 1.470,82 por mes (USD 35,38 × cotización BCU del 17/12: $ 41,572). Antes de cada cobro recalculamos el monto en pesos con la cotización vigente.'
+  )
+  assert.match(confirmChargeNote(annual, 353.8, false, 'ANNUAL'), /^Con la cotización de hoy serían \$ 14\.708,17 por año \(USD 353,80 × /)
+  assert.match(confirmChargeNote(annual, 353.8, true, 'ANNUAL'), /^Hoy se cobran \$ 14\.708,17 \(USD 353,80 × cotización BCU del 17\/12: \$ 41,572\)\. Antes de cada cobro/)
+})

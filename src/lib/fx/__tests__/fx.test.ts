@@ -3,7 +3,7 @@
 import assert from 'node:assert/strict'
 import test from 'node:test'
 import { bcuClient, BcuError, parseQuotes, seriesRate, type BcuClient, type BcuQuote } from '../bcu-client'
-import { currentRateDecision, getCurrentRate, rateAgeDays, type RateStore, type StoredRate } from '../rates'
+import { changePct, currentRateDecision, fxMaxChangePct, getCurrentRate, rateAgeDays, screenRates, type RateStore, type StoredRate } from '../rates'
 import { fxSeries } from '../series'
 import { minusDays, runFxJob } from '../job'
 
@@ -129,4 +129,49 @@ test('fallback: today fails 3 times → the last stored rate is used; older than
   const stale = await getCurrentRate({ now: NOW, store: old, alert: false })
   assert.equal(stale.ok, false)
   assert.equal(stale.ok === false && stale.reason, 'stale')
+})
+
+test('suspicious rate: 415.72 after 41.572 is not stored nor used, and the admin gets both values', async () => {
+  const store = memoryStore([rate('2026-12-17', 41.572)])
+  const alerts: string[] = []
+  const result = await runFxJob({
+    client: flakyClient(0, [quote('2026-12-17', 41.572), quote('2026-12-18', 415.72)]),
+    store,
+    series: fxSeries(),
+    waits: [],
+    sleep: async () => undefined,
+    maxChangePct: 10,
+    alertSuspicious: async (i) => void alerts.push(`${i.previous.rate} → ${i.rate.rate} (${i.pct.toFixed(0)}%)`),
+  })
+  assert.equal(result.ok, true)
+  assert.deepEqual(result.saved, rate('2026-12-17', 41.572))
+  assert.equal(result.rejected.length, 1)
+  assert.deepEqual(alerts, ['41.572 → 415.72 (900%)'])
+  assert.equal(store.rows.some((r) => r.rate === 415.72), false)
+  const current = await getCurrentRate({ now: new Date('2026-12-18T13:00:00Z'), store, alert: false })
+  assert.deepEqual(current, { ok: true, rate: rate('2026-12-17', 41.572) })
+})
+
+test('a 3% move is stored and used; the cap is configurable (default 10%)', async () => {
+  const store = memoryStore([rate('2026-12-17', 41.572)])
+  const alerts: string[] = []
+  await runFxJob({
+    client: flakyClient(0, [quote('2026-12-18', 42.819)]),
+    store,
+    series: fxSeries(),
+    waits: [],
+    sleep: async () => undefined,
+    maxChangePct: 10,
+    alertSuspicious: async (i) => void alerts.push(String(i.rate.rate)),
+  })
+  assert.deepEqual(alerts, [])
+  const current = await getCurrentRate({ now: new Date('2026-12-18T13:00:00Z'), store, alert: false })
+  assert.deepEqual(current, { ok: true, rate: rate('2026-12-18', 42.819) })
+  assert.equal(Math.round(changePct(41.572, 42.819) * 10) / 10, 3)
+  assert.equal(fxMaxChangePct({}), 10)
+  assert.equal(fxMaxChangePct({ BILLING_FX_MAX_CHANGE_PCT: '15' }), 15)
+  // Each rate is compared with the last accepted one: a bad day in the middle does not poison the next.
+  const screened = screenRates(rate('2026-12-15', 41.8), [rate('2026-12-16', 4.18), rate('2026-12-17', 41.6)], 10)
+  assert.deepEqual(screened.accepted.map((r) => r.rate), [41.6])
+  assert.deepEqual(screened.rejected.map((r) => r.rate.rate), [4.18])
 })

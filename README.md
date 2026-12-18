@@ -259,6 +259,14 @@ en dólares (catálogo de PAG1, + IVA 22%) y se cobran en pesos:
   alerta y reintento en la corrida siguiente.
 - Scripts: `npm run fx:backfill -- --days 30` (carga histórica) y
   `npm run fx:check` (consulta el BCU y muestra la cotización vigente).
+- **Tope de variación** (PAG1.3): Mercado Pago acepta cualquier cambio de monto
+  (verificado en sandbox: +2%, +30% y ×3 sobre un preapproval), así que el
+  control es nuestro. `BILLING_FX_MAX_CHANGE_PCT` (default 10): una cotización
+  nueva que se aleja más que eso de la anterior guardada no se guarda ni se usa
+  (alerta con ambos valores); y el job de las 06:00 no hace el PUT si el monto
+  nuevo se aleja más que eso del actual en Mercado Pago (alerta y queda el
+  actual). En Socio solo cuenta la parte de la cotización: sumar o sacar
+  clientes nunca dispara el tope.
 - Restricciones de Mercado Pago al cambiar el monto: `MP_ACCESS_TOKEN=TEST-… MP_TEST_PAYER_EMAIL=… npm run billing:mp-amount-check`
   prueba +2%, +30% y ×3 sobre un preapproval de prueba (o uno autorizado con
   `MP_CHECK_PREAPPROVAL_ID`) e imprime cada respuesta completa.
@@ -275,8 +283,9 @@ BILLING_GRACE_DAYS=5             # días de acceso después de un cobro rechazad
 BILLING_FX_SERIES=USD_INTERBANK_BUY   # USD_INTERBANK_BUY | USD_INTERBANK_SELL | BCU:<código>:<TCC|TCV>
 BILLING_FX_MAX_AGE_DAYS=5        # días corridos: más vieja que esto, la cotización no se usa
 BILLING_FX_UPDATE_WINDOW_HOURS=48     # ventana antes del próximo cobro para actualizar el monto
+BILLING_FX_MAX_CHANGE_PCT=10     # % máximo de variación de cotización / monto; más que eso no se aplica y se alerta
 MP_ACCESS_TOKEN=APP_USR-...      # access token de Mercado Pago (TEST-... en sandbox)
 MP_WEBHOOK_SECRET=...            # clave secreta de las notificaciones (panel de Mercado Pago)
 MP_ENV=sandbox                   # sandbox | production
-MP_TEST_PAYER_EMAIL=...          # solo para npm run billing:mp-check (usuario de prueba comprador)
+MP_TEST_PAYER_EMAIL=...          # sandbox: comprador de prueba; con MP_ENV=sandbox el alta lo usa como payer_email (obligatorio)
 ```

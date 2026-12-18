@@ -80,6 +80,64 @@ export function quotePrice(
   return { plan, period, currency: 'USD', net, vat: round2(gross - net), gross, extraClients, launchPrice }
 }
 
+/**
+ * PAG1.3: what the annual plan saves against twelve monthly charges, net of
+ * VAT (the landing and /plan show the same numbers). Equivalent per month,
+ * yearly saving, free months and the rounded percentage.
+ */
+export interface AnnualSavings {
+  monthlyNet: number
+  annualNet: number
+  perMonthNet: number
+  savedNet: number
+  /** Saved months of the monthly price (2 for the base annual; 3.4 at the launch price). */
+  freeMonths: number
+  /** Rounded % of twelve monthly charges (17 for the base annual). */
+  pct: number
+  launchPrice: boolean
+}
+
+export function annualSavings(
+  plan: BillingPlan,
+  config: Pick<BillingConfig, 'launchPrice'>,
+  options: { clients?: number } = {}
+): AnnualSavings {
+  const noVat = { vatRate: 0, launchPrice: config.launchPrice }
+  const monthly = quotePrice(plan, 'MONTHLY', noVat, options)
+  const annual = quotePrice(plan, 'ANNUAL', noVat, options)
+  const yearOfMonths = monthly.net * 12
+  const savedNet = round2(yearOfMonths - annual.net)
+  return {
+    monthlyNet: monthly.net,
+    annualNet: annual.net,
+    perMonthNet: round2(annual.net / 12),
+    savedNet,
+    freeMonths: Math.round((savedNet / monthly.net) * 10) / 10,
+    pct: Math.round((savedNet / yearOfMonths) * 100),
+    launchPrice: annual.launchPrice,
+  }
+}
+
+/** "USD 29" / "USD 24,17": decimals only when needed. */
+function usdAmount(amount: number): string {
+  const whole = Number.isInteger(amount)
+  return `USD ${new Intl.NumberFormat('es-UY', { minimumFractionDigits: whole ? 0 : 2, maximumFractionDigits: 2 }).format(amount)}`
+}
+
+/** "Equivale a USD 24,17/mes · ahorrás USD 58 por año (2 meses gratis)". */
+export function annualSavingsLine(s: AnnualSavings): string {
+  const months = new Intl.NumberFormat('es-UY', { maximumFractionDigits: 1 }).format(s.freeMonths)
+  const free = s.freeMonths === 1 ? '1 mes gratis' : `${months} meses gratis`
+  return `Equivale a ${usdAmount(s.perMonthNet)}/mes · ahorrás ${usdAmount(s.savedNet)} por año (${free})`
+}
+
+/** "Ahorrás ~17%". */
+export function annualSavingsBadge(s: AnnualSavings): string {
+  return `Ahorrás ~${s.pct}%`
+}
+
+export const LAUNCH_PRICE_LABEL = 'Precio de lanzamiento'
+
 export interface FxUsed {
   rate: number
   /** The BCU quote day, "YYYY-MM-DD". */

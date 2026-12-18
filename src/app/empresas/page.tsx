@@ -12,6 +12,7 @@ import {
   SectionHeading,
 } from '@/components/landing/sections'
 import { PricingTable } from '@/components/landing/pricing-table'
+import { billingConfig } from '@/lib/billing/config'
 import { EMPRESAS_PAGE, ivaFaq } from '@/content/landing/copy'
 
 export const metadata: Metadata = {
@@ -47,7 +48,7 @@ export default function EmpresasPage() {
         <Section labelledBy="precios-empresa" className="bg-white">
           <SectionHeading id="precios-empresa">Plan Empresa</SectionHeading>
           <div className="mt-8">
-            <PricingTable audience="empresa" />
+            <PricingTable audience="empresa" launchPrice={billingConfig().launchPrice} />
           </div>
         </Section>
         <Faq items={ivaFaq()} />

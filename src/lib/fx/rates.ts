@@ -25,6 +25,55 @@ export function fxMaxAgeDays(env: Record<string, string | undefined> = process.e
   return Number.isFinite(n) && n > 0 ? n : 5
 }
 
+/** BILLING_FX_MAX_CHANGE_PCT (default 10): the largest move accepted between two rates, or two charges. */
+export function fxMaxChangePct(env: Record<string, string | undefined> = process.env): number {
+  const n = Number(env.BILLING_FX_MAX_CHANGE_PCT)
+  return Number.isFinite(n) && n > 0 ? n : 10
+}
+
+/** |next / previous − 1| in percent. */
+export function changePct(previous: number, next: number): number {
+  return previous > 0 ? Math.abs(next / previous - 1) * 100 : 0
+}
+
+/**
+ * PAG1.3: rates are taken in date order, each compared with the last accepted
+ * one (first: the newest stored). A move above maxPct is suspicious: it is not
+ * stored, so it is never used for a charge.
+ */
+export function screenRates(
+  previous: StoredRate | null,
+  rates: StoredRate[],
+  maxPct: number
+): { accepted: StoredRate[]; rejected: { rate: StoredRate; previous: StoredRate; pct: number }[] } {
+  const accepted: StoredRate[] = []
+  const rejected: { rate: StoredRate; previous: StoredRate; pct: number }[] = []
+  let reference = previous
+  for (const rate of [...rates].sort((a, b) => (a.date < b.date ? -1 : a.date > b.date ? 1 : 0))) {
+    const pct = reference ? changePct(reference.rate, rate.rate) : 0
+    if (reference && pct > maxPct) {
+      rejected.push({ rate, previous: reference, pct })
+      continue
+    }
+    accepted.push(rate)
+    reference = rate
+  }
+  return { accepted, rejected }
+}
+
+/** Alert the admin that a fetched rate was discarded as suspicious. */
+export async function alertSuspiciousRate(
+  item: { rate: StoredRate; previous: StoredRate; pct: number },
+  maxPct: number = fxMaxChangePct()
+): Promise<void> {
+  await sendAdminMailOnce(`fx_suspicious:${item.rate.series}:${item.rate.date}`, 'Cribal · Cotización BCU sospechosa descartada', [
+    `Serie ${item.rate.series}: el BCU publicó ${item.rate.rate} para el ${item.rate.date}.`,
+    `La cotización anterior guardada es ${item.previous.rate} (${item.previous.date}): varía ${item.pct.toFixed(1)}%, más que el tope de ${maxPct}% (BILLING_FX_MAX_CHANGE_PCT).`,
+    'No se guardó ni se usa para cobros: los montos siguen con la última cotización válida.',
+    'Revisala con npm run fx:check; si es correcta, subí el tope y volvé a correr npm run fx:backfill.',
+  ]).catch((error: unknown) => console.error('[CRIBAL][FX] No se pudo enviar la alerta:', error))
+}
+
 /** Calendar days from a quote day to today's Montevideo day. */
 export function rateAgeDays(date: string, now: Date): number {
   const today = Date.parse(`${montevideoDay(now)}T00:00:00Z`)

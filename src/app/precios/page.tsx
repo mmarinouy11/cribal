@@ -4,6 +4,7 @@ import { LandingAnalytics } from '@/components/landing/analytics'
 import { LandingJsonLd } from '@/components/landing/json-ld'
 import { Faq, LandingFooter, Section, SectionHeading } from '@/components/landing/sections'
 import { PricingTable } from '@/components/landing/pricing-table'
+import { billingConfig } from '@/lib/billing/config'
 import { ContactForm } from '@/components/landing/contact-form'
 import { ivaFaq, SEO } from '@/content/landing/copy'
 
@@ -32,7 +33,7 @@ export default function PreciosPage() {
             Precios
           </h1>
           <div className="mt-8">
-            <PricingTable />
+            <PricingTable launchPrice={billingConfig().launchPrice} />
           </div>
         </Section>
 

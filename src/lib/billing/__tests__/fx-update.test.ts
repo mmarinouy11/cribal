@@ -5,6 +5,7 @@ import test from 'node:test'
 import { convertCharge, round2, withVat } from '../catalog'
 import type { BillingConfig } from '../config'
 import {
+  chargeChangePct,
   fxUpdateDecision,
   fxUpdateWindowHours,
   runFxAmountUpdate,
@@ -54,6 +55,7 @@ function target(over: Partial<FxUpdateTarget> = {}): FxUpdateTarget {
     amount: 1500,
     amountUsd: 35.38,
     clientsNow: 1,
+    lastFxRate: null,
     ...over,
   }
 }
@@ -75,6 +77,7 @@ function harness(opts: {
   const puts: { id: string; amount: number | undefined; currency: string | undefined }[] = []
   const saves: { id: string; data: FxUpdateSave }[] = []
   const failures: string[] = []
+  const blocked: string[] = []
   const noRate: CurrentRate[] = []
   let reject = opts.rejectPut ?? false
   const mp: MpClient = {
@@ -99,6 +102,7 @@ function harness(opts: {
   const deps: FxUpdateDeps = {
     now: NOW,
     windowHours: 48,
+    maxChangePct: 10,
     config,
     mp,
     currentRate: async () => opts.rate ?? { ok: true, rate: { date: '2026-12-16', rate: 43.512, series: 'USD_INTERBANK_BUY' } },
@@ -106,8 +110,9 @@ function harness(opts: {
     targets: async () => opts.targets,
     save: async (id, data) => void saves.push({ id, data }),
     alertFailure: async (t, detail) => void failures.push(`${t.id}: ${detail}`),
+    alertBlocked: async (t, detail) => void blocked.push(`${t.id}: ${detail}`),
   }
-  return { deps, puts, saves, failures, noRate, accept: () => (reject = false) }
+  return { deps, puts, saves, failures, blocked, noRate, accept: () => (reject = false) }
 }
 
 const pre = (id: string, next: string, amount: number): MpPreapproval => ({
@@ -204,4 +209,47 @@ test('payments: an approved peso charge records the USD price and rate; the mail
     'Plan Empresa · USD 35,38 (IVA incl.) · cotización BCU 16/12 $ 43,512 · cobrado $ 1.539,45'
   )
   assert.equal(approvedChargeLine({ plan: 'EMPRESA', amount: 35.38, currency: 'USD' }), null)
+})
+
+// PAG1.3: the cap on how much an amount may move (BILLING_FX_MAX_CHANGE_PCT, default 10).
+const rateOf = (value: number, date = '2026-12-18'): CurrentRate => ({ ok: true, rate: { date, rate: value, series: 'USD_INTERBANK_BUY' } })
+
+test('cap: a rate of 415.72 after 41.572 (×10) → no PUT, amount kept, admin alerted', async () => {
+  const current = convertCharge(35.38, 41.572) // 1470.82
+  const h = harness({
+    targets: [target({ amount: current, lastFxRate: 41.572 })],
+    preapprovals: { 'pre-1': pre('pre-1', in_(30), current) },
+    rate: rateOf(415.72),
+  })
+  const result = await runFxAmountUpdate(h.deps)
+  assert.equal(h.puts.length, 0)
+  assert.equal(h.saves.length, 0)
+  assert.equal(result.blocked, 1)
+  assert.equal(h.blocked.length, 1)
+  assert.match(h.blocked[0], /sub-1: 1470\.82 → 14708\.17 UYU \(900\.0% > 10%/)
+})
+
+test('cap: a 3% move is applied', async () => {
+  const current = convertCharge(35.38, 41.572)
+  const h = harness({
+    targets: [target({ amount: current, lastFxRate: 41.572 })],
+    preapprovals: { 'pre-1': pre('pre-1', in_(30), current) },
+    rate: rateOf(42.819), // +3%
+  })
+  const result = await runFxAmountUpdate(h.deps)
+  assert.deepEqual(h.puts, [{ id: 'pre-1', amount: convertCharge(35.38, 42.819), currency: 'UYU' }])
+  assert.deepEqual([result.updated, result.blocked], [1, 0])
+})
+
+test('cap: Socio extras do not count — 5 → 8 clients (+37%) at the same rate is applied; only the rate share is capped', async () => {
+  const current = convertCharge(120.78, 41.572)
+  const socio = target({ plan: 'SOCIO', amount: current, amountUsd: 120.78, lastFxRate: 41.572, clientsNow: 8 })
+  const h = harness({ targets: [socio], preapprovals: { 'pre-1': pre('pre-1', in_(30), current) }, rate: rateOf(41.572) })
+  await runFxAmountUpdate(h.deps)
+  assert.deepEqual(h.puts, [{ id: 'pre-1', amount: convertCharge(withVat(99 + 3 * 15, 0.22), 41.572), currency: 'UYU' }])
+  assert.equal(chargeChangePct(socio, current, 99999, 41.572), 0)
+  // The rate jumping 20% is still blocked for Socio.
+  const jump = harness({ targets: [socio], preapprovals: { 'pre-1': pre('pre-1', in_(30), current) }, rate: rateOf(49.886) })
+  const result = await runFxAmountUpdate(jump.deps)
+  assert.deepEqual([jump.puts.length, result.blocked], [0, 1])
 })

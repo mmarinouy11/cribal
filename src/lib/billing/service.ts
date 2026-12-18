@@ -65,9 +65,57 @@ export function returnUrl(siteUrl: string): string {
   return `${siteUrl.replace(/\/+$/, '')}/plan?mp=return`
 }
 
+export const MISSING_TEST_PAYER_MESSAGE = 'Falta MP_TEST_PAYER_EMAIL para probar en sandbox.'
+
+/**
+ * PAG1.4: the preapproval's payer_email. Production: the Cribal user's e-mail.
+ * Sandbox: the test buyer (MP_TEST_PAYER_EMAIL) — Mercado Pago rejects a real
+ * payer against a test collector. The billing row keeps the user's e-mail
+ * (our own notices go there).
+ */
+export function mpPayerEmail(config: Pick<BillingConfig, 'mpEnv' | 'testPayerEmail'>, userEmail: string): string {
+  if (config.mpEnv === 'production') return userEmail
+  if (!config.testPayerEmail) throw new ActionError('INVALID', MISSING_TEST_PAYER_MESSAGE)
+  return config.testPayerEmail
+}
+
+function mpBodyField(body: unknown, key: 'message' | 'cause'): unknown {
+  return typeof body === 'object' && body !== null ? (body as Record<string, unknown>)[key] : undefined
+}
+
+/** Mercado Pago's own message of an error answer, if any. */
+export function mpErrorMessage(error: MpApiError): string | null {
+  const message = mpBodyField(error.body, 'message')
+  if (typeof message === 'string' && message.trim()) return message.trim()
+  if (typeof error.body === 'string' && error.body.trim()) return error.body.trim().slice(0, 300)
+  return null
+}
+
+/** The log line of a failure: status, message and cause (when Mercado Pago sends one). */
 function errorText(error: unknown): string {
-  if (error instanceof MpApiError) return `${error.status} ${JSON.stringify(error.body)}`
+  if (error instanceof MpApiError) {
+    const message = mpErrorMessage(error)
+    const cause = mpBodyField(error.body, 'cause')
+    const parts = [`HTTP ${error.status}`]
+    if (message) parts.push(`message="${message}"`)
+    if (cause !== undefined && cause !== null) parts.push(`cause=${JSON.stringify(cause)}`)
+    if (!message && cause == null) parts.push(JSON.stringify(error.body))
+    return parts.join(' ')
+  }
   return error instanceof Error ? error.message : String(error)
+}
+
+/**
+ * PAG1.4: what the payer reads when the subscription cannot be created. A 4xx
+ * is Mercado Pago refusing it: its message is shown. Only a 5xx, a timeout or
+ * a network error is "try again in a few minutes".
+ */
+export function subscribeFailureMessage(error: unknown): string {
+  if (error instanceof MpApiError && error.status >= 400 && error.status < 500) {
+    const message = mpErrorMessage(error)
+    return message ? `Mercado Pago rechazó la suscripción: ${message}` : 'Mercado Pago rechazó la suscripción.'
+  }
+  return MP_UNAVAILABLE_MESSAGE
 }
 
 /** The organization's plan, its client count and the quote for a period. */
@@ -110,6 +158,8 @@ export async function startSubscription(
   input: StartSubscriptionInput
 ): Promise<{ id: string; checkoutUrl: string }> {
   if (!deps.config.enabled) throw new ActionError('INVALID', BILLING_DISABLED_MESSAGE)
+  // Sandbox needs the test buyer: fail before touching the database or Mercado Pago.
+  const payerEmail = mpPayerEmail(deps.config, input.payerEmail)
   const org = await prisma.organization.findUnique({
     where: { id: input.organizationId },
     select: {
@@ -159,7 +209,7 @@ export async function startSubscription(
       preapprovalInput({
         quote,
         charge,
-        payerEmail: input.payerEmail,
+        payerEmail,
         reference: externalReference(input.companyId, row.id),
         startDate,
         backUrl: returnUrl(deps.siteUrl),
@@ -178,7 +228,7 @@ export async function startSubscription(
   } catch (error) {
     await prisma.billingSubscription.delete({ where: { id: row.id } }).catch(() => undefined)
     console.error(`${BILLING_TAG} No se pudo crear la suscripción en Mercado Pago org=${org.id}: ${errorText(error)}`)
-    throw new ActionError('FAILED', MP_UNAVAILABLE_MESSAGE)
+    throw new ActionError('FAILED', subscribeFailureMessage(error))
   }
 }
 
