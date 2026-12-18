@@ -29,7 +29,7 @@ export async function runDailyBilling(): Promise<BillingJobSummary | null> {
   if (!deps.config.enabled) return null
   const summary = await runBillingJob(deps)
   console.log(
-    `[CRIBAL][BILLING] job diario: reintentos=${summary.retried} activadas=${summary.activated} vencidas=${summary.expired} canceladas=${summary.canceled} errores=${summary.errors}`
+    `[CRIBAL][BILLING] job diario: sincronizadas=${summary.synced} reintentos=${summary.retried} activadas=${summary.activated} vencidas=${summary.expired} canceladas=${summary.canceled} errores=${summary.errors}`
   )
   return summary
 }

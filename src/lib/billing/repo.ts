@@ -32,6 +32,8 @@ export interface BillingRepo {
   organizationSubscriptions(organizationId: string): Promise<BillingSubRecord[]>
   /** Organizations with at least one card subscription that is not pending. */
   billedOrganizationIds(): Promise<string[]>
+  /** PAG1.5: subscriptions to re-read from Mercado Pago (pending or authorized, with a preapproval). */
+  syncableSubscriptionIds(): Promise<string[]>
 
   paymentStatus(providerPaymentId: string): Promise<string | null>
   /** Insert or update by providerPaymentId; returns the row id. */
@@ -174,6 +176,18 @@ export const prismaBillingRepo: BillingRepo = {
       })
     )
     return rows.map((r) => r.organizationId)
+  },
+
+  async syncableSubscriptionIds() {
+    // Cross-tenant by design (the daily job): ids only.
+    const rows = await runUnscoped('billing job: subscriptions to sync with Mercado Pago', () =>
+      prisma.billingSubscription.findMany({
+        where: { status: { in: ['pending', 'authorized'] }, providerSubscriptionId: { not: null } },
+        orderBy: { createdAt: 'asc' },
+        select: { id: true },
+      })
+    )
+    return rows.map((r) => r.id)
   },
 
   async paymentStatus(providerPaymentId) {

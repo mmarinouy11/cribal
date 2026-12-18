@@ -100,3 +100,27 @@ test('sync: unknown subscription → null; no preapproval yet → nothing to do'
   const result = await syncSubscriptionFromMp(d, 'sub-2')
   assert.deepEqual([result?.preapprovalId, result?.changes.length], [null, 0])
 })
+
+test('throttle: a pending checkout is synced after a minute, then at most every 30 s', async () => {
+  const { shouldSyncPending } = await import('../sync')
+  const created = new Date('2027-02-20T12:00:00Z')
+  const at = (s: number) => new Date(created.getTime() + s * 1000)
+  const sub = { status: 'pending', providerSubscriptionId: PRE, createdAt: created }
+  assert.equal(shouldSyncPending(sub, at(59), undefined), false)
+  assert.equal(shouldSyncPending(sub, at(60), undefined), true)
+  assert.equal(shouldSyncPending(sub, at(80), at(60).getTime()), false)
+  assert.equal(shouldSyncPending(sub, at(90), at(60).getTime()), true)
+  assert.equal(shouldSyncPending({ ...sub, status: 'authorized' }, at(600), undefined), false)
+  assert.equal(shouldSyncPending({ ...sub, providerSubscriptionId: null }, at(600), undefined), false)
+})
+
+test('daily job: re-reads pending and authorized subscriptions first (webhook backup)', async () => {
+  const { runBillingJob } = await import('../processor')
+  const repo = memoryRepo({ subs: [pending(), pending({ id: 'sub-x', status: 'cancelled', providerSubscriptionId: 'pre-x' })] })
+  const mp = fakeMp({ preapprovals: { [PRE]: authorized } })
+  const { d } = deps(repo, mp)
+  const summary = await runBillingJob(d)
+  assert.equal(summary.synced, 1)
+  assert.equal(repo.subs.get('sub-1')?.status, 'authorized')
+  assert.equal(repo.subs.get('sub-x')?.status, 'cancelled')
+})

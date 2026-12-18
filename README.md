@@ -233,6 +233,13 @@ La activación manual desde `/admin` sigue funcionando igual (queda marcada
   notificaciones sin procesar, activa las pruebas/cortesías cuya suscripción
   arrancó, vence (`EXPIRED`) lo impago pasado `BILLING_GRACE_DAYS` y cancela
   (`CANCELED`) lo cancelado al terminar el período pagado.
+- **Respaldo del webhook** (PAG1.5): no dependemos solo de la notificación.
+  Una suscripción pendiente creada hace más de un minuto se vuelve a leer de la
+  API de Mercado Pago al cargar `/plan` y mientras el pagador vuelve del checkout
+  (como máximo cada 30 s por suscripción); el job de las 09:00 relee todas las
+  pendientes y activas. Mismo código que el webhook, idempotente. A mano:
+  `npm run billing:sync` (dry-run), `npm run billing:sync -- --apply`,
+  `npm run billing:sync -- --sub <id> [--apply]`.
 - **Chequeo de la cuenta**: `MP_ACCESS_TOKEN=TEST-… MP_TEST_PAYER_EMAIL=… npm run billing:mp-check`
   crea dos preapprovals de prueba (mensual y anual, USD 35,38) e imprime id,
   estado e `init_point`, o el error completo (`BILLING_CHECK_CURRENCY=UYU` para

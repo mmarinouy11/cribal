@@ -240,6 +240,8 @@ export async function processEvent(deps: ProcessorDeps, eventId: string): Promis
 }
 
 export interface BillingJobSummary {
+  /** PAG1.5: subscriptions whose state changed when re-read from Mercado Pago. */
+  synced: number
   retried: number
   activated: number
   expired: number
@@ -248,13 +250,23 @@ export interface BillingJobSummary {
 }
 
 /**
- * Daily: retry unprocessed notifications, then per card-billed organization
+ * Daily: re-read every pending or authorized subscription from Mercado Pago
+ * (the webhook's backup, PAG1.5), retry unprocessed notifications, then per card-billed organization
  * apply billingJobDecision (activate at the start date, EXPIRED after the
  * grace days, CANCELED at the period end). Manual activations untouched.
  */
 export async function runBillingJob(deps: ProcessorDeps): Promise<BillingJobSummary> {
-  const summary: BillingJobSummary = { retried: 0, activated: 0, expired: 0, canceled: 0, errors: 0 }
+  const summary: BillingJobSummary = { synced: 0, retried: 0, activated: 0, expired: 0, canceled: 0, errors: 0 }
   const now = deps.now()
+  for (const id of await deps.repo.syncableSubscriptionIds()) {
+    try {
+      const result = await syncSubscriptionFromMp(deps, id)
+      if (result && result.changes.length > 0) summary.synced++
+    } catch (error) {
+      summary.errors++
+      console.error(`${TAG} sync sub=${id}: ${errorText(error)}`)
+    }
+  }
   for (const id of await deps.repo.pendingEventIds(new Date(now.getTime() - RETRY_WINDOW_MS))) {
     const result = await processEvent(deps, id)
     if (result === 'processed') summary.retried++
