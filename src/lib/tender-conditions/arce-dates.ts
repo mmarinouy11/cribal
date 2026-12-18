@@ -3,6 +3,7 @@ import type { StoredConditions } from './stored'
 import { reconcileOpening, sameWall } from './requirements'
 import { normalizeForQuote } from './verify'
 import { spanishNumber } from './value-check'
+import { isUyBusinessDay } from '@/lib/holidays-uy'
 
 // Dates of the pliego against ARCE's (applied when reading, so a prórroga in
 // ARCE moves them too; pure). A date that is ARCE's closing / opening is not
@@ -53,7 +54,7 @@ export function relativeRule(quote: string): RelativeRule | null {
 
 const pad = (n: number) => String(n).padStart(2, '0')
 
-/** A wall date ("YYYY-MM-DD") moved by N business days (Mon–Fri) or calendar days. Pure. */
+/** A wall date ("YYYY-MM-DD") moved by N business days (Mon–Fri, no UY holidays) or calendar days. Pure. */
 export function shiftWallDate(date: string, rule: RelativeRule): string {
   const [y, m, d] = date.slice(0, 10).split('-').map(Number)
   const day = new Date(Date.UTC(y, m - 1, d))
@@ -64,8 +65,7 @@ export function shiftWallDate(date: string, rule: RelativeRule): string {
     let left = rule.days
     while (left > 0) {
       day.setUTCDate(day.getUTCDate() + step)
-      const wd = day.getUTCDay()
-      if (wd !== 0 && wd !== 6) left--
+      if (isUyBusinessDay(day)) left--
     }
   }
   return `${day.getUTCFullYear()}-${pad(day.getUTCMonth() + 1)}-${pad(day.getUTCDate())}`

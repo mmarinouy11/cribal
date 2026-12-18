@@ -48,6 +48,8 @@ test('relative rules: business and calendar days, before / after the opening', (
   assert.equal(shiftWallDate('2026-12-21T11:00', { days: 5, unit: 'habiles', direction: 'before' }), '2026-12-14')
   assert.equal(shiftWallDate('2026-12-18', { days: 1, unit: 'habiles', direction: 'after' }), '2026-12-21')
   assert.equal(shiftWallDate('2026-12-21', { days: 10, unit: 'corridos', direction: 'after' }), '2026-12-31')
+  // UY holidays are not business days: 2 hábiles before Mon 28/12 skips Navidad (Fri 25/12).
+  assert.equal(shiftWallDate('2026-12-28', { days: 2, unit: 'habiles', direction: 'before' }), '2026-12-23')
 })
 
 test('1373339: questionsDeadline "5 días hábiles antes de la apertura" is Calculado, not "fuera de cita"', () => {
@@ -73,10 +75,10 @@ test('1373339: questionsDeadline "5 días hábiles antes de la apertura" is Calc
   // A wrong value from the model: the calculation wins.
   const wrong = conditions({ dates: { ...c.dates, questionsDeadline: { value: '2026-12-15', citation: cite(QUESTIONS_QUOTE, false) } } })
   assert.equal(applyArceDates(wrong, CONVENIO_ARCE).dates.questionsDeadline?.value, '2026-12-14')
-  // A prórroga in ARCE moves it.
+  // A prórroga in ARCE moves it (Navidad, Fri 25/12, is not a business day).
   assert.equal(
     applyArceDates(c, { closing: '2026-12-28T11:00', opening: '2026-12-28T11:00' }).dates.questionsDeadline?.value,
-    '2026-12-21'
+    '2026-12-18'
   )
   // Datos clave (no ARCE clarifications): the calculated date, verified, with its badge data.
   const fact = keyDataFacts(

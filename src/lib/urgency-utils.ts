@@ -2,14 +2,15 @@ import {
   montevideoToday,
   wallCivilDay,
   addCivilDays,
-  isCivilWeekend,
   isClosingInPast,
 } from '@/lib/dates'
+import { isUyBusinessDay } from '@/lib/holidays-uy'
 
 /**
- * Count business days (Mon–Fri) from tomorrow through the closing date, inclusive,
- * in Montevideo calendar days (never the runtime's local/UTC day). Closing today or
- * in the past returns 0. Client-safe (no DB).
+ * Count business days (Mon–Fri, skipping the Uruguay holidays in holidays-uy) from
+ * tomorrow through the closing date, inclusive, in Montevideo calendar days (never
+ * the runtime's local/UTC day). A closing on a holiday does not count that day.
+ * Closing today or in the past returns 0. Client-safe (no DB).
  */
 export function getBusinessDaysUntilClosing(closingDate: Date, now: Date = new Date()): number {
   const today = montevideoToday(now)
@@ -20,7 +21,7 @@ export function getBusinessDaysUntilClosing(closingDate: Date, now: Date = new D
   let cursor = today
   while (cursor.getTime() < target.getTime()) {
     cursor = addCivilDays(cursor, 1)
-    if (!isCivilWeekend(cursor)) count += 1
+    if (isUyBusinessDay(cursor)) count += 1
   }
   return count
 }

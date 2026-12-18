@@ -2,8 +2,8 @@ import { addCivilDays, formatClosingDayMonth, formatClosingTime, isClosingInPast
 import { getBusinessDaysUntilClosing, urgencyLevel, URGENCY_META, type UrgencyKey } from '@/lib/urgency-utils'
 
 // THE closing label of the app and of every e-mail (subjects, bodies, lists,
-// ficha). Montevideo calendar and business days (Mon–Fri; the project's
-// business-day count has no holiday calendar). Never "0 días" nor "1 día":
+// ficha). Montevideo calendar and business days (Mon–Fri minus the Uruguay
+// holidays in lib/holidays-uy). Never "0 días" nor "1 día":
 //  - closed                    → "Cerró el dd/mm"
 //  - today, still open         → "Cierra hoy · HH:mm"
 //  - tomorrow (calendar)       → "Cierra mañana · HH:mm"
