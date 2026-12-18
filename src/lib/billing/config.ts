@@ -21,6 +21,11 @@ export interface BillingConfig {
   launchPrice: boolean
   graceDays: number
   mpEnv: MpEnv
+  /**
+   * MP_TEST_PAYER_EMAIL: in sandbox Mercado Pago only accepts a test buyer as
+   * the payer ("Both payer and collector must be real or test users").
+   */
+  testPayerEmail: string | null
 }
 
 type Env = Record<string, string | undefined>
@@ -44,6 +49,7 @@ export function billingConfig(env: Env = process.env): BillingConfig {
     launchPrice: flag(env.BILLING_LAUNCH_PRICE),
     graceDays: Math.round(number(env.BILLING_GRACE_DAYS, 5)),
     mpEnv: (env.MP_ENV ?? '').trim().toLowerCase() === 'production' ? 'production' : 'sandbox',
+    testPayerEmail: env.MP_TEST_PAYER_EMAIL?.trim() || null,
   }
 }
 

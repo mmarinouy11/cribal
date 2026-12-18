@@ -287,5 +287,5 @@ BILLING_FX_MAX_CHANGE_PCT=10     # % máximo de variación de cotización / mont
 MP_ACCESS_TOKEN=APP_USR-...      # access token de Mercado Pago (TEST-... en sandbox)
 MP_WEBHOOK_SECRET=...            # clave secreta de las notificaciones (panel de Mercado Pago)
 MP_ENV=sandbox                   # sandbox | production
-MP_TEST_PAYER_EMAIL=...          # solo para npm run billing:mp-check (usuario de prueba comprador)
+MP_TEST_PAYER_EMAIL=...          # sandbox: comprador de prueba; con MP_ENV=sandbox el alta lo usa como payer_email (obligatorio)
 ```

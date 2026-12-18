@@ -335,3 +335,44 @@ test('BILLING_ENABLED=false: no subscription can be created (before any database
   assert.equal(billingConfig({}).enabled, false)
   assert.equal(billingConfig({ BILLING_ENABLED: 'true' }).enabled, true)
 })
+
+// PAG1.4: the sandbox payer and Mercado Pago's refusals.
+test('payer: sandbox uses MP_TEST_PAYER_EMAIL; production the Cribal user\'s e-mail; sandbox without it → clear error', async () => {
+  const { mpPayerEmail, MISSING_TEST_PAYER_MESSAGE } = await import('../service')
+  const sandbox = billingConfig({ MP_ENV: 'sandbox', MP_TEST_PAYER_EMAIL: ' test_user_123@testuser.com ' })
+  assert.equal(mpPayerEmail(sandbox, 'duena@empresa.uy'), 'test_user_123@testuser.com')
+  const production = billingConfig({ MP_ENV: 'production', MP_TEST_PAYER_EMAIL: 'test_user_123@testuser.com' })
+  assert.equal(mpPayerEmail(production, 'duena@empresa.uy'), 'duena@empresa.uy')
+  assert.throws(
+    () => mpPayerEmail(billingConfig({ MP_ENV: 'sandbox' }), 'duena@empresa.uy'),
+    (error: unknown) => error instanceof ActionError && error.message === MISSING_TEST_PAYER_MESSAGE
+  )
+  assert.equal(MISSING_TEST_PAYER_MESSAGE, 'Falta MP_TEST_PAYER_EMAIL para probar en sandbox.')
+})
+
+test('a 400 from Mercado Pago shows its message; 5xx and network errors keep "probá de nuevo"', async () => {
+  const { subscribeFailureMessage, MP_UNAVAILABLE_MESSAGE } = await import('../service')
+  const { MpApiError } = await import('../mp-client')
+  const refused = new MpApiError(400, {
+    message: 'Both payer and collector must be real or test users',
+    error: 'bad_request',
+    status: 400,
+    cause: [{ code: 'payer_collector_mismatch', description: 'Both payer and collector must be real or test users' }],
+  })
+  assert.equal(subscribeFailureMessage(refused), 'Mercado Pago rechazó la suscripción: Both payer and collector must be real or test users')
+  assert.equal(subscribeFailureMessage(new MpApiError(422, {})), 'Mercado Pago rechazó la suscripción.')
+  assert.equal(subscribeFailureMessage(new MpApiError(503, { message: 'Service unavailable' })), MP_UNAVAILABLE_MESSAGE)
+  assert.equal(subscribeFailureMessage(new Error('The operation was aborted due to timeout')), MP_UNAVAILABLE_MESSAGE)
+})
+
+test('sandbox sign-up without MP_TEST_PAYER_EMAIL fails before touching Mercado Pago', async () => {
+  const mp = fakeMp()
+  await assert.rejects(
+    startSubscription(
+      { mp: mp.client, config: { ...config, mpEnv: 'sandbox', testPayerEmail: null }, now: NOW, siteUrl: 'https://cribal.uy', currentRate: async () => ({ ok: false, reason: 'none', last: null }) },
+      { organizationId: ORG, companyId: COMPANY, period: 'MONTHLY', payerEmail: 'duena@empresa.uy' }
+    ),
+    (error: unknown) => error instanceof ActionError
+  )
+  assert.equal(mp.updates.length, 0)
+})
