@@ -1,7 +1,7 @@
 import 'dotenv/config'
 import { prisma } from '../db/prisma'
 import { bcuClient } from '../fx/bcu-client'
-import { fetchRates, minusDays } from '../fx/job'
+import { fetchRates, minusDays, saveScreened } from '../fx/job'
 import { prismaRateStore } from '../fx/rates'
 import { fxSeries } from '../fx/series'
 
@@ -18,8 +18,10 @@ async function main(): Promise<void> {
   const to = await client.lastClosingDate()
   const from = minusDays(to, days)
   const rates = await fetchRates({ client, series }, from, to)
-  const saved = await prismaRateStore.save(rates)
-  console.log(`[CRIBAL][FX] ${series.name} (BCU ${series.bcuCode} ${series.field}) ${from} → ${to}: ${saved} día(s) guardado(s)`)
+  const { accepted, rejected } = await saveScreened({ store: prismaRateStore, series }, rates)
+  console.log(
+    `[CRIBAL][FX] ${series.name} (BCU ${series.bcuCode} ${series.field}) ${from} → ${to}: ${accepted.length} día(s) guardado(s), ${rejected.length} sospechosa(s) descartada(s)`
+  )
   for (const r of rates.slice(-5)) console.log(`  ${r.date}  ${r.rate}`)
 }
 
