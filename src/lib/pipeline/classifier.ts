@@ -31,7 +31,12 @@ const BATCH_SIZE = 8
 const MAX_PARALLEL = 3
 const MAX_SUMMARY_CHARS = SUMMARY_MAX_CHARS
 
-const SYSTEM_PROMPT = `You evaluate Uruguayan public procurement tenders (ARCE) to decide whether each one is a real business opportunity for the configured company — whatever its line of business (products or services, any industry).
+/** Opening of the commercial angle of a tender that names a product / brand (CRIBA2.4). */
+export function namedProductAngle(product: string): string {
+  return `Verificá si sos distribuidor o revendedor autorizado de ${product}.`
+}
+
+export const SYSTEM_PROMPT = `You evaluate Uruguayan public procurement tenders (ARCE) to decide whether each one is a real business opportunity for the configured company — whatever its line of business (products or services, any industry).
 
 Use the \`classify_tenders\` tool to return exactly one classification per tender, copying each "opportunityId" exactly from the input.
 
@@ -40,6 +45,9 @@ For each tender:
 - "category": a SHORT label (1-4 words, in Spanish) naming what the tender is about — pick the company capability that best fits when one does, otherwise a short rubro of your own (e.g. "Aire acondicionado", "Mantenimiento edilicio", "Equipamiento médico"). Never "no relevante" and never an IT taxonomy unless the company itself is IT.
 - "summary": one short sentence in Spanish, at most ${MAX_SUMMARY_CHARS} characters, explaining the fit.
 - "recommendedPlay": concrete commercial angle in Spanish, empty string when the tender is not a fit.
+- "namedProduct": when the title or object names a specific product, brand or manufacturer (e.g. "SL Crimewall", "Fortinet", "licencias Microsoft"), that product/brand as written; otherwise an empty string.
+
+Named product, brand or manufacturer: do NOT score the tender down nor treat it as excluded for that reason alone — score it by fit as usual. Mention the named product/brand in "summary", and start "recommendedPlay" with "${namedProductAngle('<producto/marca>')}".
 
 When a tender has an "items" field, its title/description were generic and the real articles being bought are listed there — weigh those items (and their article codes) for the score and category, not just the title.`
 
@@ -56,8 +64,9 @@ const CLASSIFY_TOOL_SCHEMA: Anthropic.Tool.InputSchema = {
           category: { type: 'string' },
           summary: { type: 'string' },
           recommendedPlay: { type: 'string' },
+          namedProduct: { type: 'string' },
         },
-        required: ['opportunityId', 'score', 'category', 'summary', 'recommendedPlay'],
+        required: ['opportunityId', 'score', 'category', 'summary', 'recommendedPlay', 'namedProduct'],
         additionalProperties: false,
       },
     },
@@ -142,8 +151,20 @@ export function estimateClassificationCostUsd(
   return usd
 }
 
+/**
+ * The commercial angle with the named-product opening (CRIBA2.4): when the model
+ * reported a named product/brand and gave an angle that does not already start
+ * with the check, prepend it. No angle (not a fit) stays empty.
+ */
+export function withNamedProductAngle(recommendedPlay: string, namedProduct: string): string {
+  const play = recommendedPlay.trim()
+  const product = namedProduct.trim()
+  if (!product || !play || play.startsWith('Verificá si sos distribuidor o revendedor autorizado')) return play
+  return `${namedProductAngle(product)} ${play}`
+}
+
 /** Extract per-tender results from the tool input, tolerating partial objects. */
-function extractClassifications(input: unknown): IdentifiedResult<ClassificationResult>[] {
+export function extractClassifications(input: unknown): IdentifiedResult<ClassificationResult>[] {
   if (!input || typeof input !== 'object') return []
   const arr = (input as { classifications?: unknown }).classifications
   if (!Array.isArray(arr)) return []
@@ -163,7 +184,10 @@ function extractClassifications(input: unknown): IdentifiedResult<Classification
         score: typeof o.score === 'number' ? Math.max(0, Math.min(10, Math.round(o.score))) : 0,
         category: typeof o.category === 'string' ? o.category.trim() : '',
         summary,
-        recommendedPlay: typeof o.recommendedPlay === 'string' ? o.recommendedPlay : '',
+        recommendedPlay: withNamedProductAngle(
+          typeof o.recommendedPlay === 'string' ? o.recommendedPlay : '',
+          typeof o.namedProduct === 'string' ? o.namedProduct : ''
+        ),
       },
     })
   }

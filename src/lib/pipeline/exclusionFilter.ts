@@ -1,6 +1,7 @@
 import type { NormalizedTender } from './normalizer'
 import { compileTerms, findTerm, matchTokens } from '@/lib/text/keyword-match'
 import { applicableExclusion, tenderMatchText, type TenderMatchData } from './match-text'
+import { directPurchaseNamedSupplier, NAMED_SUPPLIER_REASON } from './named-supplier'
 
 // Base exclusion keywords: reject if ANY of these appear in title + description.
 export const BASE_EXCLUSION_KEYWORDS: string[] = [
@@ -48,6 +49,9 @@ export const BROADER_SCOPE_SIGNALS: string[] = [
   'soporte técnico',
 ]
 
+/** filterReason prefix of a direct purchase addressed to a named supplier (CRIBA2.4). */
+export const NAMED_SUPPLIER_PREFIX = 'Compra directa a proveedor determinado:'
+
 /** filterReason prefix of a call dropped by the company's own exclusions. */
 export const COMPANY_EXCLUSION_PREFIX = 'Exclusión de Configuración:'
 
@@ -57,8 +61,9 @@ export interface ExclusionFilterResult {
 }
 
 /**
- * Filter out generic noise (hardware, vehicles, medical supplies, …) and
- * specifically excluded products.
+ * Filter out direct purchases addressed to a named supplier (named-supplier.ts),
+ * generic noise (hardware, vehicles, medical supplies, …) and specifically
+ * excluded products.
  *
  * The base exclusion list is generic noise for most service companies, but it
  * must not fight a company's own focus: any base term that appears in the
@@ -105,6 +110,14 @@ export function filterExclusions(
   for (const tender of tenders) {
     const text = tenderMatchText(tender, itemsByTenderId.get(tender.tenderId))
     const haystack = [...text.object, ...text.items.flatMap((item) => ['#', ...item])]
+
+    // 0. A direct purchase addressed to a named supplier (CRIBA2.4): nobody else can win it.
+    const namedSupplier = directPurchaseNamedSupplier(tender.tenderType, text)
+    if (namedSupplier) {
+      console.log(`[CRIBAL][EXCLUSIONES] excluded reason=${NAMED_SUPPLIER_REASON} arceId=${tender.tenderId} match="${namedSupplier}"`)
+      rejected.push({ tender, reason: `${NAMED_SUPPLIER_PREFIX} "${namedSupplier}"` })
+      continue
+    }
 
     // 1. Base exclusion keywords.
     const matchedExclusion = applicableExclusion(baseExclusions, keywords, text)
