@@ -275,8 +275,10 @@ en dólares (catálogo de PAG1, + IVA 22%) y se cobran en pesos:
   actual). En Socio solo cuenta la parte de la cotización: sumar o sacar
   clientes nunca dispara el tope.
 - Restricciones de Mercado Pago al cambiar el monto: `MP_ACCESS_TOKEN=TEST-… MP_TEST_PAYER_EMAIL=… npm run billing:mp-amount-check`
-  prueba +2%, +30% y ×3 sobre un preapproval de prueba (o uno autorizado con
-  `MP_CHECK_PREAPPROVAL_ID`) e imprime cada respuesta completa.
+  prueba +2%, +30% y ×3 sobre un preapproval de prueba (o uno existente con
+  `-- --pre <id>` / `MP_CHECK_PREAPPROVAL_ID`), imprime cada respuesta y al
+  final SIEMPRE restaura el monto original. Para fijar un monto a mano:
+  `npm run billing:mp-amount-check -- --pre <id> --restore 1470.82`.
 - Las variables `BILLING_UYU_*` de PAG1 **ya no se usan** (se ignoran si
   quedaron definidas).
 
