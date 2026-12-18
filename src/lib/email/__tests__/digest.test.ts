@@ -96,7 +96,8 @@ test('digest content: CIERRA HOY, 24h times, Puntaje, Cribal links, no railway/r
   assert.ok(!/\b[01] d[ií]as?\b/i.test(html))
   // 24h times (HH:mm), never a 12-hour am/pm marker.
   assert.ok(html.includes('16:00'))
-  assert.ok(html.includes('30/11/2026 16:00')) // urgent card shows the full wall datetime
+  // The próximos-cierres gray line is "Organismo · Puntaje N", without the date.
+  assert.ok(!html.includes('30/11/2026 16:00'))
   assert.ok(!/\b[ap]\.?\s?m\.?/i.test(html), '12-hour am/pm marker leaked into email')
   // Countdown labels for the other two.
   assert.ok(html.includes('Cierra mañana · 12:00'))
