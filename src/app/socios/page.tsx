@@ -13,6 +13,7 @@ import {
   SectionHeading,
 } from '@/components/landing/sections'
 import { PricingTable } from '@/components/landing/pricing-table'
+import { billingConfig } from '@/lib/billing/config'
 import { SEO, SOCIO_TRIAL_CTA, SOCIOS_PAGE, socioFaq } from '@/content/landing/copy'
 
 export const metadata: Metadata = {
@@ -53,7 +54,7 @@ export default function SociosPage() {
         <Section labelledBy="precios-socios" className="bg-white">
           <SectionHeading id="precios-socios">Planes para socios</SectionHeading>
           <div className="mt-8">
-            <PricingTable audience="socio" />
+            <PricingTable audience="socio" launchPrice={billingConfig().launchPrice} />
           </div>
         </Section>
         <Faq items={socioFaq()} />

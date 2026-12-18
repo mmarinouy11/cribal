@@ -4,7 +4,13 @@ import type { BillingCycle } from '@prisma/client'
 import { prisma } from '@/lib/db/prisma'
 import { getActiveOrganization, getPageContext } from '@/lib/authz/request-context'
 import { billingConfig } from '@/lib/billing/config'
-import { chargeAmount, formatMoney, formatRate, formatUsdPrice, shortDay, PERIOD_LABEL, PLAN_LABEL, type FxUsed } from '@/lib/billing/catalog'
+import {
+  annualSavings,
+  annualSavingsBadge,
+  annualSavingsLine,
+  chargeAmount,
+  LAUNCH_PRICE_LABEL,
+  formatMoney, formatRate, formatUsdPrice, shortDay, PERIOD_LABEL, PLAN_LABEL, type FxUsed } from '@/lib/billing/catalog'
 import { billingPlanForKind, isLive, isOpenPending, subscriptionStartDate } from '@/lib/billing/start'
 import { organizationBillingPayments, organizationBillingSubscriptions } from '@/lib/billing/queries'
 import { accessUntil, MP_SUBSCRIPTIONS_URL, NO_RATE_MESSAGE, quoteForOrganization } from '@/lib/billing/service'
@@ -82,16 +88,21 @@ export default async function PlanPage({ searchParams }: { searchParams: { mp?: 
           PERIODS.map(async (period) => {
             const quote = await quoteForOrganization(org.id, period, config)
             const current = live?.plan === quote.plan && live.period === period
+            // PAG1.3: the annual card shows its savings, from the catalog (same numbers as the landing).
+            const savings = period === 'ANNUAL' ? annualSavings(quote.plan, config, { clients: quote.clients }) : null
             return {
               period,
               label: current ? `${PERIOD_LABEL[period]} (tu plan actual)` : PERIOD_LABEL[period],
               amountLabel: `${formatUsdPrice(quote.gross)} ${period === 'MONTHLY' ? 'por mes' : 'por año'} IVA incl.`,
               note: quoteNote(quote, config.vatRate),
+              savingsNote: savings ? annualSavingsLine(savings) : null,
+              badge: savings ? annualSavingsBadge(savings) : null,
+              launchLabel: quote.launchPrice ? LAUNCH_PRICE_LABEL : null,
               chargeNote:
                 config.currency === 'USD'
                   ? null
                   : fx
-                    ? confirmChargeNote(chargeAmount(quote.gross, config.currency, fx), quote.gross, chargesToday)
+                    ? confirmChargeNote(chargeAmount(quote.gross, config.currency, fx), quote.gross, chargesToday, period)
                     : NO_RATE_MESSAGE,
             }
           })

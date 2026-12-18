@@ -14,6 +14,12 @@ export interface PeriodOption {
   note: string | null
   /** PAG1.2: the peso amount with today's BCU rate ("Hoy se cobran $X (…)"). */
   chargeNote?: string | null
+  /** PAG1.3, annual: "Equivale a USD X/mes · ahorrás USD Y por año (N meses gratis)". */
+  savingsNote?: string | null
+  /** PAG1.3, annual: "Ahorrás ~17%". */
+  badge?: string | null
+  /** "Precio de lanzamiento" when the annual launch price applies. */
+  launchLabel?: string | null
 }
 
 /** "Suscribirme": pick the period, see the amount with VAT, go to Mercado Pago. */
@@ -69,8 +75,17 @@ export function SubscribeForm({
               period === option.period ? 'border-[#0e7490] bg-[#ecfeff] ring-1 ring-[#0e7490]' : 'border-[#e2e8f0] bg-white hover:border-[#94a3b8]'
             )}
           >
-            <span className="block text-sm font-semibold text-[#0c1e3c]">{option.label}</span>
+            <span className="flex flex-wrap items-center gap-1.5 text-sm font-semibold text-[#0c1e3c]">
+              {option.label}
+              {option.badge && (
+                <span className="rounded-full bg-emerald-50 px-2 py-0.5 text-[11px] font-medium text-emerald-700">{option.badge}</span>
+              )}
+              {option.launchLabel && (
+                <span className="rounded-full bg-[#fef3c7] px-2 py-0.5 text-[11px] font-medium text-[#92400e]">{option.launchLabel}</span>
+              )}
+            </span>
             <span className="mt-1 block text-sm text-[#0c1e3c]">{option.amountLabel}</span>
+            {option.savingsNote && <span className="mt-1 block text-xs font-medium text-emerald-700">{option.savingsNote}</span>}
             {option.note && <span className="mt-1 block text-xs text-[#64748b]">{option.note}</span>}
           </button>
         ))}

@@ -38,7 +38,6 @@ export function quoteNote(quote: PriceQuote & { clients?: number }, vatRate: num
         : `incluye hasta 5 clientes${quote.clients !== undefined ? ` (tenés ${quote.clients})` : ''}`
     )
   }
-  if (quote.launchPrice) parts.push('precio de lanzamiento')
   return parts.join(' · ')
 }
 
@@ -68,10 +67,12 @@ export const FX_RECALC_NOTE = 'Antes de cada cobro recalculamos el monto en peso
  * PAG1.2: the peso amount at the confirm step. Charged today: "Hoy se cobran
  * $X (…)"; the first charge later: "Con la cotización de hoy serían $X (…)".
  */
-export function confirmChargeNote(charge: ChargeAmount, grossUsd: number, chargesToday: boolean): string {
+export function confirmChargeNote(charge: ChargeAmount, grossUsd: number, chargesToday: boolean, period?: BillingCycle): string {
   if (!charge.fx) return chargesToday ? `Hoy se cobran ${chargeBreakdown(charge, grossUsd)}.` : ''
-  const lead = chargesToday ? 'Hoy se cobran' : 'Con la cotización de hoy serían'
-  return `${lead} ${chargeBreakdown(charge, grossUsd)}. ${FX_RECALC_NOTE}`
+  if (chargesToday) return `Hoy se cobran ${chargeBreakdown(charge, grossUsd)}. ${FX_RECALC_NOTE}`
+  // PAG1.3: the selected period's total in pesos ("… por año").
+  const each = period ? ` ${perPeriod(period)}` : ''
+  return `Con la cotización de hoy serían ${formatMoney(charge.amount, charge.currency)}${each} (${formatMoney(grossUsd, 'USD')} × cotización BCU del ${shortDay(charge.fx.date)}: ${formatRate(charge.fx.rate)}). ${FX_RECALC_NOTE}`
 }
 
 /** When the first charge happens, in a sentence. */

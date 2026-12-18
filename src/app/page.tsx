@@ -17,6 +17,7 @@ import {
   SectionHeading,
 } from '@/components/landing/sections'
 import { PricingTable } from '@/components/landing/pricing-table'
+import { billingConfig } from '@/lib/billing/config'
 import { NewsletterSection } from '@/components/landing/newsletter-section'
 import { LandingJsonLd } from '@/components/landing/json-ld'
 import { homeFaqGroups, SEO, sharedDifferentiators } from '@/content/landing/copy'
@@ -60,7 +61,7 @@ export default function LandingPage({ searchParams }: { searchParams?: SearchPar
         <Section labelledBy="precios" className="bg-white">
           <SectionHeading id="precios">Precios</SectionHeading>
           <div className="mt-8">
-            <PricingTable persona={persona} />
+            <PricingTable persona={persona} launchPrice={billingConfig().launchPrice} />
           </div>
         </Section>
 

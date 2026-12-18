@@ -9,7 +9,9 @@ import {
   PLANS,
   PRICING_COPY,
   planCompaniesLine,
+  planAnnualSavings,
   planPriceDisplay,
+  pricingHeadline,
   type Plan,
   type Audience,
   type BillingPeriod,
@@ -22,8 +24,9 @@ function ctaEvent(plan: Plan): string {
   return plan.audience === 'empresa' ? 'cta_company_click' : 'cta_partner_click'
 }
 
-function PlanCard({ plan, period, persona }: { plan: Plan; period: Period; persona?: Persona }) {
-  const price = planPriceDisplay(plan, period)
+function PlanCard({ plan, period, persona, launchPrice }: { plan: Plan; period: Period; persona?: Persona; launchPrice: boolean }) {
+  const price = planPriceDisplay(plan, period, launchPrice)
+  const savings = period === 'annual' ? planAnnualSavings(plan, launchPrice) : null
   return (
     <div
       className={cn(
@@ -33,17 +36,23 @@ function PlanCard({ plan, period, persona }: { plan: Plan; period: Period; perso
     >
       <div className="flex items-center justify-between gap-2">
         <h3 className="text-lg font-semibold text-[#0c1e3c]">{plan.name}</h3>
-        {plan.highlight && (
-          <span className="rounded-full bg-[#e0f2fe] px-2 py-0.5 text-[11px] font-medium text-[#0e7490]">
-            {PRICING_COPY.highlightLabel}
-          </span>
-        )}
+        <div className="flex flex-wrap justify-end gap-1">
+          {savings && (
+            <span className="rounded-full bg-emerald-50 px-2 py-0.5 text-[11px] font-medium text-emerald-700">{savings.badge}</span>
+          )}
+          {plan.highlight && (
+            <span className="rounded-full bg-[#e0f2fe] px-2 py-0.5 text-[11px] font-medium text-[#0e7490]">
+              {PRICING_COPY.highlightLabel}
+            </span>
+          )}
+        </div>
       </div>
       <p className="mt-1 text-sm text-[#64748b]">{plan.tagline}</p>
 
       <div className="mt-4">
         <div className="text-2xl font-bold text-[#0c1e3c]">{price.main}</div>
         {price.sub && <div className="mt-0.5 text-xs text-[#94a3b8]">{price.sub}</div>}
+        {savings && <div className="mt-1 text-xs font-medium text-emerald-700">{savings.line}</div>}
       </div>
 
       <dl className="mt-3 space-y-1 text-sm text-[#475569]">
@@ -89,10 +98,13 @@ function PlanCard({ plan, period, persona }: { plan: Plan; period: Period; perso
 export function PricingTable({
   audience = 'all',
   persona,
+  launchPrice = false,
 }: {
   audience?: Audience | 'all'
   /** Home page variant, reported with the CTA events. */
   persona?: Persona
+  /** BILLING_LAUNCH_PRICE, read by the server page (the same switch /plan uses). */
+  launchPrice?: boolean
 }) {
   const [period, setPeriod] = useState<Period>('annual')
   const plans = audience === 'all' ? PLANS : PLANS.filter((p) => p.audience === audience)
@@ -100,10 +112,12 @@ export function PricingTable({
   return (
     <div>
       <div className="flex flex-col items-center gap-3 text-center">
-        <span className="rounded-full bg-[#fef3c7] px-3 py-1 text-xs font-medium text-[#92400e]">
-          {PRICING_COPY.foundersBadge}
-        </span>
-        <p className="text-balance text-lg font-medium text-[#0c1e3c]">{PRICING_COPY.headline}</p>
+        {launchPrice && (
+          <span className="rounded-full bg-[#fef3c7] px-3 py-1 text-xs font-medium text-[#92400e]">
+            {PRICING_COPY.foundersBadge}
+          </span>
+        )}
+        <p className="text-balance text-lg font-medium text-[#0c1e3c]">{pricingHeadline(launchPrice)}</p>
         <div
           className="inline-flex rounded-full border border-[#e0f2fe] bg-white p-1 text-sm"
           role="group"
@@ -139,7 +153,7 @@ export function PricingTable({
         )}
       >
         {plans.map((plan) => (
-          <PlanCard key={plan.id} plan={plan} period={period} persona={persona} />
+          <PlanCard key={plan.id} plan={plan} period={period} persona={persona} launchPrice={launchPrice} />
         ))}
       </div>
 
