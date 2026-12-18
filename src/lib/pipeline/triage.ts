@@ -27,6 +27,8 @@ export interface TriageConfig {
   maxPromoted: number
   /** Lowest score (0–10) that promotes. */
   minScore: number
+  /** System prompt; TRIAGE_SYSTEM (direct-bid question) when absent. */
+  system?: string
 }
 
 function intEnv(raw: string | undefined, fallback: number, max = Number.POSITIVE_INFINITY): number {
@@ -197,7 +199,8 @@ const OUTPUT_TOKENS_PER_LINE = 25
 export function estimateTriage(
   company: { companyName: string; description: string | null; capabilities: string[]; relevantKeywords: string[] },
   candidates: TriageCandidate[],
-  model: string
+  model: string,
+  system: string = TRIAGE_SYSTEM
 ): { batches: number; usage: PricedUsage; costUsd: number } {
   let usage = ZERO_USAGE
   let batches = 0
@@ -206,7 +209,7 @@ export function estimateTriage(
     batches++
     const prompt = buildTriagePrompt(company, batch.map((c, i) => triageLine(i + 1, c)))
     usage = addUsage(usage, {
-      inputTokens: Math.ceil((TRIAGE_SYSTEM.length + prompt.length) / CHARS_PER_TOKEN),
+      inputTokens: Math.ceil((system.length + prompt.length) / CHARS_PER_TOKEN),
       outputTokens: 20 + batch.length * OUTPUT_TOKENS_PER_LINE,
       cacheWriteTokens: 0,
       cacheReadTokens: 0,
@@ -264,7 +267,7 @@ export async function runTriage(
     outcome.batches++
     try {
       const prompt = buildTriagePrompt(company, batch.map((c, i) => triageLine(i + 1, c)))
-      const { text: answer, usage } = await call(config.model, TRIAGE_SYSTEM, prompt)
+      const { text: answer, usage } = await call(config.model, config.system ?? TRIAGE_SYSTEM, prompt)
       outcome.usage = addUsage(outcome.usage, usage)
       const scores = parseTriageResponse(answer, batch.length)
       if (!scores) {

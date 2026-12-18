@@ -220,8 +220,10 @@ export async function ingestFailedTenders(
     })
     .map((item) => {
       const enriched = enrichedById.get(item.failureId)
+      const level = classificationById.get(item.failureId)?.category === 'nucleo' ? 'NUCLEO' : 'ADYACENTE'
       return {
         id: item.failureId,
+        category: level,
         title: item.tender.title,
         description: item.tender.description || null,
         objectDescription: enriched?.objectDescription ?? null,

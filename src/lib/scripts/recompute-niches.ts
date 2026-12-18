@@ -8,7 +8,9 @@ import {
   estimateNicheRelevanceUsd,
   nicheRelevanceConfig,
   planNicheArchival,
+  verdictLabel,
   type NichePlanEntry,
+  type NicheRelevanceVerdict,
 } from '../niches/relevance'
 
 /**
@@ -22,7 +24,8 @@ import {
  *                                          deleted), then the niches are rebuilt
  *
  * Every non-FUERA failed tender goes through the relevance gate
- * (lib/niches/relevance.ts: the company's exclusions + the triage model). The
+ * (lib/niches/relevance.ts: the company's exclusions, then the cheap model:
+ * direct-bid question for "Tu especialidad", adjacency for "Cercano"). The
  * dry run calls the triage model too (that is how it knows); it writes nothing.
  */
 const APPLY = process.argv.includes('--apply')
@@ -32,7 +35,21 @@ function printEntries(title: string, entries: NichePlanEntry[]): void {
   console.log(`  ${title} (${entries.length}):`)
   for (const { niche, reasons } of entries) {
     console.log(`    - ${niche.label} [${niche.status}] — ${reasons.length}/${niche.failureIds.length} fallo(s) fuera de rubro`)
-    for (const r of reasons.slice(0, 3)) console.log(`        · ${r.reason}`)
+  }
+}
+
+/** Every judged failure: how it was judged (especialidad / cercano), score and reason. */
+function printVerdicts(
+  failures: { id: string; title: string; objectDescription: string | null; description: string | null }[],
+  verdicts: ReadonlyMap<string, NicheRelevanceVerdict>
+): void {
+  if (failures.length === 0) return
+  console.log('  Fallos evaluados:')
+  for (const f of failures) {
+    const v = verdicts.get(f.id)
+    if (!v) continue
+    const text = (f.objectDescription || f.description || f.title).replace(/\s+/g, ' ').slice(0, 80)
+    console.log(`    ${v.relevant ? 'queda' : 'sale '} · ${verdictLabel(v)} · ${text}`)
   }
 }
 
@@ -47,10 +64,21 @@ async function main(): Promise<void> {
 
   let totalUsd = 0
   for (const company of companies) {
-    const failures = await prisma.failedTender.findMany({
+    const rows = await prisma.failedTender.findMany({
       where: { companyId: company.id, nicheCategory: { not: 'FUERA' } },
-      select: { id: true, title: true, description: true, objectDescription: true, organismo: true, tenderItems: true, fitReason: true, nicheId: true },
+      select: {
+        id: true,
+        nicheCategory: true,
+        title: true,
+        description: true,
+        objectDescription: true,
+        organismo: true,
+        tenderItems: true,
+        fitReason: true,
+        nicheId: true,
+      },
     })
+    const failures = rows.map((r) => ({ ...r, category: r.nicheCategory === 'NUCLEO' ? ('NUCLEO' as const) : ('ADYACENTE' as const) }))
     const niches = await prisma.niche.findMany({
       where: { companyId: company.id },
       select: { id: true, label: true, status: true },
@@ -77,6 +105,7 @@ async function main(): Promise<void> {
     console.log(
       `\n[CRIBAL][NICHOS] ${company.companyName}: ${failures.length} fallo(s) evaluados, ${demotedIds.length} fuera de rubro, ${plan.archive.length} nicho(s) a archivar · costo ${outcome.costUsd.toFixed(4)} USD (estimado ${estimate.toFixed(4)})${outcome.failedBatches > 0 ? ` · ${outcome.failedBatches} tanda(s) fallidas: esos fallos se mantienen` : ''}`
     )
+    printVerdicts(failures, outcome.verdicts)
     printEntries('Se archivarían', plan.archive)
     printEntries('Pierden fallos, el nicho queda', plan.trimmed)
     printEntries('No se tocan (los estás explorando)', plan.exploring)
