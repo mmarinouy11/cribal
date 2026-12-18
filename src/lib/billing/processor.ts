@@ -6,7 +6,7 @@
 // so a retried notification or a re-run of the job changes nothing.
 
 import type { BillingConfig } from './config'
-import type { MpClient } from './mp-client'
+import type { MpClient, MpPreapproval } from './mp-client'
 import type { BillingRepo } from './repo'
 import {
   applyPayment,
@@ -16,6 +16,7 @@ import {
   type BillingNotice,
   type BillingSubRecord,
   type JobAction,
+  type SubPatch,
 } from './transitions'
 import type { ApprovedPayment } from './invoice'
 
@@ -93,7 +94,21 @@ export async function syncPreapproval(deps: ProcessorDeps, preapprovalId: string
     console.warn(`${TAG} preapproval desconocido ${preapprovalId}`)
     return false
   }
-  const mp = await deps.mp.getPreapproval(preapprovalId)
+  await applyPreapprovalChange(deps, sub, preapprovalId, await deps.mp.getPreapproval(preapprovalId))
+  return true
+}
+
+/**
+ * The one place a preapproval's state is applied to Cribal (webhook, sync and
+ * job alike): the pure transition, the write, the plan-change follow-up and
+ * the notices. A state already applied yields an empty patch: idempotent.
+ */
+async function applyPreapprovalChange(
+  deps: ProcessorDeps,
+  sub: BillingSubRecord,
+  preapprovalId: string,
+  mp: MpPreapproval
+): Promise<SubPatch> {
   const now = deps.now()
   const outcome = applyPreapproval(sub, mp, now, await deps.repo.isReplaced(sub.id))
   await deps.repo.updateSubscription(sub.id, outcome.sub)
@@ -104,7 +119,50 @@ export async function syncPreapproval(deps: ProcessorDeps, preapprovalId: string
     await endReplacedSubscription(deps, sub.replacesId, now)
   }
   await dispatch(deps, outcome.notices, { ...sub, ...outcome.sub })
-  return true
+  return outcome.sub
+}
+
+export interface SyncResult {
+  subscriptionId: string
+  preapprovalId: string | null
+  mpStatus: string | null
+  /** Cribal's status before and after (after = before in a dry run with no change). */
+  from: string
+  to: string
+  /** Fields that changed (or would change, in a dry run). */
+  changes: (keyof SubPatch)[]
+  applied: boolean
+}
+
+/**
+ * PAG1.5: the webhook's backup. Fetch the subscription's preapproval from the
+ * Mercado Pago API and apply exactly what its notification would (same code
+ * path). Idempotent. `apply: false` computes the change without writing.
+ */
+export async function syncSubscriptionFromMp(
+  deps: ProcessorDeps,
+  subscriptionId: string,
+  options: { apply?: boolean } = {}
+): Promise<SyncResult | null> {
+  const apply = options.apply ?? true
+  const sub = await deps.repo.findSubscription(subscriptionId)
+  if (!sub) return null
+  const preapprovalId = await deps.repo.providerId(sub.id)
+  if (!preapprovalId) {
+    console.log(`${TAG} sync sub=${sub.id} preapproval=— (sin preapproval en Mercado Pago)`)
+    return { subscriptionId: sub.id, preapprovalId: null, mpStatus: null, from: sub.status, to: sub.status, changes: [], applied: false }
+  }
+  const mp = await deps.mp.getPreapproval(preapprovalId)
+  const from = sub.status
+  const patch = apply
+    ? await applyPreapprovalChange(deps, sub, preapprovalId, mp)
+    : applyPreapproval(sub, mp, deps.now(), await deps.repo.isReplaced(sub.id)).sub
+  const to = patch.status ?? from
+  const changes = Object.keys(patch) as (keyof SubPatch)[]
+  console.log(
+    `${TAG} sync sub=${sub.id} preapproval=${preapprovalId} mp_status=${mp.status} → estado_cribal=${to}${changes.length ? ` (${apply ? '' : 'dry-run: '}${changes.join(', ')})` : ' (sin cambios)'}`
+  )
+  return { subscriptionId: sub.id, preapprovalId, mpStatus: mp.status, from, to, changes, applied: apply }
 }
 
 /**
@@ -182,6 +240,8 @@ export async function processEvent(deps: ProcessorDeps, eventId: string): Promis
 }
 
 export interface BillingJobSummary {
+  /** PAG1.5: subscriptions whose state changed when re-read from Mercado Pago. */
+  synced: number
   retried: number
   activated: number
   expired: number
@@ -190,13 +250,23 @@ export interface BillingJobSummary {
 }
 
 /**
- * Daily: retry unprocessed notifications, then per card-billed organization
+ * Daily: re-read every pending or authorized subscription from Mercado Pago
+ * (the webhook's backup, PAG1.5), retry unprocessed notifications, then per card-billed organization
  * apply billingJobDecision (activate at the start date, EXPIRED after the
  * grace days, CANCELED at the period end). Manual activations untouched.
  */
 export async function runBillingJob(deps: ProcessorDeps): Promise<BillingJobSummary> {
-  const summary: BillingJobSummary = { retried: 0, activated: 0, expired: 0, canceled: 0, errors: 0 }
+  const summary: BillingJobSummary = { synced: 0, retried: 0, activated: 0, expired: 0, canceled: 0, errors: 0 }
   const now = deps.now()
+  for (const id of await deps.repo.syncableSubscriptionIds()) {
+    try {
+      const result = await syncSubscriptionFromMp(deps, id)
+      if (result && result.changes.length > 0) summary.synced++
+    } catch (error) {
+      summary.errors++
+      console.error(`${TAG} sync sub=${id}: ${errorText(error)}`)
+    }
+  }
   for (const id of await deps.repo.pendingEventIds(new Date(now.getTime() - RETRY_WINDOW_MS))) {
     const result = await processEvent(deps, id)
     if (result === 'processed') summary.retried++

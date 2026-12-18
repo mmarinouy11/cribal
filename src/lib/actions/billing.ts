@@ -1,6 +1,7 @@
 'use server'
 
 import { revalidatePath } from 'next/cache'
+import { syncPendingForOrganization } from '@/lib/billing/sync'
 import type { BillingCycle } from '@prisma/client'
 import { prisma } from '@/lib/db/prisma'
 import { getActiveCompany, getRequestContext } from '@/lib/authz/request-context'
@@ -80,6 +81,9 @@ export interface BillingStatusView {
 export async function billingStatus(organizationId: string): Promise<ActionResult<BillingStatusView>> {
   return runAction(async () => {
     await authorize(organizationId)
+    // Back from Mercado Pago (the return poller asks every few seconds): the
+    // pending checkout is re-read from the API, throttled, in case no webhook comes.
+    await syncPendingForOrganization(organizationId)
     const [org, subs] = await Promise.all([
       prisma.subscription.findUnique({ where: { organizationId }, select: { status: true } }),
       organizationBillingSubscriptions(organizationId),

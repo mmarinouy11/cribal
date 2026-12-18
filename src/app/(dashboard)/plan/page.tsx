@@ -15,6 +15,7 @@ import { billingPlanForKind, isLive, isOpenPending, subscriptionStartDate } from
 import { organizationBillingPayments, organizationBillingSubscriptions } from '@/lib/billing/queries'
 import { accessUntil, MP_SUBSCRIPTIONS_URL, NO_RATE_MESSAGE, quoteForOrganization } from '@/lib/billing/service'
 import { getCurrentRate } from '@/lib/fx/rates'
+import { syncPendingForOrganization } from '@/lib/billing/sync'
 import {
   BILLING_STATUS_LABELS,
   changeNote,
@@ -56,6 +57,9 @@ export default async function PlanPage({ searchParams }: { searchParams: { mp?: 
   const org = await getActiveOrganization(ctx)
   if (!org || !org.canManage) return <NoAccess />
 
+  // PAG1.5: don't depend on the webhook — a checkout pending for over a minute
+  // is re-read from Mercado Pago (at most every 30 s) before rendering.
+  await syncPendingForOrganization(org.id)
   const now = new Date()
   const [sub, subs, payments] = await Promise.all([
     prisma.subscription.findUnique({ where: { organizationId: org.id } }),

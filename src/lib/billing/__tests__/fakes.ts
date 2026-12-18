@@ -58,6 +58,9 @@ export function memoryRepo(seed: { subs?: (BillingSubRecord & { providerSubscrip
     async billedOrganizationIds() {
       return [...new Set([...subs.values()].filter((s) => s.status !== 'pending').map((s) => s.organizationId))]
     },
+    async syncableSubscriptionIds() {
+      return [...subs.values()].filter((s) => (s.status === 'pending' || s.status === 'authorized') && s.providerSubscriptionId).map((s) => s.id)
+    },
     async paymentStatus(pid) {
       return payments.get(pid)?.status ?? null
     },
