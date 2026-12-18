@@ -8,6 +8,8 @@ import { getAccessLevel } from '@/lib/subscriptions/rules'
 import { daysLeftLabel, formatTrialDate } from '@/lib/subscriptions/display'
 import { formatRelativeTime } from '@/lib/format'
 import { NoAccess } from '@/components/ui/no-access'
+import { isBillingEnabled } from '@/lib/billing/config'
+import { plansHref } from '@/lib/billing/plan-access'
 import { Card } from '@/components/ui/card'
 import { Badge } from '@/components/ui/badge'
 import { Table, THead, TBody, Tr, Th, Td } from '@/components/ui/table'
@@ -85,7 +87,7 @@ export default async function OrganizationPage() {
           <p className="text-sm text-[#475569]">
             {terms.Period} termina el{' '}
             {formatTrialDate(trialEndsAt)} ({daysLeftLabel(trialEndsAt, now)}).{' '}
-            <Link href="/precios" className="font-medium text-[#0e7490] hover:underline">
+            <Link href={plansHref(isBillingEnabled(), org.canManage)} className="font-medium text-[#0e7490] hover:underline">
               Ver planes
             </Link>
           </p>

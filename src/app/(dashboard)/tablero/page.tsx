@@ -3,7 +3,10 @@ import { UnknownClosing } from '@/components/opportunity/unknown-closing'
 import type { ReactNode } from 'react'
 import { OpportunityStatus, RunStatus, NicheStatus, type Prisma } from '@prisma/client'
 import { prisma } from '@/lib/db/prisma'
-import { getDashboardScope, getPageContext, tryActiveCompanyScope } from '@/lib/authz/request-context'
+import { getActiveOrganization, getDashboardScope, getPageContext, tryActiveCompanyScope } from '@/lib/authz/request-context'
+import { isBillingEnabled } from '@/lib/billing/config'
+import { hasOpenBillingSubscription } from '@/lib/billing/queries'
+import { choosePlanNotice } from '@/lib/billing/plan-access'
 import { ConsolidatedDashboard } from './consolidated-dashboard'
 import { scopedWhere } from '@/lib/authz/guards'
 import { NoAccess } from '@/components/ui/no-access'
@@ -104,13 +107,44 @@ function MetricCard({
 
 type SearchParams = { [key: string]: string | string[] | undefined }
 
+/** The "Elegir plan" notice (PAG1.3), or null. */
+async function tableroPlanNotice(ctx: Awaited<ReturnType<typeof getPageContext>>): Promise<ReactNode> {
+  if (!isBillingEnabled()) return null
+  const org = await getActiveOrganization(ctx)
+  if (!org?.canManage) return null
+  const now = new Date()
+  const sub = org.subscription
+  const base = { billingEnabled: true, canManage: true, sub: sub ? { ...sub, courtesy: Boolean(sub.courtesy) } : null, now }
+  // Only query billing rows when the dates already call for the notice.
+  if (!choosePlanNotice({ ...base, hasOpenBillingSubscription: false })) return null
+  const notice = choosePlanNotice({ ...base, hasOpenBillingSubscription: await hasOpenBillingSubscription(org.id, now) })
+  if (!notice) return null
+  return (
+    <div className="flex flex-wrap items-center gap-3 rounded-xl border border-amber-200 bg-amber-50 p-4">
+      <i className="ti ti-credit-card text-lg text-amber-600" aria-hidden />
+      <p className="flex-1 text-sm font-medium text-[#92400e]">{notice.message}</p>
+      <Link href={notice.href} className={buttonClass('primary', 'sm')}>
+        Elegir plan
+      </Link>
+    </div>
+  )
+}
+
 export default async function DashboardPage({ searchParams = {} }: { searchParams?: SearchParams }) {
   const ctx = await getPageContext()
+  // PAG1.3: a manager whose trial / courtesy ends within 7 days and who has no
+  // card subscription yet is asked to choose a plan.
+  const planNotice = await tableroPlanNotice(ctx)
   // "Todas mis empresas": the consolidated tablero over every company in scope.
   const dashboard = await getDashboardScope(ctx)
   if (dashboard?.scope.kind === 'all') {
     const clientsPage = Number(Array.isArray(searchParams.clientes) ? searchParams.clientes[0] : searchParams.clientes) || 1
-    return <ConsolidatedDashboard companies={dashboard.companies} clientsPage={clientsPage} />
+    return (
+      <div className="space-y-6">
+        {planNotice}
+        <ConsolidatedDashboard companies={dashboard.companies} clientsPage={clientsPage} />
+      </div>
+    )
   }
   const scope = await tryActiveCompanyScope(ctx, 'READ')
   if (!scope) return <NoAccess />
@@ -293,6 +327,7 @@ export default async function DashboardPage({ searchParams = {} }: { searchParam
 
   return (
     <div className="space-y-6">
+      {planNotice}
       {bannerState && <OnboardingBanner state={bannerState} />}
 
       {justAdded && (
