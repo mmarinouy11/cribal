@@ -4,6 +4,8 @@ import { prisma } from '../db/prisma'
 import { normalize, type NormalizedTender } from './normalizer'
 import { classifyFailures, type FailureToClassify } from './niche-classifier'
 import { recomputeNiches } from './niches'
+import { triageConfig } from './triage'
+import { assessNicheRelevance, demotedFitReason, nicheRelevanceConfig, type FailureForRelevance } from '../niches/relevance'
 import { getCachedFeedItems, getOrFetchTenderDetail } from './global-ingestion'
 import type { RssItem } from './fetcher'
 import { fetchArceHtml, delay } from '../scraper/fetch-arce'
@@ -209,6 +211,32 @@ export async function ingestFailedTenders(
   const classifications = await classifyFailures(toClassify, company)
   const classificationById = new Map(classifications.map((c) => [c.failureId, c]))
 
+  // 6b. Relevance gate (CRIBA2.4): a nucleo/adyacente failure must also pass the
+  // company's exclusions and the triage (Haiku) before it can make a niche.
+  const forGate: FailureForRelevance[] = fresh
+    .filter((item) => {
+      const c = classificationById.get(item.failureId)
+      return c !== undefined && c.category !== 'fuera'
+    })
+    .map((item) => {
+      const enriched = enrichedById.get(item.failureId)
+      return {
+        id: item.failureId,
+        title: item.tender.title,
+        description: item.tender.description || null,
+        objectDescription: enriched?.objectDescription ?? null,
+        organismo: item.tender.organismo || null,
+        tenderItems: (enriched?.tenderItems ?? []) as unknown as Prisma.JsonValue,
+      }
+    })
+  const gate = await assessNicheRelevance(company, forGate, nicheRelevanceConfig(triageConfig()))
+  if (forGate.length > 0) {
+    const out = [...gate.verdicts.values()].filter((v) => !v.relevant).length
+    console.log(
+      `[CRIBAL][NICHOS] relevancia empresa=${company.companyName} evaluados=${forGate.length} fuera_de_rubro=${out} cost_usd=${gate.costUsd.toFixed(4)}`
+    )
+  }
+
   // 7. Persist all failures that are not FUERA.
   let ingested = 0
   for (const item of fresh) {
@@ -218,7 +246,9 @@ export async function ingestFailedTenders(
     // Persist every classified failure, FUERA included. FUERA records never reach
     // a niche or the UI, but storing them lets the failureId dedup skip them on
     // later runs instead of re-fetching and re-classifying them forever.
-    const category = CATEGORY_MAP[classification.category] ?? 'FUERA'
+    const verdict = gate.verdicts.get(item.failureId)
+    const demoted = verdict !== undefined && !verdict.relevant
+    const category = demoted ? 'FUERA' : (CATEGORY_MAP[classification.category] ?? 'FUERA')
     const enriched = enrichedById.get(item.failureId) ?? {
       articleCodes: [],
       tenderItems: [],
@@ -243,7 +273,7 @@ export async function ingestFailedTenders(
           tenderItems: enriched.tenderItems as unknown as Prisma.InputJsonValue,
           nicheCategory: category,
           fitScore,
-          fitReason: classification.reason || null,
+          fitReason: demoted ? demotedFitReason(verdict, classification.reason || null) : classification.reason || null,
           missingCapability:
             category === 'ADYACENTE' ? classification.missingCapability || null : null,
         },

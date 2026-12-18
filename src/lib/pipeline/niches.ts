@@ -170,9 +170,16 @@ export async function recomputeNiches(companyId: string): Promise<number> {
         touchedCount++
       }
 
-      // Unlink FUERA failures from any niche they might still point to.
+      // Unlink FUERA failures from any niche they might still point to — except
+      // archived / discarded niches, which keep their failures as history
+      // (CRIBA2.4: a niche archived for relevance keeps what it was about).
       await tx.failedTender.updateMany({
-        where: { companyId, nicheCategory: 'FUERA', nicheId: { not: null } },
+        where: {
+          companyId,
+          nicheCategory: 'FUERA',
+          nicheId: { not: null },
+          niche: { status: { notIn: ['ARCHIVADO', 'DESCARTADO'] } },
+        },
         data: { nicheId: null },
       })
 
