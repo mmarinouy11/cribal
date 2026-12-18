@@ -26,7 +26,7 @@ const BATCH_SIZE = 8
 const MAX_PARALLEL = 3
 const MAX_REASON_CHARS = 120
 
-const SYSTEM_PROMPT = `Analizás licitaciones del Estado uruguayo que fracasaron — quedaron desiertas
+export const NICHE_SYSTEM_PROMPT = `Analizás licitaciones del Estado uruguayo que fracasaron — quedaron desiertas
 (nadie se presentó) o todas las ofertas fueron rechazadas. Son necesidades
 insatisfechas que el organismo probablemente vuelva a licitar.
 
@@ -49,6 +49,11 @@ IMPORTANTE: el objetivo es descubrir mercados nuevos, no confirmar los actuales.
 No seas conservador con "adyacente". Si hay un camino plausible para que la
 empresa lo cubra, marcalo adyacente y explicá el camino. Reservá "fuera" para
 casos donde no hay puente razonable.
+
+Una palabra en común NO es un puente: "filtros para CPAP" (insumo médico) no
+es adyacente a una empresa de climatización aunque esta venda filtros de aire,
+ni "hospedaje de estudiantes" a una panadería. Juzgá el objeto principal del
+llamado, no una palabra suelta del título.
 
 Usá la herramienta \`classify_failures\` para devolver una clasificación por
 licitación, copiando cada "failureId" exactamente. "reason" es una oración en
@@ -145,7 +150,7 @@ export async function classifyFailures(
   const { byId } = await batchClassify<FailureToClassify, NicheClassification>({
     context: 'clasificación de nichos',
     model: MODEL,
-    system: SYSTEM_PROMPT,
+    system: NICHE_SYSTEM_PROMPT,
     items: failures,
     idOf: (failure) => failure.failureId,
     buildUserMessage: (batch) => buildUserMessage(batch, company),

@@ -1,4 +1,5 @@
 import { addCivilDays, montevideoToday } from '@/lib/dates'
+import { isUyBusinessDay } from '@/lib/holidays-uy'
 import type { StoredConditions } from '@/lib/tender-conditions/stored'
 import { reconcileOpening, requirementBadge, requirementHandling } from '@/lib/tender-conditions/requirements'
 import { trustedValue } from '@/lib/tender-conditions/value-check'
@@ -42,14 +43,13 @@ export const GESTION_BUSINESS_DAYS = 3
 const pad = (n: number) => String(n).padStart(2, '0')
 const dayKey = (d: Date) => `${d.getUTCFullYear()}-${pad(d.getUTCMonth() + 1)}-${pad(d.getUTCDate())}`
 
-/** The civil day N business days (Mon–Fri) after `day`. */
+/** The civil day N business days (Mon–Fri, no UY holidays) after `day`. */
 function addBusinessDays(day: Date, n: number): Date {
   let d = day
   let left = n
   while (left > 0) {
     d = addCivilDays(d, 1)
-    const wd = d.getUTCDay()
-    if (wd !== 0 && wd !== 6) left--
+    if (isUyBusinessDay(d)) left--
   }
   return d
 }

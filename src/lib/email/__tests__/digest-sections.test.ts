@@ -158,10 +158,14 @@ test('order: new opportunities, then próximos cierres, then gestiones (html and
     const iGest = body.search(/Gestiones que vencen|GESTIONES QUE VENCEN/)
     assert.ok(iNew >= 0 && iClose > iNew && iGest > iClose, `order ${iNew} ${iClose} ${iGest}`)
     assert.ok(body.includes('Visita obligatoria · vence mañana 10:00 · CD 7044/2026 Corte Electoral'))
-    assert.ok(body.includes('Cierra en 8 días hábiles'))
+    // 8 business days away: shown by its date, and the gray line no longer repeats it.
+    assert.ok(body.includes('Cierra el lun 21/12 · 11:00'))
+    assert.ok(!body.includes('21/12/2026'))
+    assert.ok(body.includes('Corte Electoral · Puntaje 8'))
   }
-  // The closing in 8 business days is not red.
-  assert.ok(!/color:#(?:dc2626|ef4444);[^"]*">Cierra en 8/.test(html))
+  // The closing in 8 business days keeps the Normal (cyan) colour, never red.
+  assert.ok(/color:#06b6d4;[^"]*">Cierra el lun 21\/12/.test(html))
+  assert.ok(!/color:#(?:dc2626|ef4444);[^"]*">Cierra el lun 21/.test(html))
 })
 
 test('próximos cierres: from tomorrow through 3 business days, never repeating an opportunity shown as new (1394219, 11/12)', () => {

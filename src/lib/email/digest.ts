@@ -7,7 +7,7 @@ import { loadGestionSources } from './gestiones-load'
 import { dbSendLog, montevideoDay, sendOnce, type SendLog } from './send-log'
 import { NICHE_CATEGORY_LABELS } from '../niches/labels'
 import { categoryLabel } from '../categories'
-import { isClosingInPast, formatClosingDateTime } from '../dates'
+import { isClosingInPast } from '../dates'
 import { isOpportunityActive } from '../opportunities/active'
 import { opportunityPedido, type PedidoFields } from '../opportunities/opportunity-labels'
 import { withFallbackBuyers } from '../opportunities/buyer'
@@ -177,11 +177,11 @@ function byClosingThenScore(
 // --- "Próximos cierres" (from tomorrow; today's are in the morning e-mail) ----
 
 function renderUrgentItem(opp: Opportunity, itemNames: Map<string, string[]>, now: Date): string {
-  const closing = opp.closingDate ? escapeHtml(formatClosingDateTime(opp.closingDate)) : ''
   // No organismo (none stored and no fallback): the segment is left out, never "— ·".
+  // The closing date is in the coloured label above, so the gray line does not repeat it.
   const organismo = opp.organismo?.trim() ? escapeHtml(opp.organismo.trim()) : ''
   const countdown = opp.closingDate ? escapeHtml(closingLabel(opp.closingDate, now)) : ''
-  const meta = [organismo, closing, `Puntaje ${opp.score}`].filter(Boolean).join(' · ')
+  const meta = [organismo, `Puntaje ${opp.score}`].filter(Boolean).join(' · ')
   return `
       <a href="${fichaHref(opp.id)}" target="_blank" style="font-size:15px;font-weight:700;color:#0c1e3c;text-decoration:none;">${pedidoTitle(
         opp,
@@ -416,9 +416,8 @@ function urgentTextLines(urgent: Opportunity[], itemNames: Map<string, string[]>
   if (urgent.length === 0) return []
   const lines = [`PRÓXIMOS CIERRES (${urgent.length})`]
   for (const opp of [...urgent].sort(byClosingThenScore)) {
-    const closing = opp.closingDate ? formatClosingDateTime(opp.closingDate) : ''
     const countdown = opp.closingDate ? closingLabel(opp.closingDate, now) : ''
-    const meta = [opp.organismo?.trim() ?? '', closing, `Puntaje ${opp.score}`].filter(Boolean).join(' · ')
+    const meta = [opp.organismo?.trim() ?? '', `Puntaje ${opp.score}`].filter(Boolean).join(' · ')
     lines.push(`- ${opportunityPedido(opp, itemNames.get(opp.id)).text}${countdown ? ` — ${countdown}` : ''}`)
     lines.push(`  ${meta}`)
     lines.push(`  Ver en Cribal: ${fichaHref(opp.id)}`)
