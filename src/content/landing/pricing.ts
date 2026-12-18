@@ -145,7 +145,7 @@ export const PRICING_COPY = {
   highlightLabel: 'Para estudios',
   toggleMonthly: 'Mensual',
   toggleAnnual: 'Anual (2 meses gratis)',
-  footnote: `Precios en dólares. No incluyen IVA (${IVA_PERCENT}%).`,
+  footnote: `Precios en dólares. No incluyen IVA (${IVA_PERCENT}%). Con tarjeta se cobran en pesos uruguayos, con la cotización del BCU del día del cobro.`,
 } as const
 
 export type BillingPeriod = 'monthly' | 'annual'

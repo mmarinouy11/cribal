@@ -32,6 +32,10 @@ export interface PendingInvoiceRow {
   amount: number
   currency: string
   paidAt: Date | null
+  /** PAG1.2: the USD price (VAT included) and the BCU rate of a peso charge. */
+  amountUsd: number | null
+  fxRate: number | null
+  fxDate: Date | null
 }
 
 /** Missing data the e-factura needs (shown in red in /admin). */

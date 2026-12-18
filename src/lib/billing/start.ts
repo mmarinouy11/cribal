@@ -5,7 +5,7 @@
 
 import type { BillingCycle, OrgKind, SubscriptionStatus } from '@prisma/client'
 import type { MpPreapprovalInput } from './mp-client'
-import { PERIOD_LABEL, PLAN_LABEL, type BillingPlan, type PriceQuote } from './catalog'
+import { PERIOD_LABEL, PLAN_LABEL, type BillingPlan, type ChargeAmount, type PriceQuote } from './catalog'
 
 /** The organization's access state, as far as the start of a subscription goes. */
 export interface OrgSubscriptionFacts {
@@ -42,9 +42,11 @@ export function parseExternalReference(value: string | null | undefined): { comp
 
 export const FREQUENCY_MONTHS: Readonly<Record<BillingCycle, number>> = { MONTHLY: 1, ANNUAL: 12 }
 
-/** The preapproval body: no plan, pending, monthly or every 12 months. */
+/** The preapproval body: no plan, pending, monthly or every 12 months, in the billing currency. */
 export function preapprovalInput(input: {
   quote: PriceQuote
+  /** What Mercado Pago charges (PAG1.2: UYU at the BCU rate). */
+  charge: ChargeAmount
   payerEmail: string
   reference: string
   startDate: Date | null
@@ -59,8 +61,8 @@ export function preapprovalInput(input: {
     auto_recurring: {
       frequency: FREQUENCY_MONTHS[input.quote.period],
       frequency_type: 'months',
-      transaction_amount: input.quote.gross,
-      currency_id: input.quote.currency,
+      transaction_amount: input.charge.amount,
+      currency_id: input.charge.currency,
       ...(input.startDate ? { start_date: input.startDate.toISOString() } : {}),
     },
   }

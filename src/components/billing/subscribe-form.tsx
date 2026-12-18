@@ -12,6 +12,8 @@ export interface PeriodOption {
   /** "USD 35,38 por mes (USD 29,00 + IVA)". */
   amountLabel: string
   note: string | null
+  /** PAG1.2: the peso amount with today's BCU rate ("Hoy se cobran $X (…)"). */
+  chargeNote?: string | null
 }
 
 /** "Suscribirme": pick the period, see the amount with VAT, go to Mercado Pago. */
@@ -34,6 +36,7 @@ export function SubscribeForm({
 }) {
   const [period, setPeriod] = useState<PeriodOption['period']>(options[0]?.period ?? 'MONTHLY')
   const [error, setError] = useState<string | null>(null)
+  const selected = options.find((o) => o.period === period)
   const [isPending, startTransition] = useTransition()
 
   function submit() {
@@ -72,6 +75,7 @@ export function SubscribeForm({
           </button>
         ))}
       </div>
+      {selected?.chargeNote && <p className="text-sm text-[#0c1e3c]">{selected.chargeNote}</p>}
       <p className="text-xs text-[#64748b]">{startNote}</p>
       <div className="flex flex-wrap items-center gap-3">
         <Button onClick={submit} disabled={isPending}>

@@ -26,7 +26,7 @@ import { InvoiceIssuedForm } from '@/components/admin/invoice-issued-form'
 import { isBillingEnabled } from '@/lib/billing/config'
 import { billingByOrganization, pendingInvoices, type OrgBillingSummary } from '@/lib/billing/admin-queries'
 import { BILLING_STATUS_LABELS, PAYMENT_STATUS_LABELS } from '@/lib/billing/display'
-import { formatMoney } from '@/lib/billing/catalog'
+import { formatMoney, formatRate, shortDay } from '@/lib/billing/catalog'
 import { missingInvoiceData } from '@/lib/billing/invoice'
 import { MANUAL_RUN_KIND } from '@/lib/opportunities/manual-add'
 
@@ -159,8 +159,9 @@ export default async function AdminPage({ searchParams }: { searchParams: Search
                     <Th>Empresa</Th>
                     <Th>Razón social</Th>
                     <Th>RUT</Th>
-                    <Th>Monto</Th>
-                    <Th>Moneda</Th>
+                    <Th>USD (IVA incl.)</Th>
+                    <Th>Cotización BCU</Th>
+                    <Th>Cobrado</Th>
                     <Th>Fecha</Th>
                     <Th>Factura</Th>
                   </Tr>
@@ -179,8 +180,11 @@ export default async function AdminPage({ searchParams }: { searchParams: Search
                         <Td className={cn('whitespace-nowrap', missing.rut && 'font-medium text-red-600')}>
                           {missing.rut ? 'Falta RUT' : inv.rut}
                         </Td>
-                        <Td className="whitespace-nowrap">{inv.amount.toFixed(2)}</Td>
-                        <Td>{inv.currency}</Td>
+                        <Td className="whitespace-nowrap">{inv.amountUsd !== null ? formatMoney(inv.amountUsd, 'USD') : '—'}</Td>
+                        <Td className="whitespace-nowrap">
+                          {inv.fxRate !== null ? `${formatRate(inv.fxRate)}${inv.fxDate ? ` (${shortDay(inv.fxDate.toISOString())})` : ''}` : '—'}
+                        </Td>
+                        <Td className="whitespace-nowrap">{formatMoney(inv.amount, inv.currency)}</Td>
                         <Td className="whitespace-nowrap text-[#6b7280]">
                           {inv.paidAt ? formatDateDMY(inv.paidAt) : '—'}
                         </Td>

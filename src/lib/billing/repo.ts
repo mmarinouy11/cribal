@@ -60,12 +60,20 @@ const subSelect = {
   endedAt: true,
   replacesId: true,
   createdAt: true,
+  amountUsd: true,
+  lastFxRate: true,
+  lastFxDate: true,
 } as const
 
 type SubRow = Prisma.BillingSubscriptionGetPayload<{ select: typeof subSelect }>
 
 function toRecord(row: SubRow): BillingSubRecord {
-  return { ...row, amount: Number(row.amount) }
+  return {
+    ...row,
+    amount: Number(row.amount),
+    amountUsd: row.amountUsd === null ? null : Number(row.amountUsd),
+    lastFxRate: row.lastFxRate === null ? null : Number(row.lastFxRate),
+  }
 }
 
 const orgSelect = {
@@ -179,6 +187,9 @@ export const prismaBillingRepo: BillingRepo = {
       status: payment.status,
       paidAt: payment.paidAt,
       failureReason: payment.failureReason,
+      ...(payment.status === 'approved'
+        ? { amountUsd: payment.amountUsd ?? null, fxRate: payment.fxRate ?? null, fxDate: payment.fxDate ?? null }
+        : {}),
     }
     const row = await prisma.billingPayment.upsert({
       where: { providerPaymentId: payment.providerPaymentId },

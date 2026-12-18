@@ -8,7 +8,8 @@ import { ActionError, NotFoundError } from '@/lib/authz/action-result'
 import { getSiteUrl } from '@/lib/site-url'
 import { MP_CARD_URL } from '@/lib/email/billing'
 import { billingConfig, type BillingConfig } from './config'
-import { PriceUnavailableError, quotePrice, type PriceQuote } from './catalog'
+import { chargeAmount, quotePrice, type ChargeAmount, type FxUsed, type PriceQuote } from './catalog'
+import { getCurrentRate, type CurrentRate } from '@/lib/fx/rates'
 import { checkoutUrl, mpClient, MpApiError, type MpClient } from './mp-client'
 import {
   billingPlanForKind,
@@ -26,10 +27,34 @@ export interface BillingDeps {
   config: BillingConfig
   now: Date
   siteUrl: string
+  /** PAG1.2: the BCU rate to charge with (fx/rates.ts getCurrentRate). */
+  currentRate: (context: string) => Promise<CurrentRate>
 }
 
 export function defaultBillingDeps(): BillingDeps {
-  return { mp: mpClient(), config: billingConfig(), now: new Date(), siteUrl: getSiteUrl() }
+  return {
+    mp: mpClient(),
+    config: billingConfig(),
+    now: new Date(),
+    siteUrl: getSiteUrl(),
+    currentRate: (context) => getCurrentRate({ context }),
+  }
+}
+
+export const NO_RATE_MESSAGE =
+  'Ahora no podemos calcular el monto en pesos (falta la cotización del BCU). Probá de nuevo más tarde.'
+
+/** The rate to charge with, when the billing currency needs one (null: charging in USD). */
+export async function chargeFx(deps: Pick<BillingDeps, 'config' | 'currentRate'>, context: string): Promise<FxUsed | null> {
+  if (deps.config.currency === 'USD') return null
+  const current = await deps.currentRate(context)
+  if (!current.ok) throw new ActionError('FAILED', NO_RATE_MESSAGE)
+  return { rate: current.rate.rate, date: current.rate.date }
+}
+
+/** The charge for a USD price with today's rate. */
+export async function chargeFor(deps: Pick<BillingDeps, 'config' | 'currentRate'>, grossUsd: number, context: string): Promise<ChargeAmount> {
+  return chargeAmount(grossUsd, deps.config.currency, await chargeFx(deps, context))
 }
 
 export const BILLING_DISABLED_MESSAGE = 'La suscripción con tarjeta todavía no está disponible.'
@@ -60,12 +85,7 @@ export async function quoteForOrganization(
   const plan = billingPlanForKind(org.kind)
   if (!plan) throw new ActionError('INVALID', 'Tu plan se factura por acuerdo. Escribinos para cualquier cambio.')
   const clients = clientsOverride ?? org._count.companies
-  try {
-    return { ...quotePrice(plan, period, config, { clients }), clients }
-  } catch (error) {
-    if (error instanceof PriceUnavailableError) throw new ActionError('FAILED', BILLING_DISABLED_MESSAGE)
-    throw error
-  }
+  return { ...quotePrice(plan, period, config, { clients }), clients }
 }
 
 export interface StartSubscriptionInput {
@@ -113,6 +133,7 @@ export async function startSubscription(
   }
 
   const quote = await quoteForOrganization(org.id, input.period, deps.config)
+  const charge = await chargeFor(deps, quote.gross, `alta org=${org.id}`)
   const startDate = input.startDate !== undefined ? input.startDate : subscriptionStartDate(org.subscription, deps.now)
   const row = await prisma.billingSubscription.create({
     data: {
@@ -120,8 +141,12 @@ export async function startSubscription(
       organizationId: org.id,
       plan: quote.plan,
       period: input.period,
-      currency: quote.currency,
-      amount: quote.gross,
+      currency: charge.currency,
+      amount: charge.amount,
+      amountUsd: quote.gross,
+      lastFxRate: charge.fx?.rate ?? null,
+      lastFxDate: charge.fx ? new Date(`${charge.fx.date}T00:00:00Z`) : null,
+      lastAmountUpdateAt: deps.now,
       clients: quote.plan === 'SOCIO' ? quote.clients : null,
       payerEmail: input.payerEmail,
       startDate,
@@ -133,6 +158,7 @@ export async function startSubscription(
     const preapproval = await deps.mp.createPreapproval(
       preapprovalInput({
         quote,
+        charge,
         payerEmail: input.payerEmail,
         reference: externalReference(input.companyId, row.id),
         startDate,
@@ -146,7 +172,7 @@ export async function startSubscription(
       data: { providerSubscriptionId: preapproval.id, initPoint: url, status: preapproval.status || 'pending' },
     })
     console.log(
-      `${BILLING_TAG} alta org=${org.id} company=${input.companyId} sub=${row.id} preapproval=${preapproval.id} ${quote.plan}/${input.period} ${quote.currency} ${quote.gross}`
+      `${BILLING_TAG} alta org=${org.id} company=${input.companyId} sub=${row.id} preapproval=${preapproval.id} ${quote.plan}/${input.period} USD ${quote.gross} → ${charge.currency} ${charge.amount}${charge.fx ? ` (BCU ${charge.fx.date} ${charge.fx.rate})` : ''}`
     )
     return { id: row.id, checkoutUrl: url }
   } catch (error) {
@@ -267,36 +293,63 @@ export async function changeSubscription(
 
 /** The live SOCIO subscription's amount for a client count (null: no live SOCIO subscription). */
 export async function socioAmountChange(
+  deps: Pick<BillingDeps, 'config' | 'currentRate'>,
   organizationId: string,
-  clients: number,
-  config: BillingConfig
-): Promise<{ id: string; providerSubscriptionId: string | null; from: number; to: PriceQuote & { clients: number } } | null> {
+  clients: number
+): Promise<{
+  id: string
+  providerSubscriptionId: string | null
+  /** The current charge (billing currency). */
+  from: number
+  to: PriceQuote & { clients: number }
+  /** The new charge with today's rate; null when there is no usable rate. */
+  charge: ChargeAmount | null
+} | null> {
   const subs = await organizationBillingSubscriptions(organizationId)
   const live = subs.find((s) => s.status === 'authorized' && !s.cancelAtPeriodEnd && s.plan === 'SOCIO')
   if (!live) return null
-  const to = await quoteForOrganization(organizationId, live.period, config, clients)
-  return { id: live.id, providerSubscriptionId: live.providerSubscriptionId, from: Number(live.amount), to }
+  const to = await quoteForOrganization(organizationId, live.period, deps.config, clients)
+  const charge = await chargeFor(deps, to.gross, `monto Socio org=${organizationId}`).catch(() => null)
+  return { id: live.id, providerSubscriptionId: live.providerSubscriptionId, from: Number(live.amount), to, charge }
 }
 
 /**
- * After a client was added or removed: recompute the SOCIO amount and update
- * the preapproval (auto_recurring.transaction_amount), from the next charge.
- * Best effort — a failure is logged and alerted, never undoes the company.
+ * After a client was added or removed: recompute the SOCIO amount (USD, then
+ * pesos at today's rate) and update the preapproval
+ * (auto_recurring.transaction_amount), from the next charge. Without a usable
+ * rate only the USD price is stored: the pre-charge job converts it later.
+ * Best effort — a failure is logged, never undoes the company.
  */
 export async function syncSocioAmount(deps: BillingDeps, organizationId: string): Promise<void> {
   if (!deps.config.enabled) return
   const clients = await prisma.companyConfig.count({ where: { organizationId } })
-  const change = await socioAmountChange(organizationId, clients, deps.config)
-  if (!change?.providerSubscriptionId || change.from === change.to.gross) return
+  const change = await socioAmountChange(deps, organizationId, clients)
+  if (!change?.providerSubscriptionId) return
   try {
-    await deps.mp.updatePreapproval(change.providerSubscriptionId, {
-      auto_recurring: { transaction_amount: change.to.gross, currency_id: change.to.currency },
-    })
+    if (!change.charge) {
+      await prisma.billingSubscription.update({ where: { id: change.id }, data: { amountUsd: change.to.gross, clients } })
+      console.warn(`${BILLING_TAG} monto Socio org=${organizationId}: USD ${change.to.gross} sin cotización; se convierte antes del cobro`)
+      return
+    }
+    if (change.charge.amount !== change.from) {
+      await deps.mp.updatePreapproval(change.providerSubscriptionId, {
+        auto_recurring: { transaction_amount: change.charge.amount, currency_id: change.charge.currency },
+      })
+    }
     await prisma.billingSubscription.update({
       where: { id: change.id },
-      data: { amount: change.to.gross, clients },
+      data: {
+        amount: change.charge.amount,
+        amountUsd: change.to.gross,
+        clients,
+        lastFxRate: change.charge.fx?.rate ?? null,
+        lastFxDate: change.charge.fx ? new Date(`${change.charge.fx.date}T00:00:00Z`) : null,
+        lastAmountUpdateAt: deps.now,
+      },
     })
-    console.log(`${BILLING_TAG} monto Socio org=${organizationId} ${change.from} → ${change.to.gross} (${clients} clientes)`)
+    console.log(
+      `${BILLING_TAG} monto Socio org=${organizationId} ${change.from} → ${change.charge.currency} ${change.charge.amount} (USD ${change.to.gross}, ${clients} clientes)`
+    )
   } catch (error) {
     console.error(`${BILLING_TAG} No se pudo actualizar el monto Socio org=${organizationId}: ${errorText(error)}`)
   }

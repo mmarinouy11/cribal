@@ -34,6 +34,10 @@ export interface BillingSubRecord {
   endedAt: Date | null
   replacesId: string | null
   createdAt: Date
+  /** PAG1.2: the USD price per charge (VAT included) and the rate behind `amount`. */
+  amountUsd?: number | null
+  lastFxRate?: number | null
+  lastFxDate?: Date | null
 }
 
 export interface OrgSubRecord {
@@ -61,7 +65,19 @@ export type OrgPatch = Partial<
 
 /** What the mails (and logs) are told about. */
 export type BillingNotice =
-  | { kind: 'approved'; subscriptionId: string; paymentProviderId: string; amount: number; currency: string; paidAt: Date; periodEnd: Date }
+  | {
+      kind: 'approved'
+      subscriptionId: string
+      paymentProviderId: string
+      amount: number
+      currency: string
+      paidAt: Date
+      periodEnd: Date
+      /** PAG1.2: the USD price and the BCU rate of a peso charge. */
+      amountUsd?: number | null
+      fxRate?: number | null
+      fxDate?: Date | null
+    }
   | { kind: 'rejected'; subscriptionId: string; paymentProviderId: string; amount: number; currency: string; reason: string; accessUntil: Date | null }
   | { kind: 'cancelled'; subscriptionId: string; accessUntil: Date | null }
 
@@ -133,10 +149,18 @@ export interface PaymentRecord {
   currency: string
   paidAt: Date | null
   failureReason: string | null
+  /** PAG1.2: on approved peso charges, the USD price and the BCU rate it was converted with. */
+  amountUsd?: number | null
+  fxRate?: number | null
+  fxDate?: Date | null
 }
 
 /** One charge of a preapproval, as Cribal records it. */
-export function paymentFromAuthorized(ap: MpAuthorizedPayment, fallback: { amount: number; currency: string }, now: Date): PaymentRecord {
+export function paymentFromAuthorized(
+  ap: MpAuthorizedPayment,
+  fallback: Pick<BillingSubRecord, 'amount' | 'currency' | 'amountUsd' | 'lastFxRate' | 'lastFxDate'>,
+  now: Date
+): PaymentRecord {
   const paymentStatus = ap.payment?.status ?? ''
   const status: PaymentRecord['status'] =
     paymentStatus === 'approved'
@@ -146,11 +170,16 @@ export function paymentFromAuthorized(ap: MpAuthorizedPayment, fallback: { amoun
         : paymentStatus === 'rejected' || paymentStatus === 'cancelled' || ap.status === 'recycling' || ap.status === 'cancelled'
           ? 'rejected'
           : 'pending'
+  const currency = ap.currency_id || fallback.currency
+  const withFx = status === 'approved' && currency !== 'USD' && fallback.amountUsd != null && fallback.lastFxRate != null
   return {
     providerPaymentId: String(ap.id),
     status,
     amount: typeof ap.transaction_amount === 'number' ? ap.transaction_amount : fallback.amount,
-    currency: ap.currency_id || fallback.currency,
+    currency,
+    amountUsd: withFx ? fallback.amountUsd : null,
+    fxRate: withFx ? fallback.lastFxRate : null,
+    fxDate: withFx ? fallback.lastFxDate ?? null : null,
     paidAt: status === 'approved' ? (date(ap.debit_date) ?? date(ap.last_modified) ?? now) : null,
     failureReason:
       status === 'rejected'
@@ -205,6 +234,9 @@ export function applyPayment(
           currency: payment.currency,
           paidAt,
           periodEnd: end,
+          amountUsd: payment.amountUsd ?? null,
+          fxRate: payment.fxRate ?? null,
+          fxDate: payment.fxDate ?? null,
         },
       ],
     }

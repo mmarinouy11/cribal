@@ -7,7 +7,14 @@ export type MpEnv = 'sandbox' | 'production'
 
 export interface BillingConfig {
   enabled: boolean
+  /**
+   * PAG1.2: the currency Mercado Pago charges in (BILLING_CURRENCY, default
+   * UYU — Mercado Pago Uruguay rejects USD preapprovals). Prices are defined
+   * and shown in priceCurrency (USD); the UYU amount comes from the BCU rate.
+   */
   currency: BillingCurrency
+  /** BILLING_PRICE_CURRENCY: the catalog's currency. Only USD. */
+  priceCurrency: 'USD'
   /** 0.22 = IVA 22%. */
   vatRate: number
   /** Annual EMPRESA at the launch price (USD 249 instead of 290). */
@@ -31,7 +38,8 @@ function number(value: string | undefined, fallback: number): number {
 export function billingConfig(env: Env = process.env): BillingConfig {
   return {
     enabled: flag(env.BILLING_ENABLED),
-    currency: (env.BILLING_CURRENCY ?? '').trim().toUpperCase() === 'UYU' ? 'UYU' : 'USD',
+    currency: (env.BILLING_CURRENCY ?? '').trim().toUpperCase() === 'USD' ? 'USD' : 'UYU',
+    priceCurrency: 'USD',
     vatRate: number(env.BILLING_VAT_RATE, 0.22),
     launchPrice: flag(env.BILLING_LAUNCH_PRICE),
     graceDays: Math.round(number(env.BILLING_GRACE_DAYS, 5)),

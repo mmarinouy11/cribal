@@ -1,7 +1,7 @@
 import { emailShell, escapeHtml, renderFooter, renderHeader } from './branding'
 import { getSiteUrl } from '@/lib/site-url'
 import { formatTrialDate } from '@/lib/subscriptions/display'
-import { formatMoney, PERIOD_LABEL, PLAN_LABEL, type BillingPlan } from '@/lib/billing/catalog'
+import { formatMoney, formatRate, PERIOD_LABEL, PLAN_LABEL, shortDay, type BillingPlan } from '@/lib/billing/catalog'
 import { supportEmail, type TrialEmail } from './subscription'
 import type { BillingCycle } from '@prisma/client'
 
@@ -72,6 +72,22 @@ export interface ApprovedInput {
   periodEnd: Date
   /** The next charge (normally the period end). */
   nextChargeAt: Date | null
+  /** PAG1.2: a peso charge's USD price (VAT included) and BCU rate. */
+  amountUsd?: number | null
+  fxRate?: number | null
+  fxDate?: Date | null
+}
+
+/** PAG1.2: "Plan Empresa · USD 35,38 (IVA incl.) · cotización BCU 16/12 $ 43,512 · cobrado $ 1.539,45". */
+export function approvedChargeLine(input: Pick<ApprovedInput, 'plan' | 'amount' | 'currency' | 'amountUsd' | 'fxRate' | 'fxDate'>): string | null {
+  if (input.amountUsd == null || input.fxRate == null || !input.fxDate) return null
+  const label = PLAN_LABEL[input.plan as BillingPlan] ?? input.plan
+  return [
+    `Plan ${label}`,
+    `${formatMoney(input.amountUsd, 'USD')} (IVA incl.)`,
+    `cotización BCU ${shortDay(input.fxDate.toISOString())} ${formatRate(input.fxRate)}`,
+    `cobrado ${formatMoney(input.amount, input.currency)}`,
+  ].join(' · ')
 }
 
 export function buildPaymentApproved(input: ApprovedInput): TrialEmail {
@@ -82,12 +98,14 @@ export function buildPaymentApproved(input: ApprovedInput): TrialEmail {
   const plan = planName(input.plan, input.period)
   const invoice = 'La factura electrónica te la enviamos por separado.'
   const footnote = `¿Dudas? Escribinos a ${supportEmail()}.`
+  const detail = approvedChargeLine(input)
   return {
     subject: `Cribal · Recibimos tu pago de ${amount}`,
     html: render(
       'Recibimos tu pago',
       [
         `Recibimos tu pago de <strong>${escapeHtml(amount)}</strong> (IVA incluido) por el plan ${escapeHtml(plan)} de <strong>${escapeHtml(input.organizationName)}</strong>.`,
+        ...(detail ? [escapeHtml(detail)] : []),
         `Período: del ${escapeHtml(from)} al ${escapeHtml(to)}.<br>Próximo cobro: <strong>${escapeHtml(next)}</strong>.`,
         escapeHtml(invoice),
       ],
@@ -96,6 +114,7 @@ export function buildPaymentApproved(input: ApprovedInput): TrialEmail {
     ),
     text: [
       `Recibimos tu pago de ${amount} (IVA incluido) por el plan ${plan} de ${input.organizationName}.`,
+      ...(detail ? [detail] : []),
       `Período: del ${from} al ${to}.`,
       `Próximo cobro: ${next}.`,
       invoice,

@@ -238,17 +238,45 @@ La activación manual desde `/admin` sigue funcionando igual (queda marcada
   estado e `init_point`, o el error completo (`BILLING_CHECK_CURRENCY=UYU` para
   probar en pesos). No escribe en la base.
 
+### Precios en USD, cobro en pesos (PAG1.2)
+
+Mercado Pago Uruguay **rechaza preapprovals en USD** (`Invalid field ->
+auto_recurring.currency_id`) y acepta UYU. Los precios se definen y se muestran
+en dólares (catálogo de PAG1, + IVA 22%) y se cobran en pesos:
+`montoUYU = round2(montoUSD_con_IVA × cotización BCU)`.
+
+- **Cotizaciones BCU** (`fx_rates`): job diario 09:30 Montevideo trae el último
+  día hábil publicado (3 intentos) y lo guarda de forma idempotente. Serie por
+  `BILLING_FX_SERIES` (default `USD_INTERBANK_BUY`: dólar interbancario, compra —
+  moneda BCU 2225, campo TCC). Si la última cotización guardada tiene más de
+  `BILLING_FX_MAX_AGE_DAYS` días no se usa: alerta a `ADMIN_ALERT_EMAIL` y no se
+  dan altas ni se tocan montos.
+- **Antes de cada cobro** (job 06:00): para cada suscripción autorizada cuyo
+  `next_payment_date` (leído en Mercado Pago) cae dentro de
+  `BILLING_FX_UPDATE_WINDOW_HOURS`, recalcula el monto en pesos (con los
+  clientes extra de Socio) y, si cambió, hace `PUT
+  auto_recurring.transaction_amount`. Si Mercado Pago lo rechaza: log completo,
+  alerta y reintento en la corrida siguiente.
+- Scripts: `npm run fx:backfill -- --days 30` (carga histórica) y
+  `npm run fx:check` (consulta el BCU y muestra la cotización vigente).
+- Restricciones de Mercado Pago al cambiar el monto: `MP_ACCESS_TOKEN=TEST-… MP_TEST_PAYER_EMAIL=… npm run billing:mp-amount-check`
+  prueba +2%, +30% y ×3 sobre un preapproval de prueba (o uno autorizado con
+  `MP_CHECK_PREAPPROVAL_ID`) e imprime cada respuesta completa.
+- Las variables `BILLING_UYU_*` de PAG1 **ya no se usan** (se ignoran si
+  quedaron definidas).
+
 ```
 BILLING_ENABLED=false            # true = página /plan, alta de suscripciones y job de cobros
-BILLING_CURRENCY=USD             # USD | UYU (en UYU los precios salen de BILLING_UYU_*; sin conversión)
+BILLING_CURRENCY=UYU             # moneda de COBRO (UYU; USD solo si MP lo aceptara, sin conversión)
+BILLING_PRICE_CURRENCY=USD       # moneda de los precios (catálogo); siempre USD
 BILLING_VAT_RATE=0.22            # IVA (0.22 = 22%)
 BILLING_LAUNCH_PRICE=false       # true = Empresa anual a precio de lanzamiento (USD 249 en vez de 290)
 BILLING_GRACE_DAYS=5             # días de acceso después de un cobro rechazado
+BILLING_FX_SERIES=USD_INTERBANK_BUY   # USD_INTERBANK_BUY | USD_INTERBANK_SELL | BCU:<código>:<TCC|TCV>
+BILLING_FX_MAX_AGE_DAYS=5        # días corridos: más vieja que esto, la cotización no se usa
+BILLING_FX_UPDATE_WINDOW_HOURS=48     # ventana antes del próximo cobro para actualizar el monto
 MP_ACCESS_TOKEN=APP_USR-...      # access token de Mercado Pago (TEST-... en sandbox)
 MP_WEBHOOK_SECRET=...            # clave secreta de las notificaciones (panel de Mercado Pago)
 MP_ENV=sandbox                   # sandbox | production
 MP_TEST_PAYER_EMAIL=...          # solo para npm run billing:mp-check (usuario de prueba comprador)
-# Solo con BILLING_CURRENCY=UYU — precios netos (sin IVA) en pesos:
-BILLING_UYU_EMPRESA_MONTHLY=     BILLING_UYU_EMPRESA_ANNUAL=     BILLING_UYU_EMPRESA_ANNUAL_LAUNCH=
-BILLING_UYU_SOCIO_MONTHLY=       BILLING_UYU_SOCIO_ANNUAL=       BILLING_UYU_SOCIO_EXTRA=
 ```
