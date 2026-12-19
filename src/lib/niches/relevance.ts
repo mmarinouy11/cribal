@@ -81,8 +81,12 @@ export interface NicheRelevanceCompany {
 /** The failed-tender fields the gate reads. */
 export interface FailureForRelevance {
   id: string
-  /** NUCLEO → the direct-bid question; ADYACENTE → adjacency. FUERA is never judged. */
-  category: Exclude<NicheCategory, 'FUERA'>
+  /**
+   * NUCLEO → the direct-bid question; ADYACENTE → adjacency. null: a failure
+   * this gate took out under CRIBA2.4, whose fitReason did not keep the level —
+   * it is asked both (especialidad first, then cercano).
+   */
+  category: Exclude<NicheCategory, 'FUERA'> | null
   title: string
   description: string | null
   objectDescription: string | null
@@ -93,12 +97,19 @@ export interface FailureForRelevance {
 /** How a failure was judged, for the dry-run listing. */
 export type NicheRelevanceKind = 'especialidad' | 'cercano'
 
-export function relevanceKind(category: FailureForRelevance['category']): NicheRelevanceKind {
+export function relevanceKind(category: Exclude<NicheCategory, 'FUERA'>): NicheRelevanceKind {
   return category === 'NUCLEO' ? 'especialidad' : 'cercano'
+}
+
+/** The niche level a kind maps back to. */
+export function kindCategory(kind: NicheRelevanceKind): Exclude<NicheCategory, 'FUERA'> {
+  return kind === 'especialidad' ? 'NUCLEO' : 'ADYACENTE'
 }
 
 export interface NicheRelevanceVerdict {
   relevant: boolean
+  /** False when the model gave no answer: the failure stays as it is (neither out nor back). */
+  decided: boolean
   kind: NicheRelevanceKind
   /** Model score, null when it did not score (exclusion, failure). */
   score: number | null
@@ -142,7 +153,8 @@ const SYSTEM_BY_KIND: Record<NicheRelevanceKind, string> = { especialidad: TRIAG
 /** Estimated USD of judging these failures with the model (both questions). Pure. */
 export function estimateNicheRelevanceUsd(company: NicheRelevanceCompany, failures: FailureForRelevance[], model: string): number {
   return (['especialidad', 'cercano'] as const).reduce((usd, kind) => {
-    const group = failures.filter((f) => relevanceKind(f.category) === kind).map(failureAsCandidate)
+    // A failure of unknown level may be asked both questions.
+    const group = failures.filter((f) => f.category === null || relevanceKind(f.category) === kind).map(failureAsCandidate)
     return usd + estimateTriage(company, group, model, SYSTEM_BY_KIND[kind]).costUsd
   }, 0)
 }
@@ -161,29 +173,26 @@ export async function assessNicheRelevance(
     failedBatches: 0,
   }
   const exclusions = compileTerms(company.excludedKeywords)
-  const toJudge: Record<NicheRelevanceKind, TriageCandidate[]> = { especialidad: [], cercano: [] }
+  const direct: TriageCandidate[] = []
+  const adjacency: TriageCandidate[] = []
+  const unknownLevel = new Set<string>()
   for (const failure of failures) {
-    const kind = relevanceKind(failure.category)
     const candidate = failureAsCandidate(failure)
     const excluded = exclusions.length > 0 ? findTermIn(exclusions, tenderMatchText(candidate.tender, candidate.data)) : null
     if (excluded) {
-      outcome.verdicts.set(failure.id, { relevant: false, kind, score: null, reason: `exclusión de la empresa "${excluded.term.term}"` })
+      const kind = failure.category ? relevanceKind(failure.category) : 'cercano'
+      outcome.verdicts.set(failure.id, { relevant: false, decided: true, kind, score: null, reason: `exclusión de la empresa "${excluded.term.term}"` })
+    } else if (failure.category === null) {
+      unknownLevel.add(failure.id)
+      direct.push(candidate)
+    } else if (failure.category === 'NUCLEO') {
+      direct.push(candidate)
     } else {
-      toJudge[kind].push(candidate)
+      adjacency.push(candidate)
     }
   }
 
-  for (const kind of ['especialidad', 'cercano'] as const) {
-    const judged = await runTriage(company, toJudge[kind], { ...config, system: SYSTEM_BY_KIND[kind] }, call)
-    for (const v of [...judged.promoted, ...judged.overCap]) {
-      outcome.verdicts.set(v.candidate.tender.tenderId, { relevant: true, kind, score: v.score, reason: v.reason })
-    }
-    for (const v of judged.rejected) {
-      outcome.verdicts.set(v.candidate.tender.tenderId, { relevant: false, kind, score: v.score, reason: v.reason })
-    }
-    for (const c of [...judged.unscored, ...judged.unchecked]) {
-      outcome.verdicts.set(c.tender.tenderId, { relevant: true, kind, score: null, reason: 'sin veredicto del modelo: se mantiene' })
-    }
+  const absorb = (judged: Awaited<ReturnType<typeof runTriage>>) => {
     outcome.usage = {
       inputTokens: outcome.usage.inputTokens + judged.usage.inputTokens,
       outputTokens: outcome.usage.outputTokens + judged.usage.outputTokens,
@@ -193,6 +202,49 @@ export async function assessNicheRelevance(
     outcome.costUsd += judged.costUsd
     outcome.failedBatches += judged.failedBatches
   }
+  const undecided = (kind: NicheRelevanceKind): NicheRelevanceVerdict => ({
+    relevant: true,
+    decided: false,
+    kind,
+    score: null,
+    reason: 'sin veredicto del modelo: queda como está',
+  })
+
+  // 1. Direct-bid question: "Tu especialidad", and the unknown level first.
+  const judgedDirect = await runTriage(company, direct, { ...config, system: SYSTEM_BY_KIND.especialidad }, call)
+  absorb(judgedDirect)
+  const directRejected = new Map<string, { score: number; reason: string }>()
+  for (const v of [...judgedDirect.promoted, ...judgedDirect.overCap]) {
+    outcome.verdicts.set(v.candidate.tender.tenderId, { relevant: true, decided: true, kind: 'especialidad', score: v.score, reason: v.reason })
+  }
+  for (const v of judgedDirect.rejected) {
+    const id = v.candidate.tender.tenderId
+    if (unknownLevel.has(id)) {
+      // Not its specialty: it may still be a neighbouring market.
+      directRejected.set(id, { score: v.score, reason: v.reason })
+      adjacency.push(v.candidate)
+    } else {
+      outcome.verdicts.set(id, { relevant: false, decided: true, kind: 'especialidad', score: v.score, reason: v.reason })
+    }
+  }
+  for (const c of [...judgedDirect.unscored, ...judgedDirect.unchecked]) outcome.verdicts.set(c.tender.tenderId, undecided('especialidad'))
+
+  // 2. Adjacency question: "Cercano", and the unknown level that is not a specialty.
+  const judgedAdjacency = await runTriage(company, adjacency, { ...config, system: SYSTEM_BY_KIND.cercano }, call)
+  absorb(judgedAdjacency)
+  const withDirect = (id: string, reason: string): string => {
+    const d = directRejected.get(id)
+    return d ? `${reason} (especialidad ${d.score}: ${d.reason})` : reason
+  }
+  for (const v of [...judgedAdjacency.promoted, ...judgedAdjacency.overCap]) {
+    const id = v.candidate.tender.tenderId
+    outcome.verdicts.set(id, { relevant: true, decided: true, kind: 'cercano', score: v.score, reason: withDirect(id, v.reason) })
+  }
+  for (const v of judgedAdjacency.rejected) {
+    const id = v.candidate.tender.tenderId
+    outcome.verdicts.set(id, { relevant: false, decided: true, kind: 'cercano', score: v.score, reason: withDirect(id, v.reason) })
+  }
+  for (const c of [...judgedAdjacency.unscored, ...judgedAdjacency.unchecked]) outcome.verdicts.set(c.tender.tenderId, undecided('cercano'))
   return outcome
 }
 
@@ -201,58 +253,152 @@ export function verdictLabel(verdict: NicheRelevanceVerdict): string {
   return `${verdict.kind}${verdict.score === null ? '' : ` ${verdict.score}`}: ${verdict.reason}`
 }
 
-/** fitReason of a failure taken out of its niche: "Fuera de rubro (triage 2: …). Antes: …". Pure. */
+/**
+ * Start of every fitReason this gate writes (CRIBA2.4 and later). Only this
+ * gate writes it — never the niche classifier nor the user — so it tells the
+ * failures the rule took out, which a later version may bring back.
+ */
+export const DEMOTED_FIT_REASON_PREFIX = 'Fuera de rubro ('
+
+const ANTES = '). Antes: '
+
+/** fitReason of a failure taken out of its niche: "Fuera de rubro (cercano 2: …). Antes: …". Pure. */
 export function demotedFitReason(verdict: NicheRelevanceVerdict, previous: string | null): string {
-  return `Fuera de rubro (${verdictLabel(verdict)}).${previous ? ` Antes: ${previous}` : ''}`.slice(0, 500)
+  return `${DEMOTED_FIT_REASON_PREFIX}${verdictLabel(verdict)}).${previous ? ` Antes: ${previous}` : ''}`.slice(0, 500)
+}
+
+export function isDemotedFitReason(fitReason: string | null): boolean {
+  return fitReason?.startsWith(DEMOTED_FIT_REASON_PREFIX) ?? false
+}
+
+/**
+ * Read a fitReason this gate wrote: the level it was judged at (null for the
+ * CRIBA2.4 "(triage N: …)" and "(exclusión …)" forms, which did not keep it)
+ * and the reason it had before. Pure.
+ */
+export function parseDemotedFitReason(fitReason: string): { category: Exclude<NicheCategory, 'FUERA'> | null; previous: string | null } {
+  const body = fitReason.slice(DEMOTED_FIT_REASON_PREFIX.length)
+  const level = body.match(/^(especialidad|cercano)\b/)
+  const at = fitReason.indexOf(ANTES)
+  const previous = at >= 0 ? fitReason.slice(at + ANTES.length).trim() || null : null
+  return { category: level ? kindCategory(level[1] as NicheRelevanceKind) : null, previous }
+}
+
+// ---------------------------------------------------------------------------
+// What a recompute touches (pure)
+// ---------------------------------------------------------------------------
+
+/** A failure of the company as the planner sees it. */
+export interface GateFailure {
+  id: string
+  nicheId: string | null
+  /**
+   * active: NUCLEO / ADYACENTE. demoted: FUERA by this gate (the prefix).
+   * other: FUERA for any other reason (the niche classifier).
+   */
+  state: 'active' | 'demoted' | 'other'
 }
 
 export interface NicheForPlan {
   id: string
   label: string
   status: NicheStatus
-  failureIds: string[]
+}
+
+export type UntouchedReason = 'lo estás explorando' | 'lo descartaste' | 'lo archivaste a mano'
+
+export interface NicheGateScope {
+  /** Niches the gate never touches, with why. */
+  untouched: { niche: NicheForPlan; reason: UntouchedReason }[]
+  /** Failures to judge: active or demoted, and not in an untouched niche. */
+  evaluateIds: Set<string>
+  /** ARCHIVADO niches whose failures this gate took out, every one: the gate archived them. */
+  gateArchivedIds: Set<string>
+}
+
+/**
+ * Which failures a recompute judges. A niche the user is exploring or
+ * discarded is never touched, nor an archived one that still has a failure
+ * this gate did not take out (the user archived it by hand). An archived niche
+ * whose failures are all this gate's is the gate's: it can come back. Pure.
+ */
+export function nicheGateScope(niches: NicheForPlan[], failures: GateFailure[]): NicheGateScope {
+  const linked = new Map<string, GateFailure[]>()
+  for (const f of failures) if (f.nicheId) linked.set(f.nicheId, [...(linked.get(f.nicheId) ?? []), f])
+  const scope: NicheGateScope = { untouched: [], evaluateIds: new Set(), gateArchivedIds: new Set() }
+  const untouchedIds = new Set<string>()
+  for (const niche of niches) {
+    const own = linked.get(niche.id) ?? []
+    let reason: UntouchedReason | null = null
+    if (niche.status === 'EXPLORANDO') reason = 'lo estás explorando'
+    else if (niche.status === 'DESCARTADO') reason = 'lo descartaste'
+    else if (niche.status === 'ARCHIVADO') {
+      if (own.length > 0 && own.every((f) => f.state === 'demoted')) scope.gateArchivedIds.add(niche.id)
+      else reason = 'lo archivaste a mano'
+    }
+    if (reason) {
+      untouchedIds.add(niche.id)
+      if (own.length > 0) scope.untouched.push({ niche, reason })
+    }
+  }
+  for (const f of failures) {
+    if (f.state !== 'other' && !(f.nicheId && untouchedIds.has(f.nicheId))) scope.evaluateIds.add(f.id)
+  }
+  return scope
 }
 
 export interface NichePlanEntry {
   niche: NicheForPlan
-  /** Failure id → why it no longer belongs. */
+  /** Failures of the niche the change is about, with the verdict. */
   reasons: { failureId: string; reason: string }[]
+  /** Failures linked to the niche. */
+  total: number
 }
 
-export interface NicheArchivePlan {
-  /** Every failure of the niche is out of the company's line: archived. */
+export interface NicheGatePlan {
+  /** Active failures out of the company's line: become FUERA. */
+  demote: { failureId: string; verdict: NicheRelevanceVerdict }[]
+  /** Failures this gate took out that now pass: back at the level they passed. */
+  restore: { failureId: string; category: Exclude<NicheCategory, 'FUERA'>; verdict: NicheRelevanceVerdict }[]
+  /** NUEVO niches left with no active failure: archived (never deleted). */
   archive: NichePlanEntry[]
-  /** The user is exploring it: nothing changes (listed only). */
-  exploring: NichePlanEntry[]
-  /** Some failures leave, the niche stays with the rest. */
+  /** NUEVO niches that lose some failures and keep the rest. */
   trimmed: NichePlanEntry[]
-  /** Failure ids that become FUERA. */
-  demotedFailureIds: string[]
+  /** Niches the gate archived that get failures back: NUEVO again. */
+  reopen: NichePlanEntry[]
 }
 
-/**
- * What the gate changes in the company's niches: failures judged not relevant
- * become FUERA; a niche left with none is archived (never deleted) and keeps
- * them linked. A niche the user is exploring is left as it is; one already
- * archived / discarded only gets its failures marked. Pure.
- */
-export function planNicheArchival(niches: NicheForPlan[], verdicts: ReadonlyMap<string, NicheRelevanceVerdict>): NicheArchivePlan {
-  const plan: NicheArchivePlan = { archive: [], exploring: [], trimmed: [], demotedFailureIds: [] }
+/** What the recompute changes, from the scope and the verdicts. Undecided verdicts change nothing. Pure. */
+export function planNicheGate(
+  niches: NicheForPlan[],
+  failures: GateFailure[],
+  scope: NicheGateScope,
+  verdicts: ReadonlyMap<string, NicheRelevanceVerdict>
+): NicheGatePlan {
+  const plan: NicheGatePlan = { demote: [], restore: [], archive: [], trimmed: [], reopen: [] }
+  for (const f of failures) {
+    if (!scope.evaluateIds.has(f.id)) continue
+    const v = verdicts.get(f.id)
+    if (!v?.decided) continue
+    if (f.state === 'active' && !v.relevant) plan.demote.push({ failureId: f.id, verdict: v })
+    if (f.state === 'demoted' && v.relevant) plan.restore.push({ failureId: f.id, category: kindCategory(v.kind), verdict: v })
+  }
+  const demoted = new Map(plan.demote.map((d) => [d.failureId, d.verdict]))
+  const restored = new Map(plan.restore.map((r) => [r.failureId, r.verdict]))
   for (const niche of niches) {
-    const reasons = niche.failureIds.flatMap((failureId) => {
-      const v = verdicts.get(failureId)
-      if (!v || v.relevant) return []
-      return [{ failureId, reason: verdictLabel(v) }]
-    })
-    if (reasons.length === 0) continue
-    const entry = { niche, reasons }
-    if (niche.status === 'EXPLORANDO') {
-      plan.exploring.push(entry)
-      continue
+    const own = failures.filter((f) => f.nicheId === niche.id)
+    if (niche.status === 'NUEVO') {
+      const active = own.filter((f) => f.state === 'active')
+      const leaving = active.filter((f) => demoted.has(f.id))
+      if (leaving.length === 0) continue
+      const entry = { niche, total: own.length, reasons: leaving.map((f) => ({ failureId: f.id, reason: verdictLabel(demoted.get(f.id) as NicheRelevanceVerdict) })) }
+      if (leaving.length === active.length) plan.archive.push(entry)
+      else plan.trimmed.push(entry)
+    } else if (scope.gateArchivedIds.has(niche.id)) {
+      const back = own.filter((f) => restored.has(f.id))
+      if (back.length === 0) continue
+      plan.reopen.push({ niche, total: own.length, reasons: back.map((f) => ({ failureId: f.id, reason: verdictLabel(restored.get(f.id) as NicheRelevanceVerdict) })) })
     }
-    plan.demotedFailureIds.push(...reasons.map((r) => r.failureId))
-    if (reasons.length < niche.failureIds.length) plan.trimmed.push(entry)
-    else if (niche.status === 'NUEVO') plan.archive.push(entry)
   }
   return plan
 }
