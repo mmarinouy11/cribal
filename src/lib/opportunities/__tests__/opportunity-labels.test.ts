@@ -3,6 +3,7 @@
 import assert from 'node:assert/strict'
 import test from 'node:test'
 import {
+  naturalizeLegacyItemsTitle,
   opportunityPedido,
   opportunityObjeto,
   opportunityCallLabel,
@@ -83,13 +84,13 @@ test('title rule 2: generic object, useful feed description → the description,
   assert.ok(description.startsWith(p.text.slice(0, -1)))
 })
 
-test('title rule 3: generic object and instruction-only description → two items + "y N ítems más"', () => {
+test('title rule 3: generic object and instruction-only description → two items + "y N más"', () => {
   const p = opportunityPedido(
     fields({ objectDescription: 'SE ADJUNTA IMAGEN DE REFERNCIA MEDIDAS 30CM X 40 CM ADJUNTAR', description: 'Ver adjunto' }),
     TOYS
   )
   assert.equal(p.kind, 'items')
-  assert.equal(p.text, 'Pelota de plastico, pelota de goma y 13 ítems más')
+  assert.equal(p.text, 'Pelota de plastico, pelota de goma y 13 más')
 })
 
 test('title rule 3: identical item names count once; one or two names read naturally', () => {
@@ -99,7 +100,7 @@ test('title rule 3: identical item names count once; one or two names read natur
     'Equipo de aire acondicionado split'
   )
   assert.equal(opportunityPedido(generic, ['Resma A4', 'Marcador']).text, 'Resma A4 y marcador')
-  assert.equal(opportunityPedido(generic, ['Resma A4', 'Marcador', 'Cinta']).text, 'Resma A4, marcador y 1 ítem más')
+  assert.equal(opportunityPedido(generic, ['Resma A4', 'Marcador', 'Cinta']).text, 'Resma A4, marcador y 1 más')
   assert.equal(opportunityPedido(generic, ['PVC tubo', 'IPS caño']).text, 'PVC tubo y IPS caño')
 })
 
@@ -171,4 +172,27 @@ test('does not duplicate the organismo when it is not a prefix', () => {
   // The organismo is shown in its own column, not inside the pedido.
   assert.equal(p.text, 'Compra de uniformes')
   assert.ok(!p.text.includes('Intendencia'))
+})
+
+test('AJUSTES1: natural item titles — "A, b y N más", "A y b", "A"', () => {
+  const generic = { title: 'Compra Directa 1/2026', organismo: null, description: 'Ver adjunto', objectDescription: null }
+  assert.equal(opportunityPedido(generic, ['CAMINADOR', 'ASPIRADORA DE MANO', 'Silla de ruedas']).text, 'Caminador, aspiradora de mano y 1 más')
+  assert.equal(opportunityPedido(generic, ['Caminador', 'Aspiradora de mano']).text, 'Caminador y aspiradora de mano')
+  assert.equal(opportunityPedido(generic, ['Caminador']).text, 'Caminador')
+  assert.equal(opportunityPedido(generic, ['caminador', 'Caminador']).text, 'Caminador')
+})
+
+test('AJUSTES1: legacy "Ítems: …" titles become natural ones', () => {
+  assert.equal(naturalizeLegacyItemsTitle('Ítems: Caminador, Aspiradora de mano'), 'Caminador y aspiradora de mano')
+  assert.equal(naturalizeLegacyItemsTitle('Ítems: Caminador, Aspiradora de mano ×2 (+1 más)'), 'Caminador, aspiradora de mano y 1 más')
+  assert.equal(naturalizeLegacyItemsTitle('Ítems: Caminador'), 'Caminador')
+  assert.equal(
+    naturalizeLegacyItemsTitle('Ítems: Caminador ×3, Aspiradora de mano, Silla (+4 más) · ASSE'),
+    'Caminador, aspiradora de mano y 5 más · ASSE'
+  )
+  assert.equal(naturalizeLegacyItemsTitle('Ítems: PVC, Caño (+2 más)'), 'PVC, caño y 2 más')
+  assert.equal(naturalizeLegacyItemsTitle('Resma A4, marcador y 13 ítems más · ANEP'), 'Resma A4, marcador y 13 más · ANEP')
+  assert.equal(naturalizeLegacyItemsTitle('Resma A4, marcador y 1 ítem más'), 'Resma A4, marcador y 1 más')
+  assert.equal(naturalizeLegacyItemsTitle('Adquisición de caminadores'), null)
+  assert.equal(naturalizeLegacyItemsTitle('Caminador, aspiradora de mano y 1 más'), null)
 })

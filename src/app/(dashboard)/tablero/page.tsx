@@ -8,6 +8,8 @@ import { isBillingEnabled } from '@/lib/billing/config'
 import { hasOpenBillingSubscription } from '@/lib/billing/queries'
 import { choosePlanNotice } from '@/lib/billing/plan-access'
 import { ConsolidatedDashboard } from './consolidated-dashboard'
+import { FiscalIdsBanner } from '@/components/company/fiscal-ids-banner'
+import { fiscalIdsProblems } from '@/lib/rut-uy'
 import { scopedWhere } from '@/lib/authz/guards'
 import { NoAccess } from '@/components/ui/no-access'
 import { Card } from '@/components/ui/card'
@@ -149,6 +151,8 @@ export default async function DashboardPage({ searchParams = {} }: { searchParam
   const scope = await tryActiveCompanyScope(ctx, 'READ')
   if (!scope) return <NoAccess />
   const companyId = scope.companyId
+  const fiscalProfile = await prisma.companyProfile.findUnique({ where: { companyId }, select: { legalName: true, rut: true } })
+  const missingFiscalIds = fiscalIdsProblems(fiscalProfile?.legalName, fiscalProfile?.rut).length > 0
 
   const sevenDaysAgo = new Date()
   sevenDaysAgo.setDate(sevenDaysAgo.getDate() - 7)
@@ -328,6 +332,7 @@ export default async function DashboardPage({ searchParams = {} }: { searchParam
   return (
     <div className="space-y-6">
       {planNotice}
+      {missingFiscalIds && <FiscalIdsBanner companyId={companyId} />}
       {bannerState && <OnboardingBanner state={bannerState} />}
 
       {justAdded && (

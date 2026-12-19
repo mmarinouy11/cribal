@@ -14,7 +14,7 @@ import {
 } from '@/lib/orgs/create-company-account'
 import { RATE_LIMIT_MESSAGE, recordRegistration, registrationLimited } from '@/lib/public-limits'
 
-import { newCompanyData, type WizardCompanyInput } from '@/lib/orgs/company-input'
+import { newCompanyData, newCompanyFiscalIds, type WizardCompanyInput } from '@/lib/orgs/company-input'
 
 export interface RegisterCompanyInput extends WizardCompanyInput {
   // Chosen plan (?plan=…). 'socio' creates a SOCIO organization named studioName.
@@ -50,6 +50,8 @@ export async function registerCompany(
   const plan: RegistrationPlan = data.plan === 'socio' || data.plan === 'empresa' ? data.plan : null
   const orgChoice = chooseRegistrationOrganization(plan, data.studioName, companyName)
   if (!orgChoice.ok) return { success: false, error: orgChoice.error }
+  const fiscal = newCompanyFiscalIds(data)
+  if (!fiscal.ok) return { success: false, error: fiscal.error }
   if (!userName) return { success: false, error: 'Tu nombre es obligatorio' }
   if (!email) return { success: false, error: 'El email es obligatorio' }
   if (!data.password || data.password.length < 8) {
@@ -79,6 +81,7 @@ export async function registerCompany(
         userName,
         passwordHash,
         organization: orgChoice.organization,
+        profile: { legalName: fiscal.legalName, rut: fiscal.rut },
         company: { ...companyData, notificationEmails: [notificationEmail] },
       })
       newCompanyId = ids.companyId

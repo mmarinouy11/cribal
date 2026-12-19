@@ -9,7 +9,8 @@ import { prisma } from '@/lib/db/prisma'
 import { normalizeFeedToFamily } from '@/lib/arce/catalog'
 import { getActiveCompanyScope, getRequestContext } from '@/lib/authz/request-context'
 import type { CompanyScope } from '@/lib/authz/guards'
-import { runAction, type ActionResult } from '@/lib/authz/action-result'
+import { ActionError, runAction, type ActionResult } from '@/lib/authz/action-result'
+import { validateFiscalIds } from '@/lib/rut-uy'
 import { requireOrgManager } from '@/lib/authz/request-context'
 import { publicAiCallLimited, RATE_LIMIT_MESSAGE } from '@/lib/public-limits'
 import { logAiError } from '@/lib/ai/errors'
@@ -387,9 +388,14 @@ export async function updateCompanyProfile(data: CompanyProfileInput): Promise<A
   return runAction(async () => {
     const { companyId } = await requireManagedCompany()
 
+    // PERFIL2: same validation as the form. Existing companies may leave both
+    // empty (they only see the notice); what they fill must be valid.
+    const fiscal = validateFiscalIds({ legalName: data.legalName ?? '', rut: data.rut ?? '' }, false)
+    if (!fiscal.ok) throw new ActionError('INVALID', fiscal.rutError ?? fiscal.legalNameError ?? 'Revisá el RUT y la razón social')
+
     const fields = {
-      legalName: data.legalName || null,
-      rut: data.rut || null,
+      legalName: fiscal.legalName,
+      rut: fiscal.rut,
       isPyme: data.isPyme ?? false,
       logoUrl: data.logoUrl || null,
       brandColorPrimary: data.brandColorPrimary || null,

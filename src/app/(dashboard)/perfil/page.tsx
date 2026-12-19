@@ -2,6 +2,8 @@ import { prisma } from '@/lib/db/prisma'
 import { getDashboardScope, getPageContext, tryActiveCompanyScope } from '@/lib/authz/request-context'
 import { SingleCompanyPicker } from '@/components/company/single-company-picker'
 import { NoAccess } from '@/components/ui/no-access'
+import { FiscalIdsBanner } from '@/components/company/fiscal-ids-banner'
+import { fiscalIdsProblems } from '@/lib/rut-uy'
 import {
   CompanyForms,
   type SearchProfileValues,
@@ -75,6 +77,10 @@ export default async function ProfilePage({ searchParams }: { searchParams: Sear
           propuestas comerciales.
         </p>
       </header>
+
+      {fiscalIdsProblems(profile?.legalName, profile?.rut).length > 0 && (
+        <FiscalIdsBanner companyId={scope.companyId} href="/perfil?tab=propuestas#fiscal-legal-name" />
+      )}
 
       <CompanyForms
         initialSearch={initialSearch}

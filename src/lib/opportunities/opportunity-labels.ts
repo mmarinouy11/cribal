@@ -304,21 +304,55 @@ function upperFirst(text: string): string {
 }
 
 /**
- * MAIL1.4: "Pelota de plástico, pelota de goma y 13 ítems más" — the first two
- * DISTINCT item names (sentence case) and how many more there are.
+ * AJUSTES1: a natural title from item names — the first two (the first
+ * capitalized, the second lowercase) and how many more: "Caminador, aspiradora
+ * de mano y 1 más", "Caminador y aspiradora de mano", "Caminador".
+ */
+function joinItemNames(names: string[], total = names.length): string {
+  const shown = names.slice(0, PEDIDO_ITEMS_SHOWN).map((name, index) => (index === 0 ? upperFirst(name) : lowerFirst(name)))
+  const extra = Math.max(total, names.length) - shown.length
+  if (extra > 0) return `${shown.join(', ')} y ${extra} más`
+  return shown.length > 1 ? `${shown[0]} y ${shown[1]}` : shown[0] ?? ''
+}
+
+/**
+ * MAIL1.4 / AJUSTES1: "Pelota de plástico, pelota de goma y 13 más" — the first
+ * two DISTINCT item names (sentence case) and how many more there are.
  */
 function formatItems(itemNames: string[]): { text: string; full: string } {
-  const groups = groupItemNames(itemNames)
-  const names = groups.map((group, index) => (index === 0 ? upperFirst(group.display) : lowerFirst(group.display)))
-  const shown = names.slice(0, PEDIDO_ITEMS_SHOWN)
-  const extra = names.length - shown.length
-  const text =
-    extra > 0
-      ? `${shown.join(', ')} y ${extra === 1 ? '1 ítem más' : `${extra} ítems más`}`
-      : shown.length > 1
-        ? `${shown[0]} y ${shown[1]}`
-        : shown[0] ?? ''
-  return { text: truncateAtWord(text, PEDIDO_MAX_CHARS), full: names.join(', ') }
+  const names = groupItemNames(itemNames).map((group) => group.display)
+  const full = names.map((name, index) => (index === 0 ? upperFirst(name) : lowerFirst(name))).join(', ')
+  return { text: truncateAtWord(joinItemNames(names), PEDIDO_MAX_CHARS), full }
+}
+
+// The pre-MAIL1.4 item title, still stored in old niche labels:
+// "Ítems: Caminador, Aspiradora de mano ×2 (+3 más)", optionally cut with "…"
+// and followed by " · Organismo".
+const LEGACY_ITEMS_TITLE = /^\s*[ÍI]tems:\s*(.*?)(?:\s*\(\+(\d+)\s+más\))?(\s+·\s+.*)?$/su
+
+// The MAIL1.4 tail, before AJUSTES1 dropped "ítems": "A, b y 13 ítems más".
+const ITEMS_MORE_TAIL = /\sy (\d+) ítems? más(?=$|\s·\s)/u
+
+/**
+ * AJUSTES1: rewrite a stored item title in an older format as a natural one,
+ * keeping a trailing " · Organismo": "Ítems: A, B ×2 (+N más)" (pre-MAIL1.4)
+ * and "A, b y N ítems más" (MAIL1.4) both become "A, b y N más". Null when the
+ * text is in neither format. Pure.
+ */
+export function naturalizeLegacyItemsTitle(text: string): string | null {
+  const match = LEGACY_ITEMS_TITLE.exec(text)
+  if (!match) {
+    return ITEMS_MORE_TAIL.test(text) ? text.replace(ITEMS_MORE_TAIL, ' y $1 más') : null
+  }
+  const [, list, more, suffix] = match
+  const names = list
+    .replace(/\s*…\s*$/u, '')
+    .split(/,\s+/u)
+    .map((name) => collapseWhitespace(name.replace(/\s*×\s*\d+\s*$/u, '')))
+    .filter(Boolean)
+  if (names.length === 0) return null
+  const total = names.length + (more ? Number(more) : 0)
+  return `${truncateAtWord(joinItemNames(names, total), PEDIDO_MAX_CHARS)}${suffix ?? ''}`
 }
 
 /**
@@ -329,7 +363,7 @@ function formatItems(itemNames: string[]): { text: string; full: string } {
  *  2. else the feed description when it says something (more than 15
  *     characters, not only "ver adjunto" / "se adjunta imagen" / "cotizar
  *     según pliego"…), cut at 120 by word;
- *  3. else the items: "Pelota de plástico, pelota de goma y 13 ítems más";
+ *  3. else the items: "Pelota de plástico, pelota de goma y 13 más";
  *  4. else the first text there is (object, description, title).
  * `full` keeps the untruncated string for a tooltip.
  */

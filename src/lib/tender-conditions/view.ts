@@ -3,6 +3,7 @@ import { storedConditionsSchema, type StoredConditions } from './stored'
 import type { Citation, Requirement } from './schema'
 import { BADGE_ORDER, reconcileOpening, requirementBadge } from './requirements'
 import { trustedValue } from './value-check'
+import { visitView, type VisitView } from './visit'
 
 // Reading the stored conditions for the ficha and the AI consumers. Pure.
 
@@ -42,6 +43,18 @@ export function wallIsoToDate(value: string): Date | null {
   if (!m) return null
   const d = new Date(Date.UTC(Number(m[1]), Number(m[2]) - 1, Number(m[3]), Number(m[4] ?? 0), Number(m[5] ?? 0)))
   return Number.isNaN(d.getTime()) ? null : d
+}
+
+/** A dated visit as shown: "21/12/2026 11:00" or "21/12/2026 · lunes a viernes de 8 a 13". Pure. */
+export function visitDateText(v: Extract<VisitView, { kind: 'date' }>): string {
+  return v.schedule ? `${formatWallIso(v.value)} · ${v.schedule}` : formatWallIso(v.value)
+}
+
+/** The visit for the AI context: the schedule text, the date, or "not verified". */
+function visitLine(v: VisitView | null): string {
+  if (!v) return UNVERIFIED
+  if (v.kind === 'text') return v.text
+  return v.unverified ? UNVERIFIED : visitDateText(v)
 }
 
 /** "21/12/2026 11:00" or "21/12/2026" (no time), with the shared date helpers. */
@@ -117,7 +130,7 @@ export function conditionsPromptText(c: StoredConditions): string {
   const d = c.dates
   // A date / number not written in its own citation is not passed on as a fact.
   const dates = [
-    d.siteVisit && `Visita: ${trustedValue(d.siteVisit) ? formatWallIso(d.siteVisit.value) : UNVERIFIED}`,
+    d.siteVisit && `Visita: ${visitLine(visitView(d.siteVisit.value, d.siteVisit.citation))}`,
     d.questionsDeadline &&
       `Consultas hasta: ${trustedValue(d.questionsDeadline) ? formatWallIso(d.questionsDeadline.value) : UNVERIFIED}`,
     d.opening && `Apertura: ${trustedValue(d.opening) ? formatWallIso(d.opening.value) : UNVERIFIED}`,
@@ -214,8 +227,8 @@ export const QUOTING_MISSING_TEXT = 'No pudimos extraer la forma de cotizar; pro
  */
 export function keyDataFacts(arce: ArceKeyData, c: StoredConditions | null, generating = false): KeyFact[] {
   const out: KeyFact[] = []
-  const add = (fact: Omit<KeyFact, 'unverified' | 'note' | 'citation'> & Partial<Pick<KeyFact, 'note' | 'citation'>>) =>
-    out.push({ citation: null, note: null, ...fact, unverified: fact.citation?.valueVerified === false })
+  const add = (fact: Omit<KeyFact, 'unverified' | 'note' | 'citation'> & Partial<Pick<KeyFact, 'note' | 'citation' | 'unverified'>>) =>
+    out.push({ citation: null, note: null, unverified: fact.citation?.valueVerified === false, ...fact })
   const pending = (key: string, label: string) => {
     if (generating) add({ key, label, value: PENDING_TEXT, pending: true })
   }
@@ -239,8 +252,17 @@ export function keyDataFacts(arce: ArceKeyData, c: StoredConditions | null, gene
   if (arce.publicationDate) add({ key: 'publication', label: 'Publicación', value: arce.publicationDate })
   if (!dated('questions', 'Consultas hasta', arce.clarifications, d?.questionsDeadline) && !c) pending('questions', 'Consultas hasta')
   if (arce.prorrogas) add({ key: 'prorrogas', label: 'Prórrogas hasta', value: formatWallIso(arce.prorrogas) })
-  if (d?.siteVisit) add({ key: 'visit', label: 'Visita', value: formatWallIso(d.siteVisit.value), citation: d.siteVisit.citation })
-  else if (!c) pending('visit', 'Visita')
+  const visit = d?.siteVisit ? visitView(d.siteVisit.value, d.siteVisit.citation) : null
+  if (d?.siteVisit && visit) {
+    // AJUSTES1: a visit with no date is its schedule text, never struck; a date keeps its schedule.
+    add({
+      key: 'visit',
+      label: 'Visita',
+      value: visit.kind === 'text' ? visit.text : visitDateText(visit),
+      citation: d.siteVisit.citation,
+      unverified: visit.kind === 'date' && visit.unverified,
+    })
+  } else if (!c) pending('visit', 'Visita')
   if (arce.closing) add({ key: 'closing', label: 'Cierre (recepción de ofertas)', value: formatWallIso(arce.closing) })
   dated('opening', 'Apertura', arce.opening, d?.opening)
 

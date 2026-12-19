@@ -7,6 +7,7 @@
 // flow is unit-tested without a database or the network.
 
 import he from 'he'
+import { fixArceInvertedQuestion } from '../text/arce-quirks'
 import type { NormalizedTender } from '../pipeline/normalizer'
 import type { ClassificationResult } from '../pipeline/classifier'
 import type { TenderItemsForMatch } from '../pipeline/keywordFilter'
@@ -67,10 +68,12 @@ const TENDER_TYPES = [
 ]
 
 function plain(html: string): string {
-  return he
-    .decode(html.replace(/<[^>]*>/g, ' '))
-    .replace(/[\s\u00a0]+/g, ' ')
-    .trim()
+  return fixArceInvertedQuestion(
+    he
+      .decode(html.replace(/<[^>]*>/g, ' '))
+      .replace(/[\s\u00a0]+/g, ' ')
+      .trim()
+  )
 }
 
 /**

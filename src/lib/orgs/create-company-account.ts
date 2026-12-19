@@ -52,6 +52,8 @@ export interface CompanyAccountInput {
   organization?: RegistrationOrganization
   /** Start of the trial (defaults to now). */
   now?: Date
+  /** PERFIL2: razón social and RUT for the company's profile (already validated). */
+  profile?: { legalName: string | null; rut: string | null }
   /** CompanyConfig fields; organizationId is set here, never by the caller. */
   company: Omit<Prisma.CompanyConfigUncheckedCreateInput, 'organizationId' | 'id'>
 }
@@ -107,7 +109,9 @@ export async function createCompanyAccount(
     data: { userId: user.id, organizationId: organization.id, role: 'OWNER', scope: 'ALL' },
   })
 
-  await tx.companyProfile.create({ data: { companyId: company.id } })
+  await tx.companyProfile.create({
+    data: { companyId: company.id, legalName: input.profile?.legalName ?? null, rut: input.profile?.rut ?? null },
+  })
 
   return { organizationId: organization.id, companyId: company.id, userId: user.id }
 }

@@ -1,6 +1,6 @@
 'use client'
 
-import { useState, useTransition, type ChangeEvent, type ReactNode } from 'react'
+import { useEffect, useState, useTransition, type ChangeEvent, type ReactNode } from 'react'
 import { useRouter } from 'next/navigation'
 import { TagInput } from '@/components/ui/tag-input'
 import { Button } from '@/components/ui/button'
@@ -11,6 +11,8 @@ import { updateCompanyConfig, updateCompanyProfile } from '@/lib/actions/config'
 import { suggestCompanyKeywords, type KeywordSuggestionsResult } from '@/lib/actions/keyword-suggestions'
 import { applyKeywordSuggestions } from '@/lib/keywords/pliego-vocabulary'
 import { KeywordSuggestionsPanel, type AcceptedSuggestions } from '@/components/config/keyword-suggestions-panel'
+import { FiscalIdsFields } from '@/components/config/fiscal-ids-fields'
+import { validateFiscalIds } from '@/lib/rut-uy'
 
 // "Mi empresa" split into two tabs, each its own form + explicit "Guardar".
 // - "Perfil de búsqueda": what feeds the screening (CompanyConfig.description,
@@ -96,6 +98,8 @@ export function CompanyForms({
 }) {
   const router = useRouter()
   const [tab, setTab] = useState<TabKey>(initialTab)
+  // A link to another tab of this page (e.g. the fiscal-ids notice) changes the URL only.
+  useEffect(() => setTab(initialTab), [initialTab])
   const [toast, setToast] = useState<{ message: string; type: ToastType } | null>(null)
   // Read-only (viewer or admin "ver como"): fields disabled, no save buttons.
   const canManage = useCanManage()
@@ -106,6 +110,7 @@ export function CompanyForms({
   const [searchSaved, setSearchSaved] = useState<SearchProfileValues>(initialSearch)
   const [proposal, setProposal] = useState<ProposalDataValues>(initialProposal)
   const [proposalSaved, setProposalSaved] = useState<ProposalDataValues>(initialProposal)
+  const [showFiscalErrors, setShowFiscalErrors] = useState(false)
   const [logoError, setLogoError] = useState<string | null>(null)
 
   const [isSaving, startSaving] = useTransition()
@@ -193,6 +198,12 @@ export function CompanyForms({
 
   function saveProposal(event: React.FormEvent) {
     event.preventDefault()
+    const fiscal = validateFiscalIds({ legalName: proposal.legalName, rut: proposal.rut }, false)
+    if (!fiscal.ok) {
+      setShowFiscalErrors(true)
+      setToast({ message: fiscal.rutError ?? fiscal.legalNameError ?? 'Revisá el RUT y la razón social', type: 'error' })
+      return
+    }
     startSaving(async () => {
       try {
         const result = await updateCompanyProfile({ ...proposal })
@@ -331,25 +342,15 @@ export function CompanyForms({
           <fieldset disabled={!canManage} className="min-w-0 space-y-5">
             <div className="rounded-xl border border-[#e0f2fe] bg-white p-6 shadow-sm">
               <Section title="Identidad">
-                <Field label="Razón social">
-                  <input
-                    type="text"
-                    value={proposal.legalName}
-                    onChange={(e) => setProposalField('legalName', e.target.value)}
-                    placeholder="Ej: Acme Tecnología S.A."
-                    className={inputClass}
-                  />
-                </Field>
+                <FiscalIdsFields
+                  legalName={proposal.legalName}
+                  rut={proposal.rut}
+                  required={false}
+                  showErrors={showFiscalErrors}
+                  inputClass={inputClass}
+                  onChange={(field, value) => setProposalField(field, value)}
+                />
                 <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
-                  <Field label="RUT">
-                    <input
-                      type="text"
-                      value={proposal.rut}
-                      onChange={(e) => setProposalField('rut', e.target.value)}
-                      placeholder="21 dígitos"
-                      className={inputClass}
-                    />
-                  </Field>
                   <div className="flex items-end pb-2">
                     <label className="flex cursor-pointer items-center gap-2 text-sm text-[#0c1e3c]">
                       <input

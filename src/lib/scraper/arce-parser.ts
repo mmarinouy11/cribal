@@ -1,4 +1,5 @@
 import he from 'he'
+import { fixArceInvertedQuestion } from '../text/arce-quirks'
 
 // Pure parsing functions for ARCE (comprasestatales.gub.uy) detail pages.
 // No network calls here — only string/regex parsing on raw HTML. The HTML is
@@ -114,8 +115,9 @@ export interface AdjudicationDetail {
 function decodeEntities(str: string): string {
   // Every named / numeric entity (ARCE writes dates as 09&sol;12&sol;2026,
   // capitals as &Oacute;). Non-breaking spaces ("Ítem Nº&nbsp;1") read as
-  // plain spaces everywhere.
-  return he.decode(str).replace(/\u00a0/g, ' ')
+  // plain spaces everywhere. ARCE's "¿" placeholders for lost dashes and
+  // quotes are repaired here too (AJUSTES1), for objects and items alike.
+  return fixArceInvertedQuestion(he.decode(str).replace(/\u00a0/g, ' '))
 }
 
 function stripTags(html: string): string {
