@@ -1,3 +1,4 @@
+import { validateFiscalIds } from '@/lib/rut-uy'
 import type { Prisma } from '@prisma/client'
 
 // Normalization of the onboarding wizard's company input, shared by the public
@@ -23,6 +24,25 @@ export interface WizardCompanyInput {
   rssFeeds: string[]
   /** Catalog articles chosen in onboarding (persisted; not yet used by the pipeline). */
   catalogArticleIds?: number[]
+  /** PERFIL2: razón social and RUT (CompanyProfile), required for a company in Uruguay. */
+  legalName?: string
+  rut?: string
+  /** The wizard's country (not stored): only a company in Uruguay must have a RUT. */
+  country?: string
+}
+
+/**
+ * PERFIL2: the razón social and RUT of a new company. Both are required for a
+ * company in Uruguay (the default); elsewhere they are optional but must be
+ * valid when filled. Same helper as the form (lib/rut-uy).
+ */
+export function newCompanyFiscalIds(
+  input: Pick<WizardCompanyInput, 'legalName' | 'rut' | 'country'>
+): { ok: true; legalName: string | null; rut: string | null } | { ok: false; error: string } {
+  const required = (input.country ?? 'Uruguay') === 'Uruguay'
+  const v = validateFiscalIds({ legalName: input.legalName ?? '', rut: input.rut ?? '' }, required)
+  if (!v.ok) return { ok: false, error: v.rutError ?? v.legalNameError ?? 'Revisá el RUT y la razón social' }
+  return { ok: true, legalName: v.legalName, rut: v.rut }
 }
 
 export type NewCompanyData = Omit<

@@ -1,6 +1,6 @@
 'use client'
 
-import { useState, useTransition, type ChangeEvent, type ReactNode } from 'react'
+import { useEffect, useState, useTransition, type ChangeEvent, type ReactNode } from 'react'
 import { useRouter } from 'next/navigation'
 import { TagInput } from '@/components/ui/tag-input'
 import { Button } from '@/components/ui/button'
@@ -98,6 +98,8 @@ export function CompanyForms({
 }) {
   const router = useRouter()
   const [tab, setTab] = useState<TabKey>(initialTab)
+  // A link to another tab of this page (e.g. the fiscal-ids notice) changes the URL only.
+  useEffect(() => setTab(initialTab), [initialTab])
   const [toast, setToast] = useState<{ message: string; type: ToastType } | null>(null)
   // Read-only (viewer or admin "ver como"): fields disabled, no save buttons.
   const canManage = useCanManage()

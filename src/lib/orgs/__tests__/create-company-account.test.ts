@@ -73,7 +73,7 @@ test('registration creates org EMPRESA, linked company, USER, OWNER membership a
     role: 'OWNER',
     scope: 'ALL',
   })
-  assert.deepEqual(profile.data, { companyId: 'companyConfig-id' })
+  assert.deepEqual(profile.data, { companyId: 'companyConfig-id', legalName: null, rut: null })
   assert.deepEqual(ids, {
     organizationId: 'organization-id',
     companyId: 'companyConfig-id',
@@ -126,4 +126,11 @@ test('createCompanyAccount creates the chosen SOCIO organization, company as its
   assert.equal(company.data.companyName, 'RR Etiquetas')
   assert.equal(company.data.organizationId, 'organization-id')
   assert.equal(membership.data.role, 'OWNER')
+})
+
+test('PERFIL2: the profile is created with the razón social and RUT', async () => {
+  const { tx, calls } = fakeTx()
+  await createCompanyAccount(tx, { ...input, profile: { legalName: 'RR Etiquetas S.R.L.', rut: '216526000014' } })
+  const profile = calls.find((c) => c.model === 'companyProfile')
+  assert.deepEqual(profile?.data, { companyId: 'companyConfig-id', legalName: 'RR Etiquetas S.R.L.', rut: '216526000014' })
 })

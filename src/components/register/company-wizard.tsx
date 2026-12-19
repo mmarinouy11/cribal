@@ -22,6 +22,8 @@ import { feedToLabel } from '@/lib/arce/catalog'
 import { track } from '@/lib/track'
 import { getPlan, registerPlanLine, type PlanId } from '@/content/landing/pricing'
 import { REGISTER_COPY } from '@/content/landing/copy'
+import { FiscalIdsFields } from '@/components/config/fiscal-ids-fields'
+import { newCompanyFiscalIds } from '@/lib/orgs/company-input'
 
 const VALID_PLANS: PlanId[] = ['socio', 'empresa']
 
@@ -101,6 +103,9 @@ export function CompanyWizard(props: CompanyWizardProps) {
   // Step 1 (studioName only for plan=socio)
   const [studioName, setStudioName] = useState('')
   const [companyName, setCompanyName] = useState('')
+  const [legalName, setLegalName] = useState('')
+  const [rut, setRut] = useState('')
+  const [showFiscalErrors, setShowFiscalErrors] = useState(false)
   const [country, setCountry] = useState(COUNTRIES[0])
   const [description, setDescription] = useState('')
   const [capabilitiesText, setCapabilitiesText] = useState('')
@@ -223,6 +228,8 @@ export function CompanyWizard(props: CompanyWizardProps) {
     if (current === 0) {
       if (planId === 'socio' && !studioName.trim()) return REGISTER_COPY.studioNameRequired
       if (!companyName.trim()) return 'El nombre de la empresa es obligatorio'
+      const fiscal = newCompanyFiscalIds({ legalName, rut, country })
+      if (!fiscal.ok) return fiscal.error
     }
     if (current === 1) {
       if (!userName.trim()) return 'Tu nombre es obligatorio'
@@ -236,6 +243,7 @@ export function CompanyWizard(props: CompanyWizardProps) {
   function goNext() {
     const validation = validateStep(step)
     if (validation) {
+      if (step === 0) setShowFiscalErrors(true)
       setError(validation)
       return
     }
@@ -279,6 +287,9 @@ export function CompanyWizard(props: CompanyWizardProps) {
   function wizardCompanyInput() {
     return {
       companyName,
+      legalName,
+      rut,
+      country,
       description: buildDescription(),
       capabilities: capabilitiesToList(capabilitiesText),
       minimumScore: config?.minimumScore ?? 7,
@@ -436,6 +447,15 @@ export function CompanyWizard(props: CompanyWizardProps) {
                 className={inputClass}
               />
             </div>
+            <FiscalIdsFields
+              legalName={legalName}
+              rut={rut}
+              required={country === 'Uruguay'}
+              showErrors={showFiscalErrors}
+              inputClass={inputClass}
+              labelClass={labelClass}
+              onChange={(field, value) => (field === 'rut' ? setRut(value) : setLegalName(value))}
+            />
             <div>
               <label className={labelClass}>País *</label>
               <select

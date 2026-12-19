@@ -14,7 +14,7 @@ import { authorizeAddCompany, authorizeUpgradeToSocio } from '@/lib/orgs/org-rul
 import { planStateFor } from '@/lib/plans'
 import { initialSubscription, upgradePatch } from '@/lib/subscriptions/rules'
 import { STUDIO_NAME_REQUIRED } from '@/lib/orgs/create-company-account'
-import { newCompanyData, type WizardCompanyInput } from '@/lib/orgs/company-input'
+import { newCompanyData, newCompanyFiscalIds, type WizardCompanyInput } from '@/lib/orgs/company-input'
 import { saveOnboardingOpportunities } from '@/lib/actions/onboarding-opportunities'
 import type { ClassifiedValidationItem } from '@/lib/register/validation'
 import { defaultBillingDeps, syncSocioAmount } from '@/lib/billing/service'
@@ -41,6 +41,8 @@ export async function createCompanyForOrganization(
     await requireOrgManager(ctx, organizationId)
     const companyName = input.companyName.trim()
     if (!companyName) throw new ActionError('INVALID', 'El nombre de la empresa es obligatorio')
+    const fiscal = newCompanyFiscalIds(input)
+    if (!fiscal.ok) throw new ActionError('INVALID', fiscal.error)
 
     const user = await prisma.user.findUnique({ where: { id: ctx.userId }, select: { email: true } })
     if (!user) throw new NotFoundError()
@@ -63,7 +65,7 @@ export async function createCompanyForOrganization(
         data: { ...data, organizationId: org.id, notificationEmails: [user.email] },
         select: { id: true, companyName: true },
       })
-      await tx.companyProfile.create({ data: { companyId: created.id } })
+      await tx.companyProfile.create({ data: { companyId: created.id, legalName: fiscal.legalName, rut: fiscal.rut } })
       return created
     })
 

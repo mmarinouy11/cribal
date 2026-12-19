@@ -28,6 +28,7 @@ import { billingByOrganization, pendingInvoices, type OrgBillingSummary } from '
 import { BILLING_STATUS_LABELS, PAYMENT_STATUS_LABELS } from '@/lib/billing/display'
 import { formatMoney, formatRate, shortDay } from '@/lib/billing/catalog'
 import { missingInvoiceData } from '@/lib/billing/invoice'
+import { fiscalIdsProblems } from '@/lib/rut-uy'
 import { MANUAL_RUN_KIND } from '@/lib/opportunities/manual-add'
 
 const REGISTRATION_META: Record<RegistrationStatus, { label: string; className: string }> = {
@@ -100,7 +101,10 @@ export default async function AdminPage({ searchParams }: { searchParams: Search
     await runUnscoped('platform admin dashboard: global stats', () => Promise.all([
       prisma.companyConfig.findMany({
         orderBy: { createdAt: 'desc' },
-        include: { _count: { select: { users: true, opportunities: true } } },
+        include: {
+          _count: { select: { users: true, opportunities: true } },
+          profile: { select: { legalName: true, rut: true } },
+        },
       }),
       prisma.run.groupBy({
         by: ['companyId'],
@@ -269,6 +273,7 @@ export default async function AdminPage({ searchParams }: { searchParams: Search
                 <Th>Estado</Th>
                 <Th>Usuarios</Th>
                 <Th>Oportunidades</Th>
+                <Th>Datos fiscales</Th>
                 <Th>Última ejecución</Th>
                 <Th>Registrada</Th>
                 <Th>Acciones</Th>
@@ -278,6 +283,7 @@ export default async function AdminPage({ searchParams }: { searchParams: Search
               {companies.map((company) => {
                 const lastRunAt = lastRunMap.get(company.id) ?? null
                 const meta = REGISTRATION_META[company.registrationStatus]
+                const fiscalProblems = fiscalIdsProblems(company.profile?.legalName ?? null, company.profile?.rut ?? null)
                 return (
                   <Tr key={company.id}>
                     <Td
@@ -291,6 +297,18 @@ export default async function AdminPage({ searchParams }: { searchParams: Search
                     </Td>
                     <Td>{company._count.users}</Td>
                     <Td>{company._count.opportunities}</Td>
+                    <Td className="whitespace-nowrap">
+                      {fiscalProblems.length > 0 ? (
+                        <span
+                          className="font-medium text-red-600"
+                          title={fiscalProblems.map((p) => (p.detail ? `${p.problem}: ${p.detail}` : p.problem)).join(' · ')}
+                        >
+                          Faltan datos fiscales
+                        </span>
+                      ) : (
+                        <span className="text-[#6b7280]">OK</span>
+                      )}
+                    </Td>
                     <Td className="whitespace-nowrap text-[#6b7280]">
                       {lastRunAt ? formatRelativeTime(lastRunAt) : '—'}
                     </Td>
