@@ -40,7 +40,9 @@ test('Datos clave (CD 126): every date first (ARCE wins), then one line per datu
   const questions = facts.find((f) => f.key === 'questions')
   assert.equal(questions?.value, '16/12/2026 12:00') // ARCE wins
   assert.equal(questions?.note, 'el pliego indica 15/12/2026 12:00')
-  assert.equal(facts.find((f) => f.key === 'visit')?.unverified, true)
+  // AJUSTES1: a visit whose citation has no date is its schedule, never a struck date.
+  assert.equal(facts.find((f) => f.key === 'visit')?.unverified, false)
+  assert.equal(facts.find((f) => f.key === 'visit')?.value, 'Visitas en Unidad Base de lunes a viernes de 8 a 13')
   assert.equal(facts.find((f) => f.key === 'currency')?.value, 'Pesos uruguayos · Precios con IVA incluido')
   assert.equal(facts.find((f) => f.key === 'pliego')?.href, ARCE.pliegoUrl)
   assert.equal(new Set(facts.map((f) => f.label)).size, facts.length)

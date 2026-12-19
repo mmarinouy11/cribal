@@ -24,6 +24,7 @@ import {
   valueMismatchCount,
 } from '@/lib/tender-conditions/view'
 import { CitationDetails, ValueNotInQuote, ValueBasisBadge } from './citation'
+import { visitView } from '@/lib/tender-conditions/visit'
 
 const POLL_MS = 5000
 /** Stop polling after this long; a reload picks it up again. */
@@ -68,7 +69,12 @@ function Section({ title, id, children }: { title: string; id?: string; children
   )
 }
 
-function RequirementItem({ r, due }: { r: Requirement; due: string | null }) {
+function RequirementItem({ r, due: rawDue }: { r: Requirement; due: string | null }) {
+  // AJUSTES1: a visit whose citation has no date is its schedule text, never a struck date.
+  const visit = r.category === 'VISITA' ? visitView(rawDue, r.citation) : null
+  const visitText = visit?.kind === 'text' ? visit.text : null
+  const due = visitText ? null : rawDue
+  const schedule = visit?.kind === 'date' ? visit.schedule : null
   return (
     <li
       id={`req-${r.key}`}
@@ -81,8 +87,10 @@ function RequirementItem({ r, due }: { r: Requirement; due: string | null }) {
         {due && (
           <span className={`text-xs ${r.citation.valueVerified === false ? 'text-[#94a3b8] line-through' : 'text-[#64748b]'}`}>
             hasta {formatWallIso(due)}
+            {schedule && ` · ${schedule}`}
           </span>
         )}
+        {visitText && <span className="text-xs text-[#64748b]">Visita: {visitText}</span>}
         {due && r.citation.valueVerified === false && <ValueNotInQuote />}
         {due && <ValueBasisBadge citation={r.citation} />}
       </div>

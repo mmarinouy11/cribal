@@ -77,5 +77,6 @@ test('unverified values are kept, flagged in the stored data and left out of the
   assert.equal(stored.dates.siteVisit?.value, '2026-12-09')
   const text = conditionsPromptText(stored)
   assert.doesNotMatch(text, /09\/12\/2026/)
-  assert.match(text, /Visita: el pliego lo menciona, pero el dato no figura en la cita/)
+  // AJUSTES1: the quote has no date at all, so the visit is its text (never the invented date).
+  assert.match(text, /Visita: Los oferentes deberán realizar una visita obligatoria in situ/)
 })
