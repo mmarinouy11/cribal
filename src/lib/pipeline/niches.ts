@@ -37,7 +37,7 @@ type LabelFailure = Pick<FailedTender, 'title' | 'description' | 'objectDescript
  * Build a readable niche label: "{title} · {organismo}". The title follows the
  * same rule as the opportunity titles (opportunityPedido, MAIL1.4): the object
  * when it is not generic, else a useful description (not only "se adjunta
- * imagen…"), else the items ("A, b y N ítems más"). Pure.
+ * imagen…"), else the items ("A, b y N más"). Pure.
  */
 export function buildLabel(topFailure: LabelFailure, organismo: string): string {
   const org = cleanOrganismo(organismo)
@@ -48,7 +48,7 @@ export function buildLabel(topFailure: LabelFailure, organismo: string): string 
     { title: topFailure.title, organismo: org, description: topFailure.description, objectDescription: topFailure.objectDescription },
     itemNames
   )
-  // Items already read "A, b y N ítems más"; a text is re-cut shorter for the niche card.
+  // Items already read "A, b y N más"; a text is re-cut shorter for the niche card.
   const title = pedido.kind === 'items' ? pedido.text : truncateAtWord(pedido.full, NICHE_TITLE_MAX_CHARS)
   if (!org || org === 'Sin organismo' || title.toLowerCase().includes(org.toLowerCase())) return title
   return `${title} · ${org}`

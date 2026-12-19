@@ -4,6 +4,7 @@ import { prisma } from '../db/prisma'
 import { runUnscoped } from '../db/unscoped'
 import { cleanTenderTitle } from '../text/tender-title'
 import { fixArceInvertedQuestion } from '../text/arce-quirks'
+import { naturalizeLegacyItemsTitle } from '../opportunities/opportunity-labels'
 
 /**
  * Clean the stored feed texts of tenders. Touches only values whose cleaned
@@ -14,7 +15,9 @@ import { fixArceInvertedQuestion } from '../text/arce-quirks'
  *  - AJUSTES1: ARCE's "¿" placeholders for lost dashes and quotes ("Filtros ¿
  *    Marca CLEAR" → "Filtros – Marca CLEAR") in titles, descriptions, objects
  *    and item names / characteristics of opportunities, failed_tenders,
- *    global_tenders and niches.
+ *    global_tenders and niches;
+ *  - AJUSTES1: niche labels stored with an older item title ("Ítems: A, B
+ *    (+3 más)", "A, b y 3 ítems más") get the natural one ("A, b y 3 más").
  *
  *   npm run tenders:clean-titles             dry run: "antes → después" and the count
  *   npm run tenders:clean-titles -- --apply  update the database
@@ -109,7 +112,7 @@ async function collect(): Promise<Change[]> {
       }),
       prisma.globalTender.findMany({ where: { objectDescription: hasMark }, select: { tenderId: true, objectDescription: true } }),
       prisma.niche.findMany({
-        where: { OR: [{ label: hasMark }, { objectDescription: hasMark }] },
+        where: { OR: [{ label: hasMark }, { objectDescription: hasMark }, { label: { startsWith: 'Ítems:' } }, { label: { contains: ' más' } }] },
         select: { id: true, companyId: true, label: true, objectDescription: true },
       }),
     ])
@@ -142,7 +145,10 @@ async function collect(): Promise<Change[]> {
       ...tenderObjects.flatMap((t) => textChange('global_tenders', 'objectDescription', global(t.tenderId), t.objectDescription, fixArceInvertedQuestion)),
       ...tenderItems.flatMap((t) => itemsChange('global_tenders', global(t.tenderId), t.tenderItems)),
       ...niches.flatMap((n) => [
-        ...textChange('niches', 'label', n, n.label, fixArceInvertedQuestion),
+        ...textChange('niches', 'label', n, n.label, (label) => {
+          const fixed = fixArceInvertedQuestion(label)
+          return naturalizeLegacyItemsTitle(fixed) ?? fixed
+        }),
         ...textChange('niches', 'objectDescription', n, n.objectDescription, fixArceInvertedQuestion),
       ]),
     ]

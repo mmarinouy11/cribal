@@ -16,7 +16,7 @@ test('niche label: an instruction-only object falls back to the items (same rule
     },
     'Intendencia de Rocha'
   )
-  assert.equal(label, 'Cartel de chapa, soporte metálico y 1 ítem más · Intendencia de Rocha')
+  assert.equal(label, 'Cartel de chapa, soporte metálico y 1 más · Intendencia de Rocha')
 })
 
 test('niche label: a real object is kept, with the organismo', () => {
