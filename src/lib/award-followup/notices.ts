@@ -76,6 +76,11 @@ export async function lastDigestAt(companyId: string, now: Date): Promise<Date> 
 }
 
 /** The digest's "Resultados": opening records and adjudications found since `since`. */
+/** OPP-MANUAL2: a result is news only when found after the company started following the call. Pure. */
+export function isResultNews(foundAt: Date, followedSince: Date): boolean {
+  return foundAt.getTime() > followedSince.getTime()
+}
+
 export async function loadDigestResults(companyId: string, since: Date): Promise<DigestResult[]> {
   const stored: Opportunity[] = await prisma.opportunity.findMany({ where: resultsWhere(companyId) })
   if (stored.length === 0) return []
@@ -85,10 +90,13 @@ export async function loadDigestResults(companyId: string, since: Date): Promise
   const ids = [...byTender.keys()]
   const [profile, newOffers, awarded] = await Promise.all([
     prisma.companyProfile.findUnique({ where: { companyId }, select: { rut: true, legalName: true } }),
-    prisma.tenderOfferer.findMany({ where: { globalTenderId: { in: ids }, createdAt: { gt: since } }, select: { globalTenderId: true } }),
+    prisma.tenderOfferer.findMany({
+      where: { globalTenderId: { in: ids }, createdAt: { gt: since } },
+      select: { globalTenderId: true, createdAt: true },
+    }),
     prisma.globalTender.findMany({
       where: { tenderId: { in: ids }, awardStatus: { not: null }, awardCheckedAt: { gt: since } },
-      select: { tenderId: true, awardStatus: true },
+      select: { tenderId: true, awardStatus: true, awardCheckedAt: true },
     }),
   ])
   const companyRut = normalizeRut(profile?.rut)
@@ -96,7 +104,19 @@ export async function loadDigestResults(companyId: string, since: Date): Promise
   const itemNames = await loadPedidoItemNames(opportunities)
   const refOf = (opp: Opportunity) => resultRef(opp, itemNames.get(opp.id))
 
-  const actaTenders = [...new Set(newOffers.map((o) => o.globalTenderId))]
+  // OPP-MANUAL2: a result found before the company followed the call (a
+  // closed call added by hand, its results stored first) is not news.
+  const news = (opp: Opportunity, foundAt: Date | null) => !foundAt || isResultNews(foundAt, opp.detectedAt)
+  const actaTenders = [
+    ...new Set(
+      newOffers
+        .filter((o) => {
+          const opp = byTender.get(o.globalTenderId)
+          return !opp || news(opp, o.createdAt)
+        })
+        .map((o) => o.globalTenderId)
+    ),
+  ]
   for (const tenderId of actaTenders) {
     const opp = byTender.get(tenderId)
     if (!opp) continue
@@ -106,7 +126,7 @@ export async function loadDigestResults(companyId: string, since: Date): Promise
 
   for (const tender of awarded) {
     const opp = byTender.get(tender.tenderId)
-    if (!opp || !tender.awardStatus) continue
+    if (!opp || !tender.awardStatus || !news(opp, tender.awardCheckedAt)) continue
     const [lineRows, offerers, quote] = await Promise.all([
       prisma.tenderAwardLine.findMany({ where: { globalTenderId: tender.tenderId } }),
       prisma.tenderOfferer.findMany({ where: { globalTenderId: tender.tenderId }, select: { rut: true } }),

@@ -12,8 +12,11 @@ import { electronicOpening, findOpeningRecord, type OpeningSearch } from './acta
 import { adjudicationState } from '@/lib/scraper/arce-parser'
 import { applyAward, awardRowsOf, saveAwardLines } from './results'
 import { applyOfferers, followUpTag, opportunitiesOnTender, saveOfferers } from './offerers'
+import type { AwardLineRow } from './award'
 import {
   awardStatusOf,
+  isFinalAwardStatus,
+  type AwardStatus,
   dueFollowUps,
   FOLLOW_UP_STATUSES,
   MANUAL_FOLLOW_UP_SOURCE,
@@ -302,6 +305,60 @@ async function followUp(now: Date, options: FollowUpOptions): Promise<FollowUpCo
     }
   }
   return counts
+}
+
+/**
+ * OPP-MANUAL2: read and store one call's published results now (opening
+ * record, adjudication; shared tables), as the daily job does, and apply them
+ * to the opportunities already on it. Used when a company adds a closed call
+ * by hand, BEFORE its opportunity exists, so a result already published is not
+ * "news" for its digest. Never throws.
+ */
+export async function storeTenderResultsNow(tenderId: string, now: Date = new Date()): Promise<void> {
+  try {
+    await runUnscoped('manual addition of a closed call: its public results (system code)', () =>
+      checkTender({ tenderId, closing: null, reason: 'manual' }, undefined, null, now, {})
+    )
+  } catch (error) {
+    console.error(`[CRIBAL][SEGUIMIENTO] ${tenderId}: ${error instanceof Error ? error.message : String(error)}`)
+  }
+}
+
+/**
+ * OPP-MANUAL2: apply a call's STORED results (no ARCE read) to the
+ * opportunities on it: the opening record, then the adjudication (the outcome
+ * of a company that bid). Never throws.
+ */
+export async function applyStoredTenderResults(tenderId: string): Promise<void> {
+  try {
+    await runUnscoped('manual addition of a closed call: apply its stored results (system code)', async () => {
+      const [tender, lineRows, opportunities] = await Promise.all([
+        prisma.globalTender.findUnique({ where: { tenderId }, select: { awardStatus: true } }),
+        prisma.tenderAwardLine.findMany({ where: { globalTenderId: tenderId } }),
+        opportunitiesOnTender(tenderId),
+      ])
+      await applyOfferers(tenderId, opportunities)
+      const stored = tender?.awardStatus ?? null
+      if (!isFinalAwardStatus(stored)) return
+      const awardStatus = stored as AwardStatus
+      const lines: AwardLineRow[] = lineRows.map((l) => ({
+        itemNumber: l.itemNumber,
+        articleCode: l.articleCode,
+        supplierName: l.supplierName,
+        supplierRut: l.supplierRut,
+        unitPriceNoTax: l.unitPriceNoTax === null ? null : Number(l.unitPriceNoTax),
+        currency: l.currency,
+        quantity: l.quantity,
+        variation: l.variation,
+        resolution: l.resolution,
+        awardedAt: l.awardedAt,
+      }))
+      // The statuses may have moved with the opening record: read them again.
+      await applyAward(tenderId, awardStatus, lines, await opportunitiesOnTender(tenderId))
+    })
+  } catch (error) {
+    console.error(`[CRIBAL][SEGUIMIENTO] ${tenderId}: ${error instanceof Error ? error.message : String(error)}`)
+  }
 }
 
 /** The daily follow-up job (cron + `npm run award:followup`). Never throws. */
