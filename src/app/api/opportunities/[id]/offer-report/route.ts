@@ -7,6 +7,7 @@ import { ActionError, NotFoundError, runAction, type ActionResult } from '@/lib/
 import { loadOpportunityItems } from '@/lib/opportunities/load-items'
 import { OfferReportFormatError, parseOfferReport, reportItemWarnings } from '@/lib/offer-report/parse'
 import { saveOfferReport } from '@/lib/offer-report/store'
+import { recomputeOutcome } from '@/lib/award-followup/results'
 import { MAX_REPORT_BYTES, uploadProblem, type OfferReportUpload } from '@/lib/offer-report/upload'
 
 // MKT3b: upload of the SICE "Reporte de comparación de ofertas" (.xlsx, up to
@@ -53,7 +54,10 @@ export async function POST(request: Request, { params }: { params: { id: string 
     if (!opportunity) throw new NotFoundError('No encontramos esa oportunidad.')
     const [callItems, profile] = await Promise.all([
       loadOpportunityItems(opportunity),
-      prisma.companyProfile.findUnique({ where: { companyId: scope.companyId }, select: { legalName: true } }),
+      prisma.companyProfile.findUnique({
+        where: { companyId: scope.companyId },
+        select: { legalName: true, company: { select: { companyName: true } } },
+      }),
     ])
     const { own } = await saveOfferReport({
       scope,
@@ -62,7 +66,10 @@ export async function POST(request: Request, { params }: { params: { id: string 
       fileName: file.name,
       report,
       legalName: profile?.legalName ?? null,
+      companyName: profile?.company.companyName ?? null,
     })
+    // The result per item depends on which items the company offered on: recompute its outcome.
+    await recomputeOutcome(scope.companyId, params.id)
     return {
       itemsCount: report.items.length,
       offersCount: report.offersCount,

@@ -195,7 +195,7 @@ function harness(
       for (const o of opps.filter((x) => x.opportunityId === `arce|${tenderId}`)) {
         const outcome = automaticOutcome({
           awardStatus: lines.length > 0 ? 'ADJUDICADA_TOTAL' : null,
-          results: itemResults(lines, { rut: COMPANY_RUT, legalName: 'Tenarai S.A.' }, []),
+          results: itemResults(lines, { rut: COMPANY_RUT, legalName: 'Tenarai S.A.' }, [], null),
           bid: companyBid(o.status, null, []),
           status: o.status,
           outcomeSource: null,

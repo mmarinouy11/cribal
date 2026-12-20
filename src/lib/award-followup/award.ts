@@ -107,7 +107,14 @@ export function matchSupplier(
   return short.length >= 4 && ` ${long} `.includes(` ${short} `) ? 'maybe' : 'other'
 }
 
-export type ItemResultKind = 'GANADO' | 'PERDIDO' | 'SIN_CONFIRMAR' | 'NO_ADJUDICADO'
+/**
+ * GANADO / PERDIDO (awarded to others, offered by the company) / SIN_CONFIRMAR
+ * (a similar name) / NO_ADJUDICADO; NO_OFERTADO: awarded to others and, by the
+ * evidence, not offered by the company — never a loss; ADJUDICADO_A_OTRO:
+ * awarded to others with no source saying which items the company offered on
+ * (shown unqualified).
+ */
+export type ItemResultKind = 'GANADO' | 'PERDIDO' | 'SIN_CONFIRMAR' | 'NO_ADJUDICADO' | 'NO_OFERTADO' | 'ADJUDICADO_A_OTRO'
 
 export interface ItemResult {
   itemNumber: number
@@ -131,16 +138,27 @@ export function priceGapPct(
 }
 
 /**
- * Per item, what happened to the company: the items it quoted plus every
- * awarded item. An item without award lines is NO_ADJUDICADO (desierto or not
- * awarded).
+ * Per item, what happened to the company: every awarded item, plus the items
+ * it quoted or offered on and the other items known of the call (`callItems`,
+ * e.g. from the uploaded offers report). An item awarded to others is PERDIDO
+ * only when the company offered on it (`bidItems`, bid-evidence.ts),
+ * NO_OFERTADO when the evidence says it did not, and ADJUDICADO_A_OTRO when no
+ * source says (`bidItems` null). An item without award lines is NO_ADJUDICADO
+ * (desierto or not awarded), or NO_OFERTADO when the company did not offer on it.
  */
 export function itemResults(
   lines: readonly AwardLineRow[],
   company: { rut: string | null; legalName: string | null },
-  quote: readonly { itemNumber: number; unitPrice: number | null; currency: string }[]
+  quote: readonly { itemNumber: number; unitPrice: number | null; currency: string }[],
+  bidItems: ReadonlySet<number> | null,
+  callItems: readonly number[] = []
 ): ItemResult[] {
-  const items = new Set<number>([...lines.map((l) => l.itemNumber), ...quote.map((q) => q.itemNumber)])
+  const items = new Set<number>([
+    ...lines.map((l) => l.itemNumber),
+    ...quote.map((q) => q.itemNumber),
+    ...(bidItems ?? []),
+    ...callItems,
+  ])
   const results: ItemResult[] = []
   for (const itemNumber of [...items].sort((a, b) => a - b)) {
     const itemLines = lines.filter((l) => l.itemNumber === itemNumber)
@@ -148,12 +166,18 @@ export function itemResults(
     const matches = itemLines.map((l) => ({ line: l, match: matchSupplier({ name: l.supplierName, rut: l.supplierRut }, company) }))
     const result: ItemResultKind =
       itemLines.length === 0
-        ? 'NO_ADJUDICADO'
+        ? bidItems !== null && !bidItems.has(itemNumber)
+          ? 'NO_OFERTADO'
+          : 'NO_ADJUDICADO'
         : matches.some((m) => m.match === 'same')
           ? 'GANADO'
           : matches.some((m) => m.match === 'maybe')
             ? 'SIN_CONFIRMAR'
-            : 'PERDIDO'
+            : bidItems === null
+              ? 'ADJUDICADO_A_OTRO'
+              : bidItems.has(itemNumber)
+                ? 'PERDIDO'
+                : 'NO_OFERTADO'
     const ordered = [...matches].sort((a, b) => Number(b.match === 'same') - Number(a.match === 'same'))
     const compared = ordered.find((m) => m.line.unitPriceNoTax !== null)?.line ?? null
     results.push({
@@ -192,9 +216,11 @@ export function companyBid(
 /**
  * The automatic outcome, or null to leave the opportunity alone: only when the
  * company bid and the outcome was not set by hand. Any item won → GANADA; none
- * won and some lost → PERDIDA; the whole call void (desierta, sin efecto,
- * anulada, ofertas rechazadas) → DESIERTA. An unconfirmed match (no RUT, a
- * similar name) decides nothing.
+ * won and some lost → PERDIDA (also when items went to others and no source
+ * says which ones it offered on: it bid and won nothing); the whole call void
+ * (desierta, sin efecto, anulada, ofertas rechazadas) → DESIERTA. An
+ * unconfirmed match (no RUT, a similar name) decides nothing, and neither do
+ * items it did not offer on (NO_OFERTADO) or that were not awarded.
  */
 export function automaticOutcome(input: {
   awardStatus: AwardStatus | null
@@ -208,6 +234,6 @@ export function automaticOutcome(input: {
   if (!input.awardStatus) return null
   if (input.results.some((r) => r.result === 'GANADO')) return 'GANADA'
   if (input.results.some((r) => r.result === 'SIN_CONFIRMAR')) return null
-  if (input.results.some((r) => r.result === 'PERDIDO')) return 'PERDIDA'
+  if (input.results.some((r) => r.result === 'PERDIDO' || r.result === 'ADJUDICADO_A_OTRO')) return 'PERDIDA'
   return null
 }

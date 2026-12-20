@@ -6,6 +6,7 @@ import { opportunityCallName, opportunityPedido, opportunityShortRef, type Pedid
 import { plural } from '@/lib/text/plural'
 import { isOfferer, normalizeRut, openingLabel } from './acta'
 import { companyBid, itemResults, type AwardLineRow } from './award'
+import { bidItemsFrom, loadBidEvidence } from './bid-evidence'
 import { awardStatusLabel, isVoidAward, offerResultHeadline } from './view'
 import { withFallbackBuyers } from '@/lib/opportunities/buyer'
 import { loadPedidoItemNames } from '@/lib/opportunities/pedido-items'
@@ -137,11 +138,12 @@ export async function loadDigestResults(companyId: string, since: Date): Promise
       unitPriceNoTax: l.unitPriceNoTax === null ? null : Number(l.unitPriceNoTax),
     }))
     const quoteRows = quote.map((q) => ({ itemNumber: q.itemNumber, unitPrice: q.unitPrice === null ? null : Number(q.unitPrice), currency: q.currency }))
+    const bidItems = bidItemsFrom(await loadBidEvidence(companyId, opp.id))
     const bid = companyBid(opp.status, companyRut, offerers) || (opp.status === OpportunityStatus.CERRADA && opp.outcomeSource === 'AUTO')
     const headline = offerResultHeadline({
       awardStatus: tender.awardStatus,
-      results: itemResults(lines, { rut: companyRut, legalName: profile?.legalName ?? null }, quoteRows),
-      quotedItems: quoteRows.filter((q) => q.unitPrice !== null).map((q) => q.itemNumber),
+      results: itemResults(lines, { rut: companyRut, legalName: profile?.legalName ?? null }, quoteRows, bidItems),
+      bidItems: bidItems ? [...bidItems] : null,
       offerersCount: offerers.length,
       openedAt: null,
     }).text

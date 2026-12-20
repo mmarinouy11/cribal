@@ -134,6 +134,8 @@ const RESULT_CLASS: Record<ItemResult['result'], string> = {
   PERDIDO: 'text-[#991b1b]',
   SIN_CONFIRMAR: 'text-amber-700',
   NO_ADJUDICADO: 'text-[#64748b]',
+  NO_OFERTADO: 'text-[#64748b]',
+  ADJUDICADO_A_OTRO: 'text-[#64748b]',
 }
 
 function gap(diff: number | null): string {
@@ -143,8 +145,11 @@ function gap(diff: number | null): string {
 
 /**
  * Propuesta: "Resultado de tu oferta" — the headline, then per item your
- * price, the awardee, the awarded price, the gap and the result. Without a
- * quote: only the winner, and a hint to load prices.
+ * price, the awardee, the awarded price, the gap and the result. The result
+ * column shows when some source says which items the company offered on (its
+ * quote or its uploaded offers report): an item it did not offer on reads "No
+ * ofertaste". Without any: only who it was awarded to, unqualified, and a hint
+ * to load prices.
  */
 export function OfferResultCard({
   view,
@@ -159,13 +164,19 @@ export function OfferResultCard({
   const headline = offerResultHeadline({
     awardStatus: view.awardStatus,
     results: view.results,
-    quotedItems,
+    bidItems: view.bidItems,
     offerersCount: view.offerers.length,
     openedAt: view.openedAt,
   })
   const hasQuote = quotedItems.length > 0
+  const hasEvidence = view.bidItems !== null
   const rows = view.results.filter(
-    (r) => r.winners.length > 0 || quotedItems.includes(r.itemNumber) || openingPositions?.[r.itemNumber] !== undefined
+    (r) =>
+      r.winners.length > 0 ||
+      r.result === 'NO_OFERTADO' ||
+      quotedItems.includes(r.itemNumber) ||
+      view.bidItems?.includes(r.itemNumber) ||
+      openingPositions?.[r.itemNumber] !== undefined
   )
   return (
     <Card>
@@ -185,7 +196,7 @@ export function OfferResultCard({
                   <th className="px-3 py-2">Adjudicado a</th>
                   <th className="px-3 py-2 text-right">Precio adjudicado</th>
                   {hasQuote && <th className="px-3 py-2 text-right">Diferencia</th>}
-                  {hasQuote && <th className="px-3 py-2">Resultado</th>}
+                  {hasEvidence && <th className="px-3 py-2">Resultado</th>}
                 </tr>
               </thead>
               <tbody className="divide-y divide-[#e0f2fe]">
@@ -207,7 +218,7 @@ export function OfferResultCard({
                         {winner ? price(winner.unitPriceNoTax, winner.currency) : '—'}
                       </td>
                       {hasQuote && <td className="px-3 py-2 text-right align-top tabular-nums">{gap(r.diffPct)}</td>}
-                      {hasQuote && (
+                      {hasEvidence && (
                         <td className={cn('px-3 py-2 align-top font-medium', RESULT_CLASS[r.result])}>
                           {ITEM_RESULT_LABEL[r.result]}
                         </td>
