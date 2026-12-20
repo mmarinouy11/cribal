@@ -10,6 +10,7 @@ import { loadOpportunityItems } from '@/lib/opportunities/load-items'
 import { loadOfferReport } from '@/lib/offer-report/load'
 import { deleteOfferReport, setOwnSupplierName } from '@/lib/offer-report/store'
 import { quoteFillPlan, summarizeItems } from '@/lib/offer-report/view'
+import { recomputeOutcome } from '@/lib/award-followup/results'
 
 // MKT3b: the offers report a company uploaded (the upload itself is the route
 // /api/opportunities/[id]/offer-report, for the file size). Writes need
@@ -32,6 +33,7 @@ export async function chooseOwnSupplier(opportunityId: string, supplierName: str
     if (!(await setOwnSupplierName(scope, opportunityId, name))) {
       throw new ActionError('INVALID', 'Ese oferente no está en el reporte de esta oportunidad.')
     }
+    await recomputeOutcome(scope.companyId, opportunityId)
     revalidatePath(`/oportunidades/${opportunityId}`)
   })
 }
@@ -41,6 +43,7 @@ export async function removeOfferReport(opportunityId: string): Promise<ActionRe
   return runAction(async () => {
     const { scope } = await managedScope(opportunityId)
     await deleteOfferReport(scope, opportunityId)
+    await recomputeOutcome(scope.companyId, opportunityId)
     revalidatePath(`/oportunidades/${opportunityId}`)
   })
 }

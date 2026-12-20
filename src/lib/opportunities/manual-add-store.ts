@@ -14,6 +14,7 @@ import { adjudicationState, extractBuyObject, parseTenderDetail, type TenderItem
 import { enrichOpportunity, resolveClosingDate } from '@/lib/scraper/enricher'
 import { getOnboardingExamples } from '@/lib/actions/onboarding-opportunities'
 import { enqueueConditionsForNewOpportunities } from '@/lib/tender-conditions/queue'
+import { applyStoredTenderResults, storeTenderResultsNow } from '@/lib/award-followup/job'
 import {
   MANUAL_RUN_KIND,
   MANUAL_SOURCE,
@@ -101,7 +102,7 @@ async function readTender(tenderId: string): Promise<ArceReadResult> {
   })
   const adjudication = adjudicationState(html)
   const closingDate = resolveClosingDate(parsed.closingDate, `${tender.title} ${tender.description}`, null)
-  // A closed call is refused before the AI: no need for its items.
+  // A closed call gets no AI analysis: its items come with the enrichment after it is created.
   const open = manualClosedMessage(adjudication, closingDate, new Date()) === null
   const items = open ? await callItems(tenderId, row) : null
   return { kind: 'ok', read: { tender, adjudication, closingDate, items } }
@@ -140,7 +141,7 @@ function opportunityFields(data: ManualOpportunityData) {
     recommendedPlay: result.recommendedPlay,
     closingDate: data.closingDate,
     aiRawOutput: result as unknown as Prisma.InputJsonValue,
-    status: 'NUEVA' as const,
+    status: data.status,
     detectedAt: new Date(),
   }
 }
@@ -203,15 +204,20 @@ export function manualAddDeps(scope: CompanyScope): ManualAddDeps {
       }
     },
 
-    afterCreate: async (_companyId, id, tender) => {
+    afterCreate: async (_companyId, id, tender, closed) => {
       try {
         await enrichOpportunity(scope, id)
       } catch (error) {
         const message = error instanceof Error ? error.message : String(error)
         console.warn(`[CRIBAL][MANUAL] no se pudo enriquecer ${id}: ${message}`)
       }
-      await enqueueConditionsForNewOpportunities([{ externalId: tender.tenderId, opportunityId: tender.opportunityId }])
+      // OPP-MANUAL2: a closed call gets the ficha, items and results, not the pliego's AI conditions.
+      if (!closed) await enqueueConditionsForNewOpportunities([{ externalId: tender.tenderId, opportunityId: tender.opportunityId }])
     },
+
+    storeResults: (tenderId) => storeTenderResultsNow(tenderId),
+
+    applyResults: (tenderId) => applyStoredTenderResults(tenderId),
 
     log: (line) => console.log(line),
   }

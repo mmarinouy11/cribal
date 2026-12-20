@@ -6,18 +6,22 @@ import { useRouter } from 'next/navigation'
 import { Button } from '@/components/ui/button'
 import { useCanManage } from '@/components/company/read-only-context'
 import { addArceTenderManually } from '@/lib/actions/manual-opportunity'
+import type { ClosedAnswer } from '@/lib/opportunities/manual-add'
 
 type ModalState =
   | { kind: 'idle' }
   | { kind: 'existing'; opportunityId: string; message: string }
-  | { kind: 'closed'; message: string }
+  /** OPP-MANUAL2: closed; "Agregar igual" first (asking = false), then "¿Te presentaste?". */
+  | { kind: 'closed'; message: string; addAnyway: string; asking: boolean }
   | { kind: 'error'; message: string }
 
 /**
  * OPP-MANUAL: "Agregar llamado de ARCE" — a button that opens a modal with one
  * field (number or link). Loading → "Leyendo el llamado en ARCE…"; created →
- * goes to the new opportunity; already followed → link to it; closed or any
- * other refusal → the reason. Hidden for users who cannot manage the company.
+ * goes to the new opportunity; already followed → link to it; any refusal →
+ * the reason. OPP-MANUAL2: a closed call says so, offers "Agregar igual" and
+ * asks "¿Te presentaste a este llamado?" before adding it. Hidden for users
+ * who cannot manage the company.
  */
 export function AddArceTender() {
   const canManage = useCanManage()
@@ -49,11 +53,11 @@ export function AddArceTender() {
     setOpen(true)
   }
 
-  function submit() {
+  function submit(closedAnswer: ClosedAnswer | null = null) {
     if (!value.trim() || isPending) return
-    setState({ kind: 'idle' })
+    if (!closedAnswer) setState({ kind: 'idle' })
     startTransition(async () => {
-      const result = await addArceTenderManually(value)
+      const result = await addArceTenderManually(value, closedAnswer)
       if (!result.ok) {
         setState({ kind: 'error', message: result.message })
         return
@@ -67,7 +71,11 @@ export function AddArceTender() {
         setState({ kind: 'existing', opportunityId: outcome.opportunityId, message: outcome.message })
         return
       }
-      setState(outcome.reason === 'closed' ? { kind: 'closed', message: outcome.message } : { kind: 'error', message: outcome.message })
+      if (outcome.kind === 'closed') {
+        setState({ kind: 'closed', message: outcome.message, addAnyway: outcome.addAnyway, asking: false })
+        return
+      }
+      setState({ kind: 'error', message: outcome.message })
     })
   }
 
@@ -98,7 +106,8 @@ export function AddArceTender() {
               className="mt-4"
               onSubmit={(e) => {
                 e.preventDefault()
-                submit()
+                // Enter on a closed call does not add it: the question needs an answer.
+                if (state.kind !== 'closed') submit()
               }}
             >
               <label htmlFor="arce-tender-input" className="sr-only">
@@ -111,7 +120,10 @@ export function AddArceTender() {
                 inputMode="url"
                 autoComplete="off"
                 value={value}
-                onChange={(e) => setValue(e.target.value)}
+                onChange={(e) => {
+                  setValue(e.target.value)
+                  if (state.kind === 'closed') setState({ kind: 'idle' })
+                }}
                 disabled={isPending}
                 placeholder="1395077 o https://www.comprasestatales.gub.uy/consultas/detalle/id/1395077"
                 className="w-full rounded-lg border border-[#cbd5e1] px-3 py-2 text-sm text-[#0c1e3c] placeholder:text-[#94a3b8] focus:border-[#06b6d4] focus:outline-none focus:ring-2 focus:ring-[#06b6d4]/20 disabled:bg-[#f8fafc]"
@@ -135,7 +147,24 @@ export function AddArceTender() {
                     </Link>
                   </p>
                 )}
-                {!isPending && state.kind === 'closed' && <p className="text-[#b45309]">{state.message}</p>}
+                {state.kind === 'closed' && (
+                  <div className="space-y-2">
+                    <p className="text-[#b45309]">
+                      {state.message} <span className="text-[#0c1e3c]">{state.addAnyway}</span>
+                    </p>
+                    {state.asking && (
+                      <div className="flex flex-wrap items-center gap-2">
+                        <span className="font-medium text-[#0c1e3c]">¿Te presentaste a este llamado?</span>
+                        <Button type="button" size="sm" onClick={() => submit('BID')} disabled={isPending}>
+                          Sí
+                        </Button>
+                        <Button type="button" size="sm" variant="secondary" onClick={() => submit('NO_BID')} disabled={isPending}>
+                          No
+                        </Button>
+                      </div>
+                    )}
+                  </div>
+                )}
                 {!isPending && state.kind === 'error' && <p className="text-[#b91c1c]">{state.message}</p>}
               </div>
 
@@ -143,9 +172,17 @@ export function AddArceTender() {
                 <Button type="button" variant="secondary" onClick={() => setOpen(false)} disabled={isPending}>
                   Cancelar
                 </Button>
-                <Button type="submit" disabled={isPending || !value.trim()}>
-                  Agregar
-                </Button>
+                {state.kind === 'closed' ? (
+                  !state.asking && (
+                    <Button type="button" onClick={() => setState({ ...state, asking: true })} disabled={isPending}>
+                      Agregar igual
+                    </Button>
+                  )
+                ) : (
+                  <Button type="submit" disabled={isPending || !value.trim()}>
+                    Agregar
+                  </Button>
+                )}
               </div>
             </form>
           </div>

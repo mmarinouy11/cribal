@@ -57,7 +57,7 @@ test('won by RUT; lost when awarded to someone else; quote items without award a
   const results = itemResults(rows1383180, biclima, [
     { itemNumber: 5, unitPrice: 9000, currency: 'UYU' },
     { itemNumber: 7, unitPrice: 5000, currency: 'UYU' },
-  ])
+  ], new Set([5, 7]))
   assert.deepEqual(
     results.map((r) => [r.itemNumber, r.result, r.diffPct]),
     [
@@ -69,7 +69,7 @@ test('won by RUT; lost when awarded to someone else; quote items without award a
   const other = itemResults(rows1383180, { rut: '217777770011', legalName: 'Electroaire SRL' }, [
     { itemNumber: 5, unitPrice: 9975, currency: 'UYU' },
     { itemNumber: 6, unitPrice: 9000, currency: 'USD' },
-  ])
+  ], new Set([5, 6]))
   assert.deepEqual(
     other.map((r) => [r.itemNumber, r.result, r.winners[0].name, r.diffPct]),
     [
@@ -79,13 +79,15 @@ test('won by RUT; lost when awarded to someone else; quote items without award a
   )
 })
 
+const ALL_1393634 = new Set([1, 2, 3, 4])
+
 test('without RUT on the page: same razón social wins, a similar one stays unconfirmed', () => {
   const noRut = rows1393634.map((r) => ({ ...r, supplierRut: null }))
-  assert.equal(itemResults(noRut, { rut: '211111110011', legalName: 'Frío Sur S.R.L.' }, [])[0].result, 'GANADO')
-  assert.equal(itemResults(noRut, { rut: null, legalName: 'FRIO SUR SOCIEDAD DE RESPONSABILIDAD LIMITADA' }, [])[0].result, 'GANADO')
-  assert.equal(itemResults(noRut, { rut: null, legalName: 'Frío Sur Instalaciones SRL' }, [])[0].result, 'SIN_CONFIRMAR')
-  assert.equal(itemResults(noRut, { rut: null, legalName: 'Biclima SA' }, [])[0].result, 'PERDIDO')
-  assert.equal(itemResults(noRut, { rut: null, legalName: null }, [])[0].result, 'PERDIDO')
+  assert.equal(itemResults(noRut, { rut: '211111110011', legalName: 'Frío Sur S.R.L.' }, [], ALL_1393634)[0].result, 'GANADO')
+  assert.equal(itemResults(noRut, { rut: null, legalName: 'FRIO SUR SOCIEDAD DE RESPONSABILIDAD LIMITADA' }, [], ALL_1393634)[0].result, 'GANADO')
+  assert.equal(itemResults(noRut, { rut: null, legalName: 'Frío Sur Instalaciones SRL' }, [], ALL_1393634)[0].result, 'SIN_CONFIRMAR')
+  assert.equal(itemResults(noRut, { rut: null, legalName: 'Biclima SA' }, [], ALL_1393634)[0].result, 'PERDIDO')
+  assert.equal(itemResults(noRut, { rut: null, legalName: null }, [], ALL_1393634)[0].result, 'PERDIDO')
 })
 
 test('razón social normalization', () => {
@@ -102,8 +104,8 @@ test('price gap: same currency, both prices', () => {
   assert.equal(priceGapPct({ price: null, currency: 'UYU' }, { price: 100, currency: 'UYU' }), null)
 })
 
-const won = itemResults(rows1393634, { rut: '211111110011', legalName: null }, [])
-const lost = itemResults(rows1393634, { rut: '219999990011', legalName: null }, [])
+const won = itemResults(rows1393634, { rut: '211111110011', legalName: null }, [], ALL_1393634)
+const lost = itemResults(rows1393634, { rut: '219999990011', legalName: null }, [], ALL_1393634)
 
 test('automatic outcome only for a company that bid, never over a manual one', () => {
   const base = { awardStatus: 'ADJUDICADA_TOTAL' as const, bid: true, status: 'OFERTADA' as const, outcomeSource: null }
@@ -118,14 +120,16 @@ test('automatic outcome only for a company that bid, never over a manual one', (
   const unconfirmed = itemResults(
     rows1393634.map((r) => ({ ...r, supplierRut: null })),
     { rut: null, legalName: 'Frío Sur Instalaciones' },
-    []
+    [],
+    null
   )
   assert.equal(automaticOutcome({ ...base, results: unconfirmed }), null)
   // Partial: one item won among several → GANADA.
   const mixed = itemResults(
     [...rows1383180, { ...rows1383180[0], itemNumber: 9, supplierName: 'OTRO SA', supplierRut: '210000000011' }],
     { rut: '216543210018', legalName: null },
-    []
+    [],
+    null
   )
   assert.equal(automaticOutcome({ ...base, awardStatus: 'ADJUDICADA_PARCIAL', results: mixed }), 'GANADA')
 })

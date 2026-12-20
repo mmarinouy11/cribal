@@ -70,15 +70,15 @@ const result = (itemNumber: number, r: ItemResult['result']): ItemResult => ({
 })
 
 test('"Resultado de tu oferta" headlines', () => {
-  const base = { quotedItems: [] as number[], offerersCount: 0, openedAt: null }
+  const base = { bidItems: null as number[] | null, offerersCount: 0, openedAt: null }
   const three = [result(1, 'GANADO'), result(2, 'PERDIDO'), result(3, 'PERDIDO')]
   assert.deepEqual(offerResultHeadline({ ...base, awardStatus: 'ADJUDICADA_PARCIAL', results: three }), {
     text: 'Ganaste 1 de 3 ítems',
     tone: 'won',
   })
-  // Counted over the quoted items when there is a quote.
+  // Counted over the items the company bid on, when that is known.
   assert.equal(
-    offerResultHeadline({ ...base, awardStatus: 'ADJUDICADA_PARCIAL', results: three, quotedItems: [1, 2] }).text,
+    offerResultHeadline({ ...base, awardStatus: 'ADJUDICADA_PARCIAL', results: three, bidItems: [1, 2] }).text,
     'Ganaste 1 de 2 ítems'
   )
   assert.equal(

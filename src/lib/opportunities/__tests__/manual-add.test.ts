@@ -16,6 +16,10 @@ import {
   type ManualTenderRead,
 } from '../manual-add'
 import { opportunityNeedsFollowUp } from '../../award-followup/selection'
+import { automaticOutcome, companyBid, itemResults, type AwardLineRow } from '../../award-followup/award'
+import { isResultNews } from '../../award-followup/notices'
+import { upcomingClosings } from '../../email/digest'
+import type { Opportunity, OpportunityOutcome, OpportunityStatus } from '@prisma/client'
 
 const NOW = new Date('2026-12-17T15:00:00Z')
 // Stored closings are Montevideo wall time (UTC fields = wall numbers).
@@ -90,10 +94,28 @@ interface StoredOpp {
   companyId: string
   opportunityId: string
   source: string
-  status: string
+  status: OpportunityStatus
   score: number
   detectedAt: Date
+  closingDate?: Date | null
+  outcome?: OpportunityOutcome | null
+  summary?: string
 }
+
+// 1387662 (Tenarai): three items awarded; the company (RUT 216526000014) won item 2.
+const COMPANY_RUT = '216526000014'
+const AWARD_1387662: AwardLineRow[] = [1, 2, 3].map((itemNumber) => ({
+  itemNumber,
+  articleCode: null,
+  supplierName: itemNumber === 2 ? 'TENARAI S.A.' : 'OTRO PROVEEDOR S.A.',
+  supplierRut: itemNumber === 2 ? COMPANY_RUT : '210000000019',
+  unitPriceNoTax: 100,
+  currency: 'USD',
+  quantity: '1',
+  variation: null,
+  resolution: null,
+  awardedAt: null,
+}))
 
 function openRead(tenderId: string, closingDate: Date | null = FUTURE, adjudication: string | null = null): ManualTenderRead {
   return {
@@ -104,9 +126,13 @@ function openRead(tenderId: string, closingDate: Date | null = FUTURE, adjudicat
   }
 }
 
-function harness(options: { read?: (id: string) => ArceReadResult; score?: number; classifyThrows?: boolean } = {}) {
+function harness(
+  options: { read?: (id: string) => ArceReadResult; score?: number; classifyThrows?: boolean; award?: AwardLineRow[] } = {}
+) {
   const opps: StoredOpp[] = []
-  const calls = { read: 0, classify: 0, afterCreate: 0 }
+  const calls = { read: 0, classify: 0, afterCreate: 0, closedAfterCreate: 0, conditions: 0, stored: [] as string[], applied: [] as string[] }
+  // Shared results of a call, stored before the opportunity exists (the order is checked).
+  let resultsStoredAt: Date | null = null
   let seq = 0
   const deps: ManualAddDeps = {
     now: () => NOW,
@@ -132,7 +158,7 @@ function harness(options: { read?: (id: string) => ArceReadResult; score?: numbe
       if (replaceId) {
         const row = opps.find((o) => o.id === replaceId)
         assert.ok(row && row.companyId === companyId)
-        Object.assign(row, { source: 'manual', status: 'NUEVA', score: data.result.score, detectedAt: NOW })
+        Object.assign(row, { source: 'manual', status: data.status, score: data.result.score, detectedAt: NOW })
         return { id: row.id, created: true }
       }
       const clash = opps.find((o) => o.companyId === companyId && o.opportunityId === data.tender.opportunityId)
@@ -142,19 +168,44 @@ function harness(options: { read?: (id: string) => ArceReadResult; score?: numbe
         companyId,
         opportunityId: data.tender.opportunityId,
         source: 'manual',
-        status: 'NUEVA',
+        status: data.status,
         score: data.result.score,
         detectedAt: NOW,
+        closingDate: data.closingDate,
+        outcome: null,
+        summary: data.result.summary,
       }
       opps.push(row)
       return { id: row.id, created: true }
     },
-    afterCreate: async () => {
+    afterCreate: async (_companyId, _id, _tender, closed) => {
       calls.afterCreate++
+      if (closed) calls.closedAfterCreate++
+      else calls.conditions++
+    },
+    storeResults: async (tenderId) => {
+      calls.stored.push(tenderId)
+      // Stored before the opportunity is created: one second earlier than its detectedAt.
+      resultsStoredAt = new Date(NOW.getTime() - 1000)
+    },
+    // The real decision of the follow-up (automaticOutcome), on the opportunities of the call.
+    applyResults: async (tenderId) => {
+      calls.applied.push(tenderId)
+      const lines = options.award ?? []
+      for (const o of opps.filter((x) => x.opportunityId === `arce|${tenderId}`)) {
+        const outcome = automaticOutcome({
+          awardStatus: lines.length > 0 ? 'ADJUDICADA_TOTAL' : null,
+          results: itemResults(lines, { rut: COMPANY_RUT, legalName: 'Tenarai S.A.' }, [], null),
+          bid: companyBid(o.status, null, []),
+          status: o.status,
+          outcomeSource: null,
+        })
+        if (outcome) Object.assign(o, { status: 'CERRADA', outcome })
+      }
     },
     log: () => undefined,
   }
-  return { deps, opps, calls }
+  return { deps, opps, calls, resultsStoredAt: () => resultsStoredAt }
 }
 
 test('flow: creates a NUEVA manual opportunity with the AI score', async () => {
@@ -203,17 +254,85 @@ test('flow: an onboarding calibration mark of the same call becomes the manual o
   assert.deepEqual([h.opps.length, h.opps[0].source, h.opps[0].status], [1, 'manual', 'NUEVA'])
 })
 
-test('flow: a closed call is refused and nothing is created (no AI)', async () => {
+test('OPP-MANUAL2: a closed call is not refused: it says so and offers to add it, creating nothing yet', async () => {
   for (const [read, message] of [
     [openRead('1200000', null, 'Adjudicada totalmente'), 'Este llamado ya fue adjudicado.'],
     [openRead('1200001', PAST), 'Este llamado ya cerró el 10/12.'],
     [openRead('1200002', null, 'Desierta'), 'Este llamado ya cerró: quedó desierto.'],
+    [openRead('1200003', null, 'Sin efecto'), 'Este llamado ya cerró: quedó sin efecto.'],
   ] as const) {
     const h = harness({ read: () => ({ kind: 'ok', read }) })
     const out = await addManualOpportunity('A', read.tender.tenderId, 7, h.deps)
-    assert.deepEqual(out, { kind: 'rejected', reason: 'closed', message })
-    assert.deepEqual([h.opps.length, h.calls.classify], [0, 0])
+    assert.deepEqual(out, { kind: 'closed', message, addAnyway: MANUAL_MESSAGES.addAnyway })
+    assert.equal(MANUAL_MESSAGES.addAnyway, 'Podés agregarlo igual para subir el reporte de ofertas o ver tu resultado.')
+    assert.deepEqual([h.opps.length, h.calls.classify, h.calls.stored.length], [0, 0, 0])
   }
+})
+
+test('OPP-MANUAL2: awarded call (1387662) with "Sí": the result, no AI, manual badge source', async () => {
+  const read = openRead('1387662', PAST, 'Adjudicada totalmente')
+  const h = harness({ read: () => ({ kind: 'ok', read }), award: AWARD_1387662 })
+  const out = await addManualOpportunity('A', '1387662', 7, h.deps, { closedAnswer: 'BID' })
+  assert.equal(out.kind, 'created')
+  assert.equal(h.calls.classify, 0) // no AI relevance analysis
+  assert.deepEqual([h.opps.length, h.opps[0].source, h.opps[0].score], [1, 'manual', 0])
+  assert.equal(h.opps[0].summary, MANUAL_MESSAGES.closedSummary)
+  // Saved OFERTADA, then the adjudication decided it: item 2 won → CERRADA / GANADA.
+  assert.deepEqual([h.opps[0].status, h.opps[0].outcome], ['CERRADA', 'GANADA'])
+  // Results stored before the opportunity existed, then applied; no pliego AI conditions queued.
+  assert.deepEqual([h.calls.stored, h.calls.applied], [['1387662'], ['1387662']])
+  assert.deepEqual([h.calls.closedAfterCreate, h.calls.conditions], [1, 0])
+})
+
+test('OPP-MANUAL2: closed with "Sí" and no adjudication published yet: OFERTADA, no AI', async () => {
+  const read = openRead('1200001', PAST)
+  const h = harness({ read: () => ({ kind: 'ok', read }) })
+  const out = await addManualOpportunity('A', '1200001', 7, h.deps, { closedAnswer: 'BID' })
+  assert.equal(out.kind, 'created')
+  assert.deepEqual([h.opps[0].status, h.opps[0].outcome ?? null, h.calls.classify], ['OFERTADA', null, 0])
+  // Nothing published to store: the daily follow-up takes it from here.
+  assert.deepEqual(h.calls.stored, [])
+})
+
+test('OPP-MANUAL2: closed with "No": kept as a reference (CERRADA, no outcome), even when awarded', async () => {
+  for (const read of [openRead('1200001', PAST), openRead('1387662', PAST, 'Adjudicada totalmente')]) {
+    const h = harness({ read: () => ({ kind: 'ok', read }), award: AWARD_1387662 })
+    const out = await addManualOpportunity('A', read.tender.tenderId, 7, h.deps, { closedAnswer: 'NO_BID' })
+    assert.equal(out.kind, 'created')
+    assert.deepEqual([h.opps[0].status, h.opps[0].outcome ?? null, h.calls.classify], ['CERRADA', null, 0])
+  }
+})
+
+test('OPP-MANUAL2: a closed call added by hand is not in the digest', async () => {
+  const read = openRead('1387662', PAST, 'Adjudicada totalmente')
+  const h = harness({ read: () => ({ kind: 'ok', read }), award: AWARD_1387662 })
+  await addManualOpportunity('A', '1387662', 7, h.deps, { closedAnswer: 'BID' })
+  const opp = { id: h.opps[0].id, closingDate: PAST } as Opportunity
+  // Not in "Próximos cierres" (closed), never "Relevante" (source manual: prepareDigest).
+  assert.deepEqual(upcomingClosings([opp], new Set(), NOW), [])
+  // Its results were stored before it was followed: not news for "Resultados".
+  const storedAt = h.resultsStoredAt()
+  assert.ok(storedAt)
+  assert.equal(isResultNews(storedAt, h.opps[0].detectedAt), false)
+  // A result found after the company followed the call still is.
+  assert.equal(isResultNews(new Date(NOW.getTime() + 60_000), h.opps[0].detectedAt), true)
+})
+
+test('OPP-MANUAL2: closed additions count toward the daily limit', async () => {
+  const h = harness({ read: (id) => ({ kind: 'ok', read: openRead(id, PAST) }) })
+  for (let i = 0; i < MANUAL_DAILY_LIMIT; i++) {
+    assert.equal((await addManualOpportunity('A', String(1400000 + i), 7, h.deps, { closedAnswer: 'NO_BID' })).kind, 'created')
+  }
+  const over = await addManualOpportunity('A', '1500000', 7, h.deps, { closedAnswer: 'BID' })
+  assert.deepEqual(over, { kind: 'rejected', reason: 'limit', message: MANUAL_MESSAGES.limit })
+})
+
+test('OPP-MANUAL2: an open call is unchanged (AI analysis, NUEVA, conditions queued) even with an answer sent', async () => {
+  const h = harness({ score: 8 })
+  const out = await addManualOpportunity('A', '1395077', 7, h.deps, { closedAnswer: 'BID' })
+  assert.equal(out.kind, 'created')
+  assert.deepEqual([h.opps[0].status, h.opps[0].score, h.calls.classify, h.calls.conditions], ['NUEVA', 8, 1, 1])
+  assert.deepEqual([h.calls.stored, h.calls.applied], [[], []])
 })
 
 test('flow: ARCE down, unknown id, AI down and bad input create nothing', async () => {

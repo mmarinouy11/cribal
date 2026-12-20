@@ -1,16 +1,24 @@
 // OPP-MANUAL: a user adds one ARCE call by hand ("1395077" or its detail-page
 // link). The flow: already following it → return it; daily limit; read the
-// call from ARCE (shared cache + retries); already closed → reject, create
-// nothing; the same AI analysis as the criba; then ALWAYS create the
-// opportunity (even under the company's minimum score), NUEVA, source
-// "manual". Everything with side effects comes in through ManualAddDeps so the
-// flow is unit-tested without a database or the network.
+// call from ARCE (shared cache + retries); the same AI analysis as the criba;
+// then ALWAYS create the opportunity (even under the company's minimum score),
+// NUEVA, source "manual".
+// OPP-MANUAL2: a call already closed (closing passed, awarded, void, without
+// effect) is no longer refused. Without an answer the flow stops and says so
+// ("Agregar igual"); with the answer to "¿Te presentaste?" it is created with
+// no AI analysis: OFERTADA when the company bid, CERRADA (kept as a
+// reference) when not. Its published results (opening record, adjudication)
+// are stored BEFORE the opportunity exists — so they are not "news" for the
+// digest — and then applied to it (OFERTADA + adjudication → CERRADA with the
+// outcome). Everything with side effects comes in through ManualAddDeps so
+// the flow is unit-tested without a database or the network.
 
 import he from 'he'
 import { fixArceInvertedQuestion } from '../text/arce-quirks'
 import type { NormalizedTender } from '../pipeline/normalizer'
 import type { ClassificationResult } from '../pipeline/classifier'
 import type { TenderItemsForMatch } from '../pipeline/keywordFilter'
+import type { OpportunityStatus } from '@prisma/client'
 import { isClosingInPast } from '../dates'
 
 /** Opportunity.source of a call a user added by hand. */
@@ -30,7 +38,17 @@ export const MANUAL_MESSAGES = {
   notFound: 'No encontramos ese llamado en ARCE. Revisá el número.',
   aiFailed: 'No pudimos analizar el llamado ahora, probá en unos minutos.',
   created: 'Listo, agregamos el llamado.',
+  addAnyway: 'Podés agregarlo igual para subir el reporte de ofertas o ver tu resultado.',
+  closedSummary: 'Llamado agregado a mano después del cierre: no lo analizamos con IA.',
 } as const
+
+/** The answer to "¿Te presentaste a este llamado?" when adding a closed call. */
+export type ClosedAnswer = 'BID' | 'NO_BID'
+
+/** The status a closed call is stored in: OFERTADA when the company bid, else CERRADA (a reference). */
+export function closedCallStatus(answer: ClosedAnswer): OpportunityStatus {
+  return answer === 'BID' ? 'OFERTADA' : 'CERRADA'
+}
 
 /**
  * The ARCE tender id in what the user pasted: the bare number, or a
@@ -178,6 +196,8 @@ export interface ManualOpportunityData {
   tender: NormalizedTender
   result: ClassificationResult
   closingDate: Date | null
+  /** NUEVA for an open call; OFERTADA / CERRADA for a closed one (OPP-MANUAL2). */
+  status: OpportunityStatus
 }
 
 /** The side effects of a manual addition (Prisma / ARCE / the AI in production). */
@@ -196,15 +216,28 @@ export interface ManualAddDeps {
    * the existing id when another request created it meanwhile.
    */
   save: (companyId: string, data: ManualOpportunityData, replaceId: string | null) => Promise<{ id: string; created: boolean }>
-  /** Best-effort follow-up (detail enrichment, conditions queue). Never throws. */
-  afterCreate: (companyId: string, id: string, tender: NormalizedTender) => Promise<void>
+  /**
+   * Best-effort follow-up (detail enrichment; the conditions queue only for an
+   * open call). Never throws.
+   */
+  afterCreate: (companyId: string, id: string, tender: NormalizedTender, closed: boolean) => Promise<void>
+  /**
+   * OPP-MANUAL2, closed call: read and store its published results (opening
+   * record, adjudication; shared tables), before the opportunity exists.
+   * Best effort, never throws.
+   */
+  storeResults: (tenderId: string) => Promise<void>
+  /** OPP-MANUAL2: apply the stored results to the opportunities on the call (the outcome when the company bid). Never throws. */
+  applyResults: (tenderId: string) => Promise<void>
   log: (line: string) => void
 }
 
 export type ManualAddOutcome =
   | { kind: 'created'; opportunityId: string; score: number; belowThreshold: boolean; message: string }
+  /** OPP-MANUAL2: the call is closed; nothing created until the user answers "¿Te presentaste?". */
+  | { kind: 'closed'; message: string; addAnyway: string }
   | { kind: 'existing'; opportunityId: string; message: string }
-  | { kind: 'rejected'; reason: 'invalid' | 'limit' | 'closed' | 'not_found' | 'arce_down' | 'ai_failed'; message: string }
+  | { kind: 'rejected'; reason: 'invalid' | 'limit' | 'not_found' | 'arce_down' | 'ai_failed'; message: string }
 
 /** When the AI returned nothing usable for the call: keep it, scored 0, with a neutral note. */
 export function fallbackClassification(tender: NormalizedTender): ClassificationResult {
@@ -217,12 +250,18 @@ export function fallbackClassification(tender: NormalizedTender): Classification
   }
 }
 
+/** The neutral classification of a closed call added by hand (no AI). */
+export function closedClassification(tender: NormalizedTender): ClassificationResult {
+  return { opportunityId: tender.opportunityId, score: 0, category: '', summary: MANUAL_MESSAGES.closedSummary, recommendedPlay: '' }
+}
+
 /** Add one ARCE call to a company by hand (see the module comment). */
 export async function addManualOpportunity(
   companyId: string,
   input: string,
   minimumScore: number,
-  deps: ManualAddDeps
+  deps: ManualAddDeps,
+  options: { closedAnswer?: ClosedAnswer | null } = {}
 ): Promise<ManualAddOutcome> {
   const tenderId = parseArceTenderId(input)
   if (!tenderId) return { kind: 'rejected', reason: 'invalid', message: MANUAL_MESSAGES.invalid }
@@ -248,11 +287,14 @@ export async function addManualOpportunity(
     return { kind: 'rejected', reason: 'arce_down', message: MANUAL_MESSAGES.arceDown }
   }
 
-  // 3. Already closed: create nothing.
+  // 3. Already closed: ask first; with the answer, add it without the AI.
   const closed = manualClosedMessage(read.read.adjudication, read.read.closingDate, now)
   if (closed) {
-    deps.log(`[CRIBAL][MANUAL] empresa=${companyId} llamado=${tenderId} rechazado=cerrado`)
-    return { kind: 'rejected', reason: 'closed', message: closed }
+    if (!options.closedAnswer) {
+      deps.log(`[CRIBAL][MANUAL] empresa=${companyId} llamado=${tenderId} cerrado=pregunta`)
+      return { kind: 'closed', message: closed, addAnyway: MANUAL_MESSAGES.addAnyway }
+    }
+    return addClosed(companyId, read.read, options.closedAnswer, existing, deps)
   }
 
   // 4. The criba's AI analysis for this company.
@@ -269,7 +311,7 @@ export async function addManualOpportunity(
   // 5. Always create it, even under the company's minimum score.
   const saved = await deps.save(
     companyId,
-    { tender: read.read.tender, result, closingDate: read.read.closingDate },
+    { tender: read.read.tender, result, closingDate: read.read.closingDate, status: 'NUEVA' },
     existing?.source === 'onboarding' ? existing.id : null
   )
   deps.log(
@@ -277,7 +319,7 @@ export async function addManualOpportunity(
       `cost_usd=${classified.costUsd.toFixed(4)} ${saved.created ? 'creada' : 'ya_existente'}`
   )
   if (!saved.created) return { kind: 'existing', opportunityId: saved.id, message: MANUAL_MESSAGES.existing }
-  await deps.afterCreate(companyId, saved.id, read.read.tender)
+  await deps.afterCreate(companyId, saved.id, read.read.tender, false)
   return {
     kind: 'created',
     opportunityId: saved.id,
@@ -285,4 +327,31 @@ export async function addManualOpportunity(
     belowThreshold: result.score < minimumScore,
     message: MANUAL_MESSAGES.created,
   }
+}
+
+/** OPP-MANUAL2: create a closed call (no AI), with its results stored first and then applied. */
+async function addClosed(
+  companyId: string,
+  read: ManualTenderRead,
+  answer: ClosedAnswer,
+  existing: ExistingOpportunity | null,
+  deps: ManualAddDeps
+): Promise<ManualAddOutcome> {
+  const { tender } = read
+  // Results already published are stored before the opportunity exists: not news for the digest.
+  if (read.adjudication) await deps.storeResults(tender.tenderId)
+  const status = closedCallStatus(answer)
+  const saved = await deps.save(
+    companyId,
+    { tender, result: closedClassification(tender), closingDate: read.closingDate, status },
+    existing?.source === 'onboarding' ? existing.id : null
+  )
+  deps.log(
+    `[CRIBAL][MANUAL] empresa=${companyId} llamado=${tender.tenderId} cerrado=${answer === 'BID' ? 'se_presento' : 'referencia'} ` +
+      `estado=${status} ${saved.created ? 'creada' : 'ya_existente'}`
+  )
+  if (!saved.created) return { kind: 'existing', opportunityId: saved.id, message: MANUAL_MESSAGES.existing }
+  if (read.adjudication) await deps.applyResults(tender.tenderId)
+  await deps.afterCreate(companyId, saved.id, tender, true)
+  return { kind: 'created', opportunityId: saved.id, score: 0, belowThreshold: false, message: MANUAL_MESSAGES.created }
 }

@@ -63,9 +63,9 @@ test('plan state fallback for legacy organizations without subscription', () => 
 })
 
 test('labels', () => {
-  assert.equal(planStatusLabel(state('SOCIO', 'TRIALING')), 'Socio · prueba')
-  assert.equal(planStatusLabel({ ...state('EMPRESA', 'TRIALING'), courtesy: true }), 'Empresa · cortesía')
-  assert.equal(planStatusLabel(state('SOCIO_RED', 'ACTIVE')), 'Socio Red · activo')
+  assert.equal(planStatusLabel(state('SOCIO', 'TRIALING'), NOW), 'Socio · prueba')
+  assert.equal(planStatusLabel({ ...state('EMPRESA', 'TRIALING'), courtesy: true }, NOW), 'Empresa · cortesía')
+  assert.equal(planStatusLabel(state('SOCIO_RED', 'ACTIVE'), NOW), 'Socio Red · activo')
 })
 
 test('labels match the banner: courtesy vs trial, running vs ended', () => {

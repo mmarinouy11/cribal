@@ -30,6 +30,9 @@ export const ITEM_RESULT_LABEL: Record<ItemResultKind, string> = {
   PERDIDO: 'Perdido',
   SIN_CONFIRMAR: 'Sin confirmar',
   NO_ADJUDICADO: 'No adjudicado',
+  NO_OFERTADO: 'No ofertaste',
+  // Not qualified: the row already says who it was awarded to.
+  ADJUDICADO_A_OTRO: 'Adjudicado a otro',
 }
 
 export interface CompetitorStats {
@@ -87,13 +90,15 @@ export type OfferResultTone = 'won' | 'lost' | 'void' | 'pending' | 'unconfirmed
 /**
  * The "Resultado de tu oferta" headline: "Ganaste 1 de 3 ítems", "No
  * resultaste adjudicado", "Llamado desierto", "Esperando adjudicación · acta
- * del 09/12 con 4 oferentes". Items counted: the ones the company quoted, or
- * every item of the result when it quoted none.
+ * del 09/12 con 4 oferentes". Items counted: the ones the company offered on
+ * (bid-evidence.ts), or every item of the result when no source says which —
+ * an item it did not offer on is never a loss.
  */
 export function offerResultHeadline(input: {
   awardStatus: string | null
   results: readonly ItemResult[]
-  quotedItems: readonly number[]
+  /** The items the company offered on, by the evidence; null when no source says. */
+  bidItems: readonly number[] | null
   offerersCount: number
   openedAt: Date | null
 }): { text: string; tone: OfferResultTone } {
@@ -111,11 +116,17 @@ export function offerResultHeadline(input: {
     }
     return { text: 'Esperando adjudicación', tone: 'pending' }
   }
-  const scope =
-    input.quotedItems.length > 0 ? input.results.filter((r) => input.quotedItems.includes(r.itemNumber)) : input.results
+  const bid = input.bidItems
+  // Won items always count (an award line with the company is evidence it offered).
+  const scope = bid
+    ? input.results.filter((r) => bid.includes(r.itemNumber) || r.result === 'GANADO')
+    : input.results.filter((r) => r.result !== 'NO_OFERTADO')
   const won = scope.filter((r) => r.result === 'GANADO').length
   if (won > 0) return { text: `Ganaste ${won} de ${plural(scope.length, 'ítem', 'ítems')}`, tone: 'won' }
   if (scope.some((r) => r.result === 'SIN_CONFIRMAR')) return { text: 'Resultado sin confirmar', tone: 'unconfirmed' }
+  if (bid && scope.length > 0 && scope.every((r) => r.result === 'NO_ADJUDICADO')) {
+    return { text: bid.length === 1 ? 'El ítem que ofertaste no se adjudicó' : 'Los ítems que ofertaste no se adjudicaron', tone: 'void' }
+  }
   return { text: 'No resultaste adjudicado', tone: 'lost' }
 }
 
@@ -127,9 +138,10 @@ export function autoOutcomeReason(
 ): string {
   if (outcome === 'GANADA') {
     const won = results.filter((r) => r.result === 'GANADO').length
-    return `Automático: ARCE adjudicó a tu empresa ${won} de ${plural(results.length, 'ítem', 'ítems')}. Si no es correcto, corregilo.`
+    const counted = results.filter((r) => r.result !== 'NO_OFERTADO').length
+    return `Automático: ARCE adjudicó a tu empresa ${won} de ${plural(counted, 'ítem', 'ítems')}. Si no es correcto, corregilo.`
   }
-  if (outcome === 'PERDIDA') return 'Automático: ARCE adjudicó los ítems a otros proveedores. Si no es correcto, corregilo.'
+  if (outcome === 'PERDIDA') return 'Automático: ARCE adjudicó a otros proveedores los ítems que ofertaste. Si no es correcto, corregilo.'
   const label = awardStatusLabel(awardStatus)?.toLowerCase() ?? 'desierta'
   return `Automático: ARCE publicó el llamado como ${label}. Si no es correcto, corregilo.`
 }

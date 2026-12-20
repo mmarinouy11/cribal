@@ -15,10 +15,13 @@ export async function saveOfferReport(input: {
   fileName: string
   report: OfferReport
   legalName: string | null
+  /** The company's name in Cribal: tried when the razón social matches no supplier. */
+  companyName?: string | null
 }): Promise<{ reportId: string; own: OwnSupplierMatch }> {
   const { scope, opportunityId, report } = input
   const suppliers = report.items.flatMap((i) => i.offers.map((o) => o.supplierName))
-  const own = matchOwnSupplier(input.legalName, suppliers)
+  const byLegalName = matchOwnSupplier(input.legalName, suppliers)
+  const own = byLegalName.kind === 'none' && input.companyName ? matchOwnSupplier(input.companyName, suppliers) : byLegalName
   const ownName = own.kind === 'match' ? own.supplierName : null
   const reportId = await prisma.$transaction(async (tx) => {
     await tx.offerReport.deleteMany({ where: scopedWhere(scope, { opportunityId }) })

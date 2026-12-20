@@ -5,6 +5,7 @@ import { arceTenderId } from '@/lib/opportunities/closing-evidence'
 import { extractDocumentLinks } from '@/lib/tender-conditions/documents'
 import { normalizeRut } from './acta'
 import { itemResults, type AwardLineRow, type ItemResult } from './award'
+import { bidItemsFrom, loadBidEvidence, reportItemsOf } from './bid-evidence'
 import { competitorHistory, type CompetitorStats } from './view'
 
 // MKT3a: a call's opening record and adjudication as one company sees them in
@@ -27,11 +28,13 @@ export interface TenderFollowUpView {
   resolutionUrl: string | null
   results: ItemResult[]
   companyRut: string | null
+  /** The items the company offered on, by the evidence (quote, uploaded report); null when no source says. */
+  bidItems: number[] | null
 }
 
 export async function loadTenderFollowUp(
   scope: CompanyScope,
-  opportunity: Pick<Opportunity, 'externalId' | 'opportunityId'>,
+  opportunity: Pick<Opportunity, 'id' | 'externalId' | 'opportunityId'>,
   company: { rut: string | null; legalName: string | null },
   quote: readonly { itemNumber: number; unitPrice: number | null; currency: string }[]
 ): Promise<TenderFollowUpView> {
@@ -46,6 +49,8 @@ export async function loadTenderFollowUp(
     prisma.tenderAwardLine.findMany({ where: { globalTenderId: tenderId }, orderBy: [{ itemNumber: 'asc' }, { supplierName: 'asc' }] }),
   ])
   const companyRut = normalizeRut(company.rut)
+  const evidence = await loadBidEvidence(scope.companyId, opportunity.id)
+  const bidItems = bidItemsFrom(evidence)
 
   // Competitors' history across the calls this company follows (any of its opportunities).
   let history = new Map<string, CompetitorStats>()
@@ -102,7 +107,10 @@ export async function loadTenderFollowUp(
     actaUrl,
     lines,
     resolutionUrl: lines.find((l) => l.resolution)?.resolution ?? null,
-    results: tender?.awardStatus ? itemResults(lines, { rut: companyRut, legalName: company.legalName }, quote) : [],
+    results: tender?.awardStatus
+      ? itemResults(lines, { rut: companyRut, legalName: company.legalName }, quote, bidItems, reportItemsOf(evidence))
+      : [],
     companyRut,
+    bidItems: bidItems ? [...bidItems].sort((a, b) => a - b) : null,
   }
 }
