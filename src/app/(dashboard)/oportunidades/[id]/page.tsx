@@ -1,6 +1,8 @@
 import Link from 'next/link'
 import { ItemConditionsText } from '@/components/opportunity/item-conditions'
 import { loadOpportunityItems } from '@/lib/opportunities/load-items'
+import { propuestaSections } from '@/lib/opportunities/propuesta-sections'
+import { SavedProposal } from '@/components/proposal/saved-proposal'
 import { isLegacyWordUrl } from '@/lib/pliego/document-text'
 import { UNKNOWN_CLOSING_LABEL, arceTenderId } from '@/lib/opportunities/closing-evidence'
 import { notFound, redirect } from 'next/navigation'
@@ -317,6 +319,8 @@ export default async function OpportunityDetailPage({
   const closingHasPassed =
     opportunity.closingDate !== null && isClosingInPast(opportunity.closingDate)
   const effective = effectiveStatus(opportunity)
+  // MKT3c: a closed call shows no checklist nor proposal editor; a saved proposal stays readable.
+  const sections = propuestaSections(effective, savedProposal)
   // Closing summary for the header card (reuses the list's "Cierra" formatter).
   const now = new Date()
   // Closed, discarded or with an outcome: no countdown nor urgency, even with a future closing.
@@ -784,14 +788,16 @@ export default async function OpportunityDetailPage({
                 readOnlyTooltip={marketBlock ? QUOTE_READ_ONLY_TOOLTIP[marketBlock] : null}
               />
             )}
-            <ComplianceChecklist
-              opportunityId={opportunity.id}
-              conditionsStatus={tenderConditions?.status ?? null}
-              conditions={tenderConditions?.conditions ?? null}
-              arceOpening={arceOpening ? wallIsoOf(arceOpening) : null}
-              checks={requirementChecks}
-              readOnlyTooltip={marketBlock ? QUOTE_READ_ONLY_TOOLTIP[marketBlock] : null}
-            />
+            {sections.checklist && (
+              <ComplianceChecklist
+                opportunityId={opportunity.id}
+                conditionsStatus={tenderConditions?.status ?? null}
+                conditions={tenderConditions?.conditions ?? null}
+                arceOpening={arceOpening ? wallIsoOf(arceOpening) : null}
+                checks={requirementChecks}
+                readOnlyTooltip={marketBlock ? QUOTE_READ_ONLY_TOOLTIP[marketBlock] : null}
+              />
+            )}
             <div id="mi-cotizacion" className="scroll-mt-24" />
             <QuoteSection
               // Remounted (fresh prices) after "Completar Mi cotización" from the offers report.
@@ -805,18 +811,21 @@ export default async function OpportunityDetailPage({
               quotingMissing={readyConditions?.quotingMissing === true}
             />
             <div id="propuesta-texto" className="scroll-mt-24" />
-            <ProposalGenerator
-              opportunityId={opportunity.id}
-              opportunity={{ title: opportunity.title, organismo: opportunity.organismo ?? '' }}
-              branding={proposalBranding}
-              savedProposal={savedProposal}
-              initialMessages={proposalChatMessages}
-              quoteLines={quoteLines.map(({ note: _note, ...line }) => line)}
-              quoteChangedAfterText={quoteChangedAfterText(proposalRow, quoteLines)}
-              items={items}
-              vatIncluded={quoteValidation.vatIncluded}
-              reviewBase={proposalReviewBase}
-            />
+            {sections.proposal === 'saved' && savedProposal && <SavedProposal text={savedProposal} />}
+            {sections.proposal === 'editor' && (
+              <ProposalGenerator
+                opportunityId={opportunity.id}
+                opportunity={{ title: opportunity.title, organismo: opportunity.organismo ?? '' }}
+                branding={proposalBranding}
+                savedProposal={savedProposal}
+                initialMessages={proposalChatMessages}
+                quoteLines={quoteLines.map(({ note: _note, ...line }) => line)}
+                quoteChangedAfterText={quoteChangedAfterText(proposalRow, quoteLines)}
+                items={items}
+                vatIncluded={quoteValidation.vatIncluded}
+                reviewBase={proposalReviewBase}
+              />
+            )}
           </div>
         )}
       </div>
