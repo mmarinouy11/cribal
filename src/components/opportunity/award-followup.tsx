@@ -174,6 +174,8 @@ export function OfferResultCard({
   })
   const hasQuote = quotedItems.length > 0
   const hasReportPrices = Object.keys(reportPrices ?? {}).length > 0
+  // The company's price: its quote, else its offer in the uploaded report (results already carry it).
+  const hasOwnPrice = hasQuote || hasReportPrices
   const hasEvidence = view.bidItems !== null
   const rows = view.results.filter(
     (r) =>
@@ -196,11 +198,11 @@ export function OfferResultCard({
               <thead className="bg-[#f0f9ff]">
                 <tr className="text-left text-xs uppercase text-[#6b7280]">
                   <th className="px-3 py-2">Ítem</th>
-                  {hasQuote && <th className="px-3 py-2 text-right">Tu precio</th>}
+                  {hasOwnPrice && <th className="px-3 py-2 text-right">Tu precio</th>}
                   {openingPositions && <th className="px-3 py-2">Puesto en la apertura</th>}
                   <th className="px-3 py-2">Adjudicado a</th>
                   <th className="px-3 py-2 text-right">Precio adjudicado</th>
-                  {hasQuote && <th className="px-3 py-2 text-right">Diferencia</th>}
+                  {hasOwnPrice && <th className="px-3 py-2 text-right">Diferencia</th>}
                   {hasEvidence && <th className="px-3 py-2">Resultado</th>}
                 </tr>
               </thead>
@@ -210,7 +212,7 @@ export function OfferResultCard({
                   return (
                     <tr key={r.itemNumber}>
                       <td className="px-3 py-2 align-top text-[#6b7280]">{r.itemNumber}</td>
-                      {hasQuote && (
+                      {hasOwnPrice && (
                         <td className="px-3 py-2 text-right align-top tabular-nums">{price(r.ownPrice, r.ownCurrency)}</td>
                       )}
                       {openingPositions && (
@@ -222,7 +224,7 @@ export function OfferResultCard({
                       <td className="px-3 py-2 text-right align-top tabular-nums">
                         {winner ? price(winner.unitPriceNoTax, winner.currency) : '—'}
                       </td>
-                      {hasQuote && <td className="px-3 py-2 text-right align-top tabular-nums">{gap(r.diffPct)}</td>}
+                      {hasOwnPrice && <td className="px-3 py-2 text-right align-top tabular-nums">{gap(r.diffPct)}</td>}
                       {hasEvidence && (
                         <td className={cn('px-3 py-2 align-top font-medium', RESULT_CLASS[r.result])}>
                           {ITEM_RESULT_LABEL[r.result]}

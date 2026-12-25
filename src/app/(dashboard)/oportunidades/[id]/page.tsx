@@ -59,7 +59,7 @@ import { formatWallIso, keyDataFacts, usableConditions } from '@/lib/tender-cond
 import { KeyDataCard } from '@/components/opportunity/key-data-card'
 import { openingNotice } from '@/lib/award-followup/acta'
 import { loadTenderFollowUp } from '@/lib/award-followup/load'
-import { autoOutcomeReason } from '@/lib/award-followup/view'
+import { autoOutcomeReason, winnerComparisons, withReportPrices } from '@/lib/award-followup/view'
 import { AperturaCard, OfferResultCard, ResultadoCard } from '@/components/opportunity/award-followup'
 import { OfferReportSection } from '@/components/offer-report/offer-report-section'
 import { loadOfferReport } from '@/lib/offer-report/load'
@@ -356,6 +356,10 @@ export default async function OpportunityDetailPage({
   // "Ofertas presentadas": once there is an opening record, the company offered or the call closed.
   const showOfferReport =
     offerReport !== null || followUp.offerers.length > 0 || opportunity.status === 'OFERTADA' || effective === 'CERRADA'
+  // MKT3c: the company's prices from its report where its quote has none, and the winner of each item it lost.
+  const reportPrices = ownReportPrices(offerSummaries)
+  const pricedResults = withReportPrices(followUp.results, reportPrices)
+  const winners = winnerComparisons(pricedResults)
   const openingPositions = Object.fromEntries(
     offerSummaries.flatMap((s) => (s.ownPosition ? [[s.itemNumber, s.ownPosition] as const] : []))
   )
@@ -763,10 +767,10 @@ export default async function OpportunityDetailPage({
           <div className="space-y-6">
             {showOfferResult && (
               <OfferResultCard
-                view={followUp}
+                view={{ ...followUp, results: pricedResults }}
                 quotedItems={quoteLines.filter((l) => l.unitPrice !== null).map((l) => l.itemNumber)}
                 openingPositions={offerReport ? openingPositions : undefined}
-                reportPrices={ownReportPrices(offerSummaries)}
+                reportPrices={reportPrices}
               />
             )}
             {showOfferReport && (
@@ -775,6 +779,7 @@ export default async function OpportunityDetailPage({
                 tenderId={arceTenderId(opportunity)}
                 report={offerReport}
                 items={offerSummaries}
+                winners={winners}
                 fillableItems={fillableItems}
                 readOnlyTooltip={marketBlock ? QUOTE_READ_ONLY_TOOLTIP[marketBlock] : null}
               />

@@ -14,6 +14,7 @@ import type { OfferReportData } from '@/lib/offer-report/load'
 import { MAX_REPORT_BYTES, uploadProblem, type OfferReportUpload } from '@/lib/offer-report/upload'
 import { currencyCode, reportCountsText, type ItemOfferSummary, type OfferLine } from '@/lib/offer-report/view'
 import type { ActionResult } from '@/lib/authz/action-result'
+import type { WinnerComparison } from '@/lib/award-followup/view'
 import { OwnSupplierDialog } from './own-supplier-dialog'
 
 // MKT3b, Propuesta tab: "Ofertas presentadas" — the SICE offers report the
@@ -80,19 +81,35 @@ function OffersTable({ offers }: { offers: readonly OfferLine[] }) {
   )
 }
 
-function ItemCard({ item, ownChosen }: { item: ItemOfferSummary; ownChosen: boolean }) {
+function ItemCard({
+  item,
+  ownChosen,
+  winner,
+}: {
+  item: ItemOfferSummary
+  ownChosen: boolean
+  /** MKT3c: who won the item, when it is awarded to another supplier and the company offered on it. */
+  winner: WinnerComparison | null
+}) {
   const own = item.own
   const title = [`Ítem ${item.itemNumber}`, item.title, item.articleCode ? `cód. ${item.articleCode}` : null].filter(Boolean).join(' · ')
+  const showWinner = own !== null && winner !== null
   return (
     <section className="rounded-lg border border-[#e0f2fe] p-4" aria-label={`Ítem ${item.itemNumber}`}>
       <h4 className="font-medium text-[#0c1e3c]">{title}</h4>
-      <dl className="mt-3 grid grid-cols-2 gap-x-4 gap-y-3 sm:grid-cols-3 lg:grid-cols-6">
+      <dl className={cn('mt-3 grid grid-cols-2 gap-x-4 gap-y-3 sm:grid-cols-3', showWinner ? 'lg:grid-cols-4' : 'lg:grid-cols-6')}>
         <Stat label="Tu puesto" value={item.ownPosition ?? '—'} strong />
         <Stat label="Tu precio" value={own ? price(own.unitPriceNoTax, own.currency) : '—'} strong />
         <Stat label="Más barato" value={item.cheapest ? price(item.cheapest.price, item.currency) : '—'} detail={item.cheapest?.supplierName} />
         <Stat label="Mediana" value={item.median === null ? '—' : price(item.median, item.currency)} detail={`${item.comparable} ofertas`} />
         <Stat label="Vs. más barato" value={pct(item.ownVsCheapestPct)} />
         <Stat label="Vs. mediana" value={pct(item.ownVsMedianPct)} />
+        {showWinner && (
+          <>
+            <Stat label="Precio ganador" value={price(winner.price, winner.currency)} detail={winner.supplierName} />
+            <Stat label="Vs. ganador" value={pct(winner.vsWinnerPct)} />
+          </>
+        )}
       </dl>
       {!own && (
         <p className="mt-2 text-xs text-[#64748b]">
@@ -122,6 +139,7 @@ export function OfferReportSection({
   tenderId,
   report,
   items,
+  winners = {},
   fillableItems,
   readOnlyTooltip,
 }: {
@@ -131,6 +149,8 @@ export function OfferReportSection({
   report: OfferReportData | null
   /** summarizeItems(report.lines), computed on the server. */
   items: ItemOfferSummary[]
+  /** MKT3c: per item lost to another supplier, the winner and the gap (award-followup/view winnerComparisons). */
+  winners?: Readonly<Record<number, WinnerComparison>>
   /** Items "Completar Mi cotización" would fill (own price, empty quote line). */
   fillableItems: number
   /** Tooltip of the disabled buttons; null when the company can write. */
@@ -307,7 +327,12 @@ export function OfferReportSection({
               </div>
             )}
             {items.map((item) => (
-              <ItemCard key={item.itemNumber} item={item} ownChosen={report.ownSupplierName !== null} />
+              <ItemCard
+                key={item.itemNumber}
+                item={item}
+                ownChosen={report.ownSupplierName !== null}
+                winner={winners[item.itemNumber] ?? null}
+              />
             ))}
             <p className="text-xs text-[#94a3b8]">
               Precios unitarios sin IVA; el puesto se calcula dentro de cada moneda. Archivo: {report.fileName}. Solo lo ve tu empresa.
