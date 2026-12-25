@@ -12,8 +12,9 @@ import { formatPct } from '@/lib/quote/quote'
 import { fillQuoteFromReport, removeOfferReport } from '@/lib/actions/offer-reports'
 import type { OfferReportData } from '@/lib/offer-report/load'
 import { MAX_REPORT_BYTES, uploadProblem, type OfferReportUpload } from '@/lib/offer-report/upload'
-import { currencyCode, reportCountsText, type ItemOfferSummary, type OfferLine } from '@/lib/offer-report/view'
+import { currencyCode, excludedAtypicalText, reportCountsText, type ItemOfferSummary, type OfferLine } from '@/lib/offer-report/view'
 import type { ActionResult } from '@/lib/authz/action-result'
+import type { WinnerComparison } from '@/lib/award-followup/view'
 import { OwnSupplierDialog } from './own-supplier-dialog'
 
 // MKT3b, Propuesta tab: "Ofertas presentadas" — the SICE offers report the
@@ -30,7 +31,20 @@ function price(value: number | null, currency: string | null): string {
 
 const pct = (value: number | null) => (value === null ? '—' : formatPct(value))
 
-function Stat({ label, value, detail, strong }: { label: string; value: string; detail?: string | null; strong?: boolean }) {
+function Stat({
+  label,
+  value,
+  detail,
+  note,
+  strong,
+}: {
+  label: string
+  value: string
+  detail?: string | null
+  /** A second line, e.g. the atypical offers left out of "Más barato". */
+  note?: string | null
+  strong?: boolean
+}) {
   return (
     <div className="min-w-0">
       <dt className="text-[11px] font-semibold uppercase tracking-wide text-[#6b7280]">{label}</dt>
@@ -38,11 +52,12 @@ function Stat({ label, value, detail, strong }: { label: string; value: string; 
         {value}
       </dd>
       {detail && <dd className="truncate text-xs text-[#64748b]" title={detail}>{detail}</dd>}
+      {note && <dd className="mt-0.5 text-xs text-[#92400e]">{note}</dd>}
     </div>
   )
 }
 
-function OffersTable({ offers }: { offers: readonly OfferLine[] }) {
+function OffersTable({ offers, atypical }: { offers: readonly OfferLine[]; atypical: readonly OfferLine[] }) {
   return (
     <div className="overflow-x-auto">
       <table className="w-full text-sm">
@@ -67,6 +82,14 @@ function OffersTable({ offers }: { offers: readonly OfferLine[] }) {
                     Tu empresa
                   </span>
                 )}
+                {atypical.includes(o) && (
+                  <span
+                    className="ml-2 rounded-full bg-amber-100 px-2 py-0.5 text-[10px] font-semibold uppercase text-[#92400e]"
+                    title="Menos del 30 % o más del 300 % de la mediana del ítem"
+                  >
+                    Precio atípico
+                  </span>
+                )}
               </td>
               <td className="px-3 py-2 align-top text-[#475569]">{o.variation ?? '—'}</td>
               <td className="px-3 py-2 text-right align-top tabular-nums text-[#0c1e3c]">{price(o.unitPriceNoTax, o.currency)}</td>
@@ -80,19 +103,40 @@ function OffersTable({ offers }: { offers: readonly OfferLine[] }) {
   )
 }
 
-function ItemCard({ item, ownChosen }: { item: ItemOfferSummary; ownChosen: boolean }) {
+function ItemCard({
+  item,
+  ownChosen,
+  winner,
+}: {
+  item: ItemOfferSummary
+  ownChosen: boolean
+  /** MKT3c: who won the item, when it is awarded to another supplier and the company offered on it. */
+  winner: WinnerComparison | null
+}) {
   const own = item.own
   const title = [`Ítem ${item.itemNumber}`, item.title, item.articleCode ? `cód. ${item.articleCode}` : null].filter(Boolean).join(' · ')
+  const showWinner = own !== null && winner !== null
   return (
     <section className="rounded-lg border border-[#e0f2fe] p-4" aria-label={`Ítem ${item.itemNumber}`}>
       <h4 className="font-medium text-[#0c1e3c]">{title}</h4>
-      <dl className="mt-3 grid grid-cols-2 gap-x-4 gap-y-3 sm:grid-cols-3 lg:grid-cols-6">
+      <dl className={cn('mt-3 grid grid-cols-2 gap-x-4 gap-y-3 sm:grid-cols-3', showWinner ? 'lg:grid-cols-4' : 'lg:grid-cols-6')}>
         <Stat label="Tu puesto" value={item.ownPosition ?? '—'} strong />
         <Stat label="Tu precio" value={own ? price(own.unitPriceNoTax, own.currency) : '—'} strong />
-        <Stat label="Más barato" value={item.cheapest ? price(item.cheapest.price, item.currency) : '—'} detail={item.cheapest?.supplierName} />
+        <Stat
+          label="Más barato"
+          value={item.cheapest ? price(item.cheapest.price, item.currency) : '—'}
+          detail={item.cheapest?.supplierName}
+          note={excludedAtypicalText(item)}
+        />
         <Stat label="Mediana" value={item.median === null ? '—' : price(item.median, item.currency)} detail={`${item.comparable} ofertas`} />
         <Stat label="Vs. más barato" value={pct(item.ownVsCheapestPct)} />
         <Stat label="Vs. mediana" value={pct(item.ownVsMedianPct)} />
+        {showWinner && (
+          <>
+            <Stat label="Precio ganador" value={price(winner.price, winner.currency)} detail={winner.supplierName} />
+            <Stat label="Vs. ganador" value={pct(winner.vsWinnerPct)} />
+          </>
+        )}
       </dl>
       {!own && (
         <p className="mt-2 text-xs text-[#64748b]">
@@ -104,7 +148,7 @@ function ItemCard({ item, ownChosen }: { item: ItemOfferSummary; ownChosen: bool
           Ver las {item.offers.length} ofertas del ítem
         </summary>
         <div className="mt-2">
-          <OffersTable offers={item.offers} />
+          <OffersTable offers={item.offers} atypical={item.atypical} />
         </div>
       </details>
     </section>
@@ -122,6 +166,7 @@ export function OfferReportSection({
   tenderId,
   report,
   items,
+  winners = {},
   fillableItems,
   readOnlyTooltip,
 }: {
@@ -131,6 +176,8 @@ export function OfferReportSection({
   report: OfferReportData | null
   /** summarizeItems(report.lines), computed on the server. */
   items: ItemOfferSummary[]
+  /** MKT3c: per item lost to another supplier, the winner and the gap (award-followup/view winnerComparisons). */
+  winners?: Readonly<Record<number, WinnerComparison>>
   /** Items "Completar Mi cotización" would fill (own price, empty quote line). */
   fillableItems: number
   /** Tooltip of the disabled buttons; null when the company can write. */
@@ -307,7 +354,12 @@ export function OfferReportSection({
               </div>
             )}
             {items.map((item) => (
-              <ItemCard key={item.itemNumber} item={item} ownChosen={report.ownSupplierName !== null} />
+              <ItemCard
+                key={item.itemNumber}
+                item={item}
+                ownChosen={report.ownSupplierName !== null}
+                winner={winners[item.itemNumber] ?? null}
+              />
             ))}
             <p className="text-xs text-[#94a3b8]">
               Precios unitarios sin IVA; el puesto se calcula dentro de cada moneda. Archivo: {report.fileName}. Solo lo ve tu empresa.

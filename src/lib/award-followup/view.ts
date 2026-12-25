@@ -1,7 +1,7 @@
 import type { OpportunityOutcome } from '@prisma/client'
 import { plural } from '@/lib/text/plural'
 import { openingLabel } from './acta'
-import { normalizeCompanyName, type ItemResult, type ItemResultKind } from './award'
+import { normalizeCompanyName, priceGapPct, type ItemResult, type ItemResultKind } from './award'
 import { isFinalAwardStatus, type AwardStatus } from './selection'
 
 // MKT3a: what the screens and e-mails show about a call's opening record and
@@ -33,6 +33,68 @@ export const ITEM_RESULT_LABEL: Record<ItemResultKind, string> = {
   NO_OFERTADO: 'No ofertaste',
   // Not qualified: the row already says who it was awarded to.
   ADJUDICADO_A_OTRO: 'Adjudicado a otro',
+}
+
+/** An own unit price (no tax), currency as a code ("UYU"). */
+export interface OwnPrice {
+  price: number
+  currency: string | null
+}
+
+/**
+ * MKT3c: the results with the company's price taken from its uploaded offers
+ * report where its quote has none, and the gap to the awarded price computed
+ * with it (unit price without tax, same currency only).
+ */
+export function withReportPrices(
+  results: readonly ItemResult[],
+  reportPrices: Readonly<Record<number, OwnPrice>>
+): ItemResult[] {
+  return results.map((r) => {
+    const fromReport = reportPrices[r.itemNumber]
+    if (r.ownPrice !== null || !fromReport) return r
+    const compared = r.winners.find((w) => w.unitPriceNoTax !== null) ?? null
+    return {
+      ...r,
+      ownPrice: fromReport.price,
+      ownCurrency: fromReport.currency,
+      diffPct: compared
+        ? priceGapPct(
+            { price: fromReport.price, currency: fromReport.currency },
+            { price: compared.unitPriceNoTax, currency: compared.currency }
+          )
+        : null,
+    }
+  })
+}
+
+/** "Precio ganador" / "Vs. ganador" of an item the company offered on and someone else won. */
+export interface WinnerComparison {
+  supplierName: string
+  price: number
+  currency: string | null
+  /** Own vs the winner's price, % (one decimal); null across currencies or without an own price. */
+  vsWinnerPct: number | null
+}
+
+/**
+ * Per item awarded to another supplier that the company offered on (PERDIDO,
+ * or SIN_CONFIRMAR when the winner may be the company under another name), the
+ * winner and the gap. Items it won or did not offer on have none.
+ */
+export function winnerComparisons(results: readonly ItemResult[]): Record<number, WinnerComparison> {
+  return Object.fromEntries(
+    results.flatMap((r) => {
+      if (r.result !== 'PERDIDO' && r.result !== 'SIN_CONFIRMAR') return []
+      const winner = r.winners.find((w) => w.unitPriceNoTax !== null)
+      if (!winner || winner.unitPriceNoTax === null) return []
+      const vsWinnerPct = priceGapPct(
+        { price: r.ownPrice, currency: r.ownCurrency },
+        { price: winner.unitPriceNoTax, currency: winner.currency }
+      )
+      return [[r.itemNumber, { supplierName: winner.name, price: winner.unitPriceNoTax, currency: winner.currency, vsWinnerPct }] as const]
+    })
+  )
 }
 
 export interface CompetitorStats {

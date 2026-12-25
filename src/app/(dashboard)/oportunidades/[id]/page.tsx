@@ -1,6 +1,8 @@
 import Link from 'next/link'
 import { ItemConditionsText } from '@/components/opportunity/item-conditions'
 import { loadOpportunityItems } from '@/lib/opportunities/load-items'
+import { propuestaSections } from '@/lib/opportunities/propuesta-sections'
+import { SavedProposal } from '@/components/proposal/saved-proposal'
 import { isLegacyWordUrl } from '@/lib/pliego/document-text'
 import { UNKNOWN_CLOSING_LABEL, arceTenderId } from '@/lib/opportunities/closing-evidence'
 import { notFound, redirect } from 'next/navigation'
@@ -59,11 +61,11 @@ import { formatWallIso, keyDataFacts, usableConditions } from '@/lib/tender-cond
 import { KeyDataCard } from '@/components/opportunity/key-data-card'
 import { openingNotice } from '@/lib/award-followup/acta'
 import { loadTenderFollowUp } from '@/lib/award-followup/load'
-import { autoOutcomeReason } from '@/lib/award-followup/view'
+import { autoOutcomeReason, winnerComparisons, withReportPrices } from '@/lib/award-followup/view'
 import { AperturaCard, OfferResultCard, ResultadoCard } from '@/components/opportunity/award-followup'
 import { OfferReportSection } from '@/components/offer-report/offer-report-section'
 import { loadOfferReport } from '@/lib/offer-report/load'
-import { itemOfferStats, quoteFillPlan, summarizeItems, type ItemOfferStats } from '@/lib/offer-report/view'
+import { itemOfferStats, ownReportPrices, quoteFillPlan, summarizeItems, type ItemOfferStats } from '@/lib/offer-report/view'
 import { prioritizeConditionsOnOpen } from '@/lib/tender-conditions/queue'
 import type { ProposalBranding } from '@/lib/export/proposal-docx'
 import { formatItemQuantity } from '@/lib/scraper/arce-parser'
@@ -317,6 +319,8 @@ export default async function OpportunityDetailPage({
   const closingHasPassed =
     opportunity.closingDate !== null && isClosingInPast(opportunity.closingDate)
   const effective = effectiveStatus(opportunity)
+  // MKT3c: a closed call shows no checklist nor proposal editor; a saved proposal stays readable.
+  const sections = propuestaSections(effective, savedProposal)
   // Closing summary for the header card (reuses the list's "Cierra" formatter).
   const now = new Date()
   // Closed, discarded or with an outcome: no countdown nor urgency, even with a future closing.
@@ -356,6 +360,10 @@ export default async function OpportunityDetailPage({
   // "Ofertas presentadas": once there is an opening record, the company offered or the call closed.
   const showOfferReport =
     offerReport !== null || followUp.offerers.length > 0 || opportunity.status === 'OFERTADA' || effective === 'CERRADA'
+  // MKT3c: the company's prices from its report where its quote has none, and the winner of each item it lost.
+  const reportPrices = ownReportPrices(offerSummaries)
+  const pricedResults = withReportPrices(followUp.results, reportPrices)
+  const winners = winnerComparisons(pricedResults)
   const openingPositions = Object.fromEntries(
     offerSummaries.flatMap((s) => (s.ownPosition ? [[s.itemNumber, s.ownPosition] as const] : []))
   )
@@ -763,9 +771,10 @@ export default async function OpportunityDetailPage({
           <div className="space-y-6">
             {showOfferResult && (
               <OfferResultCard
-                view={followUp}
+                view={{ ...followUp, results: pricedResults }}
                 quotedItems={quoteLines.filter((l) => l.unitPrice !== null).map((l) => l.itemNumber)}
                 openingPositions={offerReport ? openingPositions : undefined}
+                reportPrices={reportPrices}
               />
             )}
             {showOfferReport && (
@@ -774,18 +783,21 @@ export default async function OpportunityDetailPage({
                 tenderId={arceTenderId(opportunity)}
                 report={offerReport}
                 items={offerSummaries}
+                winners={winners}
                 fillableItems={fillableItems}
                 readOnlyTooltip={marketBlock ? QUOTE_READ_ONLY_TOOLTIP[marketBlock] : null}
               />
             )}
-            <ComplianceChecklist
-              opportunityId={opportunity.id}
-              conditionsStatus={tenderConditions?.status ?? null}
-              conditions={tenderConditions?.conditions ?? null}
-              arceOpening={arceOpening ? wallIsoOf(arceOpening) : null}
-              checks={requirementChecks}
-              readOnlyTooltip={marketBlock ? QUOTE_READ_ONLY_TOOLTIP[marketBlock] : null}
-            />
+            {sections.checklist && (
+              <ComplianceChecklist
+                opportunityId={opportunity.id}
+                conditionsStatus={tenderConditions?.status ?? null}
+                conditions={tenderConditions?.conditions ?? null}
+                arceOpening={arceOpening ? wallIsoOf(arceOpening) : null}
+                checks={requirementChecks}
+                readOnlyTooltip={marketBlock ? QUOTE_READ_ONLY_TOOLTIP[marketBlock] : null}
+              />
+            )}
             <div id="mi-cotizacion" className="scroll-mt-24" />
             <QuoteSection
               // Remounted (fresh prices) after "Completar Mi cotización" from the offers report.
@@ -799,18 +811,21 @@ export default async function OpportunityDetailPage({
               quotingMissing={readyConditions?.quotingMissing === true}
             />
             <div id="propuesta-texto" className="scroll-mt-24" />
-            <ProposalGenerator
-              opportunityId={opportunity.id}
-              opportunity={{ title: opportunity.title, organismo: opportunity.organismo ?? '' }}
-              branding={proposalBranding}
-              savedProposal={savedProposal}
-              initialMessages={proposalChatMessages}
-              quoteLines={quoteLines.map(({ note: _note, ...line }) => line)}
-              quoteChangedAfterText={quoteChangedAfterText(proposalRow, quoteLines)}
-              items={items}
-              vatIncluded={quoteValidation.vatIncluded}
-              reviewBase={proposalReviewBase}
-            />
+            {sections.proposal === 'saved' && savedProposal && <SavedProposal text={savedProposal} />}
+            {sections.proposal === 'editor' && (
+              <ProposalGenerator
+                opportunityId={opportunity.id}
+                opportunity={{ title: opportunity.title, organismo: opportunity.organismo ?? '' }}
+                branding={proposalBranding}
+                savedProposal={savedProposal}
+                initialMessages={proposalChatMessages}
+                quoteLines={quoteLines.map(({ note: _note, ...line }) => line)}
+                quoteChangedAfterText={quoteChangedAfterText(proposalRow, quoteLines)}
+                items={items}
+                vatIncluded={quoteValidation.vatIncluded}
+                reviewBase={proposalReviewBase}
+              />
+            )}
           </div>
         )}
       </div>

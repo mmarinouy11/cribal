@@ -177,6 +177,14 @@ export async function enrichOpportunity(
       data.similarAdjudications = { ...adj, resolution: adj.resolution ?? state } as unknown as Prisma.InputJsonValue
       const closes = statusForResolution(state, opportunity.status) !== null
       if (closes) data.status = 'CERRADA'
+      // The call view still lists the items after the call is resolved (a
+      // closed call added by hand, MKT3c): without them "Mi cotización" and the
+      // offers report have nothing to quote against.
+      const items = await callViewItems(opportunity.externalId)
+      if (items.length > 0) {
+        data.tenderItems = items as unknown as Prisma.InputJsonValue
+        await learnCatalogFromDetail(items)
+      }
       console.log(
         `[CRIBAL][ENRICH] Oportunidad enriquecida (adjudicación): ${opportunity.title} — ${adj.resolution ?? state}${closes ? ' — marcada como cerrada' : ''}`
       )

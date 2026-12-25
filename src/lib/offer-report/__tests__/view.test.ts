@@ -8,10 +8,13 @@ import { parseOfferReport } from '../parse'
 import { uploadProblem } from '../upload'
 import {
   currencyCode,
+  excludedAtypicalText,
+  isAtypicalPrice,
   itemOfferStats,
   ivaRateOf,
   median,
   offerStatsText,
+  ownReportPrices,
   quoteFillPlan,
   reportCountsText,
   summarizeItems,
@@ -59,8 +62,9 @@ test('TENARAI in item 2: 7.º de 9, the cheapest (A T S.A.S $ 1.399), the median
     assert.equal(s.ownPosition, null)
     assert.equal(s.ownVsMedianPct, null)
   }
+  // Item 1's cheapest is the cheapest offer that is not atypical (MKT3c).
   assert.deepEqual([one.cheapest, three.cheapest], [
-    { supplierName: 'LOGISTICA 21 SAS', price: 6450 },
+    { supplierName: 'A T S.A.S', price: 32200 },
     { supplierName: 'LOGISTICA 21 SAS', price: 4500 },
   ])
   // Offers listed by position, the own one marked.
@@ -70,8 +74,11 @@ test('TENARAI in item 2: 7.º de 9, the cheapest (A T S.A.S $ 1.399), the median
 
 test('LOGISTICA 21 SAS: first in items 1 and 3, last (9.º de 9) in item 2', () => {
   const s = summarizeItems(lines('LOGISTICA 21 SAS'))
+  // The position counts every offer, the atypical one included.
   assert.deepEqual(s.map((x) => x.ownPosition), ['1.º de 8', '9.º de 9', '1.º de 8'])
-  assert.equal(s[0].ownVsCheapestPct, 0)
+  // Its $ 6.450 in item 1 is atypical: compared with the cheapest typical offer ($ 32.200).
+  assert.equal(Math.round((s[0].ownVsCheapestPct as number) * 10) / 10, -80)
+  assert.equal(s[2].ownVsCheapestPct, 0)
 })
 
 test('Mercado line: min, median and count per item', () => {
@@ -133,4 +140,31 @@ test('currencies, IVA, counts and the upload checks', () => {
   assert.match(uploadProblem('reporte.xls', 1000) ?? '', /\.xlsx/)
   assert.match(uploadProblem('reporte.xlsx', 6 * 1024 * 1024) ?? '', /5 MB/)
   assert.match(uploadProblem('reporte.xlsx', 10, new Uint8Array([0x25, 0x50])) ?? '', /no parece el reporte/)
+})
+
+test('own report prices: the company\'s price per item it offered on (no "Cargá tu precio" hint then)', () => {
+  assert.deepEqual(ownReportPrices(summarizeItems(lines('TENARAI TECHNOLOGIES S.A.'))), { 2: { price: 2378, currency: 'UYU' } })
+  assert.deepEqual(ownReportPrices(summarizeItems(lines(null))), {})
+})
+
+test('1387662 item 1: $ 6.450 vs median $ 40.487,63 is atypical; cheapest typical $ 32.200 (A T S.A.S)', () => {
+  const [one, two, three] = summarizeItems(lines('TENARAI TECHNOLOGIES S.A.'))
+  // The median keeps every offer, the atypical one included.
+  assert.equal(Math.round((one.median as number) * 100) / 100, 40487.63)
+  assert.equal(offerStatsText({ currency: 'UYU', min: 1, median: one.median as number, n: 8 }).includes('mediana $ 40.487,63'), true)
+  assert.deepEqual(one.atypical.map((o) => [o.supplierName, o.unitPriceNoTax]), [['LOGISTICA 21 SAS', 6450]])
+  assert.deepEqual(one.cheapest, { supplierName: 'A T S.A.S', price: 32200 })
+  assert.equal(excludedAtypicalText(one), 'Se excluyó 1 oferta atípica ($ 6.450,00, LOGISTICA 21 SAS)')
+  // Item 2: LOGISTICA's $ 4.500 is 207 % of the $ 2.175 median, not atypical; nothing excluded.
+  assert.deepEqual([two.atypical, two.excludedFromCheapest, excludedAtypicalText(two)], [[], [], null])
+  assert.deepEqual(three.atypical, [])
+})
+
+test('atypical thresholds: below 30 % or above 300 % of the median', () => {
+  assert.equal(isAtypicalPrice(29.9, 100), true)
+  assert.equal(isAtypicalPrice(30, 100), false)
+  assert.equal(isAtypicalPrice(300, 100), false)
+  assert.equal(isAtypicalPrice(300.1, 100), true)
+  assert.equal(isAtypicalPrice(null, 100), false)
+  assert.equal(isAtypicalPrice(10, null), false)
 })

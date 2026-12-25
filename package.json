@@ -45,7 +45,8 @@
     "companies:regen-keywords": "ts-node src/lib/scripts/regen-keywords.ts",
     "criba:replay": "ts-node src/lib/scripts/criba-replay.ts",
     "fx:backfill": "ts-node src/lib/scripts/fx-backfill.ts",
-    "fx:check": "ts-node src/lib/scripts/fx-check.ts"
+    "fx:check": "ts-node src/lib/scripts/fx-check.ts",
+    "opportunities:backfill-items": "ts-node src/lib/scripts/backfill-items.ts"
   },
   "dependencies": {
     "@anthropic-ai/sdk": "^0.115.0",

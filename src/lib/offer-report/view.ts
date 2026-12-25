@@ -62,6 +62,16 @@ export function pctDiff(a: number | null, b: number | null): number | null {
   return a === null || b === null || b === 0 ? null : ((a - b) / b) * 100
 }
 
+/** MKT3c: an offer below 30 % or above 300 % of the item's median is atypical. */
+export const ATYPICAL_LOW = 0.3
+export const ATYPICAL_HIGH = 3
+
+/** Whether a unit price is atypical against the item's median (never without both). */
+export function isAtypicalPrice(price: number | null, itemMedian: number | null): boolean {
+  if (price === null || itemMedian === null || itemMedian <= 0) return false
+  return price < itemMedian * ATYPICAL_LOW || price > itemMedian * ATYPICAL_HIGH
+}
+
 export interface ItemOfferSummary {
   itemNumber: number
   articleCode: string | null
@@ -76,7 +86,13 @@ export interface ItemOfferSummary {
   own: OfferLine | null
   /** "7.º de 9", when the company offered with a price. */
   ownPosition: string | null
+  /** The cheapest offer that is not atypical (MKT3c). */
   cheapest: { supplierName: string; price: number } | null
+  /** Atypical offers (in the comparison currency), flagged in the list of offers. */
+  atypical: OfferLine[]
+  /** The atypical offers cheaper than `cheapest`, left out of it ("Se excluyó 1 oferta atípica…"). */
+  excludedFromCheapest: OfferLine[]
+  /** Over every offer of the comparison currency, atypical ones included. */
   median: number | null
   ownVsCheapestPct: number | null
   ownVsMedianPct: number | null
@@ -100,8 +116,11 @@ export function summarizeItems(lines: readonly OfferLine[]): ItemOfferSummary[] 
     }
     const same = priced.filter((o) => fold(o.currency ?? '') === key)
     const prices = same.map((o) => o.unitPriceNoTax as number)
-    const cheapestOffer = same[0] ?? null
     const med = median(prices)
+    const atypical = same.filter((o) => isAtypicalPrice(o.unitPriceNoTax, med))
+    // By position (the cheapest first); the company's position still counts every offer.
+    const cheapestOffer = same.find((o) => !atypical.includes(o)) ?? null
+    const excludedFromCheapest = cheapestOffer ? same.slice(0, same.indexOf(cheapestOffer)) : atypical
     const ownPrice = own?.unitPriceNoTax ?? null
     return {
       itemNumber,
@@ -113,11 +132,42 @@ export function summarizeItems(lines: readonly OfferLine[]): ItemOfferSummary[] 
       own,
       ownPosition: own && own.rankInItem !== null ? positionLabel(own.rankInItem, same.length) : null,
       cheapest: cheapestOffer ? { supplierName: cheapestOffer.supplierName, price: cheapestOffer.unitPriceNoTax as number } : null,
+      atypical,
+      excludedFromCheapest,
       median: med,
       ownVsCheapestPct: pctDiff(ownPrice, cheapestOffer?.unitPriceNoTax ?? null),
       ownVsMedianPct: pctDiff(ownPrice, med),
     }
   })
+}
+
+/** The company's own unit price (no tax) of an item in its uploaded report; currency as a code. */
+export interface ReportPrice {
+  price: number
+  currency: string | null
+}
+
+/** Per item, the company's own price in the report (only items it offered on with a price). */
+export function ownReportPrices(summaries: readonly ItemOfferSummary[]): Record<number, ReportPrice> {
+  return Object.fromEntries(
+    summaries.flatMap((s) =>
+      s.own && s.own.unitPriceNoTax !== null
+        ? [[s.itemNumber, { price: s.own.unitPriceNoTax, currency: currencyCode(s.own.currency) }] as const]
+        : []
+    )
+  )
+}
+
+/** "Se excluyó 1 oferta atípica ($ 6.450,00, LOGISTICA 21 SAS)". Null when none was left out. */
+export function excludedAtypicalText(summary: ItemOfferSummary): string | null {
+  const excluded = summary.excludedFromCheapest
+  if (excluded.length === 0) return null
+  const money = (n: number | null) =>
+    n === null ? '—' : summary.currency ? formatPrice(n, summary.currency) : n.toLocaleString('es-UY', { minimumFractionDigits: 2, maximumFractionDigits: 2 })
+  const list = excluded.map((o) => `${money(o.unitPriceNoTax)}, ${o.supplierName}`).join('; ')
+  return excluded.length === 1
+    ? `Se excluyó 1 oferta atípica (${list})`
+    : `Se excluyeron ${excluded.length} ofertas atípicas (${list})`
 }
 
 /** "26 ofertas en 3 ítems". */
