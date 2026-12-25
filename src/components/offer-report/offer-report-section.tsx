@@ -12,7 +12,7 @@ import { formatPct } from '@/lib/quote/quote'
 import { fillQuoteFromReport, removeOfferReport } from '@/lib/actions/offer-reports'
 import type { OfferReportData } from '@/lib/offer-report/load'
 import { MAX_REPORT_BYTES, uploadProblem, type OfferReportUpload } from '@/lib/offer-report/upload'
-import { currencyCode, reportCountsText, type ItemOfferSummary, type OfferLine } from '@/lib/offer-report/view'
+import { currencyCode, excludedAtypicalText, reportCountsText, type ItemOfferSummary, type OfferLine } from '@/lib/offer-report/view'
 import type { ActionResult } from '@/lib/authz/action-result'
 import type { WinnerComparison } from '@/lib/award-followup/view'
 import { OwnSupplierDialog } from './own-supplier-dialog'
@@ -31,7 +31,20 @@ function price(value: number | null, currency: string | null): string {
 
 const pct = (value: number | null) => (value === null ? '—' : formatPct(value))
 
-function Stat({ label, value, detail, strong }: { label: string; value: string; detail?: string | null; strong?: boolean }) {
+function Stat({
+  label,
+  value,
+  detail,
+  note,
+  strong,
+}: {
+  label: string
+  value: string
+  detail?: string | null
+  /** A second line, e.g. the atypical offers left out of "Más barato". */
+  note?: string | null
+  strong?: boolean
+}) {
   return (
     <div className="min-w-0">
       <dt className="text-[11px] font-semibold uppercase tracking-wide text-[#6b7280]">{label}</dt>
@@ -39,11 +52,12 @@ function Stat({ label, value, detail, strong }: { label: string; value: string; 
         {value}
       </dd>
       {detail && <dd className="truncate text-xs text-[#64748b]" title={detail}>{detail}</dd>}
+      {note && <dd className="mt-0.5 text-xs text-[#92400e]">{note}</dd>}
     </div>
   )
 }
 
-function OffersTable({ offers }: { offers: readonly OfferLine[] }) {
+function OffersTable({ offers, atypical }: { offers: readonly OfferLine[]; atypical: readonly OfferLine[] }) {
   return (
     <div className="overflow-x-auto">
       <table className="w-full text-sm">
@@ -66,6 +80,14 @@ function OffersTable({ offers }: { offers: readonly OfferLine[] }) {
                 {o.isOwn && (
                   <span className="ml-2 rounded-full bg-[#06b6d4] px-2 py-0.5 text-[10px] font-semibold uppercase text-white">
                     Tu empresa
+                  </span>
+                )}
+                {atypical.includes(o) && (
+                  <span
+                    className="ml-2 rounded-full bg-amber-100 px-2 py-0.5 text-[10px] font-semibold uppercase text-[#92400e]"
+                    title="Menos del 30 % o más del 300 % de la mediana del ítem"
+                  >
+                    Precio atípico
                   </span>
                 )}
               </td>
@@ -100,7 +122,12 @@ function ItemCard({
       <dl className={cn('mt-3 grid grid-cols-2 gap-x-4 gap-y-3 sm:grid-cols-3', showWinner ? 'lg:grid-cols-4' : 'lg:grid-cols-6')}>
         <Stat label="Tu puesto" value={item.ownPosition ?? '—'} strong />
         <Stat label="Tu precio" value={own ? price(own.unitPriceNoTax, own.currency) : '—'} strong />
-        <Stat label="Más barato" value={item.cheapest ? price(item.cheapest.price, item.currency) : '—'} detail={item.cheapest?.supplierName} />
+        <Stat
+          label="Más barato"
+          value={item.cheapest ? price(item.cheapest.price, item.currency) : '—'}
+          detail={item.cheapest?.supplierName}
+          note={excludedAtypicalText(item)}
+        />
         <Stat label="Mediana" value={item.median === null ? '—' : price(item.median, item.currency)} detail={`${item.comparable} ofertas`} />
         <Stat label="Vs. más barato" value={pct(item.ownVsCheapestPct)} />
         <Stat label="Vs. mediana" value={pct(item.ownVsMedianPct)} />
@@ -121,7 +148,7 @@ function ItemCard({
           Ver las {item.offers.length} ofertas del ítem
         </summary>
         <div className="mt-2">
-          <OffersTable offers={item.offers} />
+          <OffersTable offers={item.offers} atypical={item.atypical} />
         </div>
       </details>
     </section>
