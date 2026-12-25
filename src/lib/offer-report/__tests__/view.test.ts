@@ -12,6 +12,7 @@ import {
   ivaRateOf,
   median,
   offerStatsText,
+  ownReportPrices,
   quoteFillPlan,
   reportCountsText,
   summarizeItems,
@@ -133,4 +134,9 @@ test('currencies, IVA, counts and the upload checks', () => {
   assert.match(uploadProblem('reporte.xls', 1000) ?? '', /\.xlsx/)
   assert.match(uploadProblem('reporte.xlsx', 6 * 1024 * 1024) ?? '', /5 MB/)
   assert.match(uploadProblem('reporte.xlsx', 10, new Uint8Array([0x25, 0x50])) ?? '', /no parece el reporte/)
+})
+
+test('own report prices: the company\'s price per item it offered on (no "Cargá tu precio" hint then)', () => {
+  assert.deepEqual(ownReportPrices(summarizeItems(lines('TENARAI TECHNOLOGIES S.A.'))), { 2: { price: 2378, currency: 'UYU' } })
+  assert.deepEqual(ownReportPrices(summarizeItems(lines(null))), {})
 })

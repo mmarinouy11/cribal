@@ -120,6 +120,23 @@ export function summarizeItems(lines: readonly OfferLine[]): ItemOfferSummary[] 
   })
 }
 
+/** The company's own unit price (no tax) of an item in its uploaded report; currency as a code. */
+export interface ReportPrice {
+  price: number
+  currency: string | null
+}
+
+/** Per item, the company's own price in the report (only items it offered on with a price). */
+export function ownReportPrices(summaries: readonly ItemOfferSummary[]): Record<number, ReportPrice> {
+  return Object.fromEntries(
+    summaries.flatMap((s) =>
+      s.own && s.own.unitPriceNoTax !== null
+        ? [[s.itemNumber, { price: s.own.unitPriceNoTax, currency: currencyCode(s.own.currency) }] as const]
+        : []
+    )
+  )
+}
+
 /** "26 ofertas en 3 ítems". */
 export function reportCountsText(offers: number, items: number): string {
   return `${offers} ${offers === 1 ? 'oferta' : 'ofertas'} en ${items} ${items === 1 ? 'ítem' : 'ítems'}`

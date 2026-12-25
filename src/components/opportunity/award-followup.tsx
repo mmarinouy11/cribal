@@ -3,6 +3,7 @@ import { Card, CardBody } from '@/components/ui/card'
 import { cn } from '@/lib/cn'
 import { formatPrice } from '@/lib/market/format'
 import type { ItemResult } from '@/lib/award-followup/award'
+import type { ReportPrice } from '@/lib/offer-report/view'
 import type { FollowUpOfferer, TenderFollowUpView } from '@/lib/award-followup/load'
 import {
   awardStatusLabel,
@@ -155,11 +156,14 @@ export function OfferResultCard({
   view,
   quotedItems,
   openingPositions,
+  reportPrices,
 }: {
   view: TenderFollowUpView
   quotedItems: readonly number[]
   /** MKT3b: the company's position per item at the opening ("7.º de 9"), from its uploaded offers report. */
   openingPositions?: Readonly<Record<number, string>>
+  /** MKT3c: the company's own unit prices per item from its uploaded offers report (no hint to load them then). */
+  reportPrices?: Readonly<Record<number, ReportPrice>>
 }) {
   const headline = offerResultHeadline({
     awardStatus: view.awardStatus,
@@ -169,6 +173,7 @@ export function OfferResultCard({
     openedAt: view.openedAt,
   })
   const hasQuote = quotedItems.length > 0
+  const hasReportPrices = Object.keys(reportPrices ?? {}).length > 0
   const hasEvidence = view.bidItems !== null
   const rows = view.results.filter(
     (r) =>
@@ -230,7 +235,7 @@ export function OfferResultCard({
             </table>
           </div>
         )}
-        {!hasQuote && view.results.length > 0 && (
+        {!hasQuote && !hasReportPrices && view.results.length > 0 && (
           <p className="mt-3 text-sm text-[#64748b]">
             Cargá tu precio en{' '}
             <Link href="#mi-cotizacion" className="text-[#0e7490] hover:underline">

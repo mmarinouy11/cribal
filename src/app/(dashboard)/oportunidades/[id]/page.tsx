@@ -63,7 +63,7 @@ import { autoOutcomeReason } from '@/lib/award-followup/view'
 import { AperturaCard, OfferResultCard, ResultadoCard } from '@/components/opportunity/award-followup'
 import { OfferReportSection } from '@/components/offer-report/offer-report-section'
 import { loadOfferReport } from '@/lib/offer-report/load'
-import { itemOfferStats, quoteFillPlan, summarizeItems, type ItemOfferStats } from '@/lib/offer-report/view'
+import { itemOfferStats, ownReportPrices, quoteFillPlan, summarizeItems, type ItemOfferStats } from '@/lib/offer-report/view'
 import { prioritizeConditionsOnOpen } from '@/lib/tender-conditions/queue'
 import type { ProposalBranding } from '@/lib/export/proposal-docx'
 import { formatItemQuantity } from '@/lib/scraper/arce-parser'
@@ -766,6 +766,7 @@ export default async function OpportunityDetailPage({
                 view={followUp}
                 quotedItems={quoteLines.filter((l) => l.unitPrice !== null).map((l) => l.itemNumber)}
                 openingPositions={offerReport ? openingPositions : undefined}
+                reportPrices={ownReportPrices(offerSummaries)}
               />
             )}
             {showOfferReport && (
